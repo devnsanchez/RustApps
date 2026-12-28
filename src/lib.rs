@@ -19,6 +19,7 @@ mod shelf;
 mod sources;
 mod suite_batch;
 mod suite_identity;
+pub use suite_batch::watch_release;
 mod yard;
 use db::{Db, now};
 use inventory::winrust;

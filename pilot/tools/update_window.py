@@ -101,19 +101,19 @@ def show(name, icon, check, install, initial):
     def px(value):
         return max(1, round(value * scale))
 
-    bg, surface, edge = "#191B1C", "#212426", "#363A3C"
-    fg, sub, mint = "#F5F7F6", "#BCC4C3", "#69E0C0"
-    colors = {"normal": mint, "success": mint, "wait": "#FFD180", "error": "#FF9D9F"}
+    bg, surface, edge = "#111419", "#191D23", "#303740"
+    fg, sub, accent = "#F2F5F8", "#AAB5C2", "#92C8F6"
+    colors = {"normal": accent, "success": "#79DCB1", "wait": "#FFD180", "error": "#FF9D9F"}
     root.configure(bg=bg)
     root.columnconfigure(0, minsize=px(454), weight=1)
     root.minsize(px(454), 1)
     style = ttk.Style(root)
     style.theme_use("clam")
-    style.configure("Update.Horizontal.TProgressbar", troughcolor=edge, background=mint,
-                    lightcolor=mint, darkcolor=mint, bordercolor=edge, thickness=px(6))
+    style.configure("Update.Horizontal.TProgressbar", troughcolor=edge, background=accent,
+                    lightcolor=accent, darkcolor=accent, bordercolor=edge, thickness=px(6))
     for kind, base, hover, pressed, ink in (
-        ("Quiet.TButton", bg, "#303435", "#282C2D", fg),
-        ("Accent.TButton", mint, "#8BE9CF", "#56C6A7", "#10261F"),
+        ("Quiet.TButton", bg, "#242A32", "#191D23", fg),
+        ("Accent.TButton", accent, "#B3DBFF", "#79B1E2", "#101B25"),
     ):
         style.configure(kind, font=("Segoe UI Semibold", 10), padding=(px(17), px(8)), width=0,
                         relief="flat", borderwidth=1, foreground=ink, focuscolor=ink)
@@ -133,8 +133,8 @@ def show(name, icon, check, install, initial):
         logo = original.subsample(max(1, round(original.width() / px(48))))
         badge = tk.Label(header, image=logo, bg=bg, borderwidth=0)
     except tk.TclError:
-        badge = label(header, name[:1], font=("Segoe UI Semibold", 20), color=mint)
-        badge.configure(bg="#253A35", width=3, anchor="center")
+        badge = label(header, name[:1], font=("Segoe UI Semibold", 20), color=accent)
+        badge.configure(bg="#28323C", width=3, anchor="center")
     badge.grid(row=0, column=0, rowspan=2, padx=(0, px(16)))
     label(header, name, font=("Segoe UI Semibold", 17), color=fg).grid(row=0, column=1, sticky="ew")
     version = label(header)
@@ -148,7 +148,7 @@ def show(name, icon, check, install, initial):
     glyph.grid(row=0, column=0, padx=(0, px(10)))
     title = label(body, font=("Segoe UI Semibold", 11), color=fg)
     title.grid(row=0, column=1, sticky="ew")
-    number = label(body, font=("Segoe UI Semibold", 11), color=mint)
+    number = label(body, font=("Segoe UI Semibold", 11), color=accent)
     number.grid(row=0, column=2, sticky="e")
     note = label(body)
     note.grid(row=1, column=1, columnspan=2, sticky="ew", pady=(px(5), 0))

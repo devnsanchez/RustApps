@@ -165,25 +165,22 @@ fn opened(reply: Value) -> Result<Value> {
     Ok(json!({"opened": true}))
 }
 
-/// Reuse the initial scan. RustPilot independently rechecks before offering
+/// Reuse the library scan. RustPilot independently rechecks before offering
 /// this update and stays silent when the release changed or is already current.
 pub(crate) fn offer_self_update() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
     if cfg!(test) || std::env::var_os("RUSTAPPS_DATA").is_some() {
         return;
     }
-    ONCE.call_once(|| {
-        if let Some(path) = executable() {
-            let _ = hidden(&path)
-                .env_remove("RUSTPILOT_BATCH_V1")
-                .env("RUSTPILOT_UPDATE_STARTUP", "1")
-                .args(["update", "rustapps"])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn();
-        }
-    });
+    if let Some(path) = executable() {
+        let _ = hidden(&path)
+            .env_remove("RUSTPILOT_BATCH_V1")
+            .env("RUSTPILOT_UPDATE_STARTUP", "1")
+            .args(["update", "rustapps"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
 }
 
 // No path, token or personal data is exposed to the WebView. A changed

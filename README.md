@@ -12,7 +12,9 @@ La requête télécharge le même fichier pour tout le monde, sans joindre l’i
 
 ## Démarrer
 
-- Installez `RustApps-1.2.3-x64.msi` pour retrouver RustApps dans Démarrer. WebView2 est installé au premier lancement si nécessaire. Python, Git et Rust ne sont pas requis sur ce PC. Le mode avancé utilise aussi Windows PowerShell. Consultez le [guide du MSI](docs/INSTALLATION.md).
+La fenêtre et l’assistant partagent le fond graphite et les commandes bleues de la suite. La bibliothèque vérifie sa version à l’ouverture puis toutes les six heures, même dans la zone de notification. Pour une même version stable de GitHub, RustPilot espace ses alertes automatiques de 24 heures. La vérification manuelle reste disponible. Le verrouillage et votre choix de mise à jour automatique restent prioritaires.
+
+- Installez `RustApps-1.2.4-x64.msi` pour retrouver RustApps dans Démarrer. WebView2 est installé au premier lancement si nécessaire. Python, Git et Rust ne sont pas requis sur ce PC. Le mode avancé utilise aussi Windows PowerShell. Consultez le [guide du MSI](docs/INSTALLATION.md).
 - **Lancer** ouvre la version configurée par RustPilot, même si la vérification des mises à jour n’est pas finie. **En cours** indique une session déjà ouverte. Le filtre **Ouvertes** permet de les retrouver. RustApps ne crée pas de deuxième instance et ne déplace pas les fenêtres.
 - Les fiches [RustFlix](https://github.com/devnsanchez/RustFlix), [RustChrome](https://github.com/devnsanchez/RustChrome) et [RustCore Chroma](https://github.com/devnsanchez/RustCore-Chroma) utilisent leurs nouveaux dépôts pour les mises à jour. Leurs identifiants RustPilot restent respectivement `luma`, `sillage` et `chroma`. RustApps reconnaît aussi les anciennes installations et leurs dossiers.
 - **RustCord** installe le client, le partage et les menus en français ensemble. Sa fiche indique la version du client.

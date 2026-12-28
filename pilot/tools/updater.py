@@ -1415,6 +1415,18 @@ def batch_update(key, raw):
         record("done", progress["result"] or "Installation vérifiée.")
 
 
+def recently_notified(path, version, now):
+    """Only throttle automatic reminders. Never reuse an installation plan."""
+    try:
+        plain(path)
+        with path.open("rb") as file:
+            data = json.loads(file.read(256))
+        return (isinstance(data, dict) and data.get("version") == version
+                and type(data.get("time")) is int and 0 <= now - data["time"] < 86400)
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
 def startup(key):
     # Une recherche silencieuse ne doit pas bloquer le bouton manuel.
     if waiting(key):
@@ -1435,7 +1447,14 @@ def startup(key):
                 time.sleep(25)
             continue
         with locked(key, "offer.lock"):
+            marker = CACHE / key / "notification.json"
+            version = plan.get("version")
+            if version and recently_notified(marker, version, int(time.time())):
+                return
             window(key, plan)
+            if version:
+                with contextlib.suppress(OSError, RuntimeError):
+                    save(marker, {"version": version, "time": int(time.time())})
         return
 
 

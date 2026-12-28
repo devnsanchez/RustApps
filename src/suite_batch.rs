@@ -158,6 +158,37 @@ pub(crate) fn installed_library() -> bool {
     std::env::current_exe().is_ok_and(|exe| exe.as_os_str().eq_ignore_ascii_case(path.as_os_str()))
 }
 
+/// The first scan is already part of the home page. Keep checking while the
+/// window is hidden, without rescanning the other products or accepting an update.
+pub fn watch_release(root: PathBuf) {
+    if !installed_library() {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("release-check".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(6 * 60 * 60));
+                let _ = check_release(&root);
+            }
+        });
+}
+
+fn check_release(root: &Path) -> Result<()> {
+    let db = Db::open(root)?;
+    if locked(&db, "rustapps")? || active(&db.get(KEY)?["rustapps"]) {
+        return Ok(());
+    }
+    let plan = pilot::run(&["update", "rustapps", "--check"], None)?;
+    if native("rustapps", &plan)?["state"] == "available"
+        && !locked(&db, "rustapps")?
+        && !active(&db.get(KEY)?["rustapps"])
+    {
+        pilot::offer_self_update();
+    }
+    Ok(())
+}
+
 fn automatic_msi(p: &Value, version: &str, commit: &str) -> bool {
     let installed = env!("CARGO_PKG_VERSION");
     let (Ok(next), Ok(current)) = (

@@ -58,12 +58,12 @@ fn update_requested(started: u64) -> bool {
     close_requested(&path, pid, started, now)
 }
 
-// Match the card, divider and foreground in ui/style.css. Leave high contrast to Windows.
+// Match the base, divider and foreground in ui/style.css. Leave high contrast to Windows.
 fn frame_colors(theme: &str) -> Option<[u32; 3]> {
     use windows_sys::Win32::Graphics::Dwm::DWMWA_COLOR_DEFAULT;
     match theme {
-        "dark" => Some([0x1d1d1d, 0x373737, 0xf5f5f5]),
-        "light" => Some([0xffffff, 0xdadada, 0x222222]),
+        "dark" => Some([0x191411, 0x403730, 0xf8f5f2]),
+        "light" => Some([0xf8f5f2, 0xe0dad3, 0x2c2218]),
         "contrast" => Some([DWMWA_COLOR_DEFAULT; 3]),
         _ => None,
     }
@@ -181,6 +181,7 @@ fn run() -> Result<()> {
         .as_secs();
     if live {
         desktop::connect(proxy.clone());
+        rustapps::watch_release(root.clone());
         let signal = proxy.clone();
         std::thread::spawn(move || {
             loop {
@@ -223,7 +224,7 @@ fn run() -> Result<()> {
         </script></body>"#);
     }
     let view = WebViewBuilder::new_with_web_context(&mut context)
-        .with_background_color((20, 20, 20, 255))
+        .with_background_color((17, 20, 25, 255))
         .with_initialization_script(
             "window.setFrameTheme = frame => window.ipc.postMessage(JSON.stringify({frame}));",
         )
@@ -373,19 +374,14 @@ mod tests {
     }
 
     #[test]
-    fn frame_matches_neutral_css_in_both_themes() {
+    fn frame_matches_css_in_both_themes() {
         let css = include_str!("../ui/style.css");
         let (dark, light) = css.split_once(":root.light").unwrap();
         for (theme, rules) in [("dark", dark), ("light", light)] {
             let colors = frame_colors(theme).unwrap();
-            for (key, color) in ["card", "stroke", "fg"].into_iter().zip(colors) {
+            for (key, color) in ["base", "stroke", "fg"].into_iter().zip(colors) {
                 let [r, g, b, _] = color.to_le_bytes();
-                assert_eq!((r, g), (g, b));
-                let hex = if color == 0xffffff {
-                    "fff".into()
-                } else {
-                    format!("{color:06x}")
-                };
+                let hex = format!("{r:02x}{g:02x}{b:02x}");
                 assert!(rules.contains(&format!("--{key}: #{hex};")));
             }
         }

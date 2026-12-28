@@ -270,6 +270,24 @@ class NativeInstallerTests(unittest.TestCase):
                 window.assert_called_once_with(key, fetch.return_value)
                 pause.assert_not_called()
 
+    def test_automatic_notification_is_per_product_and_version(self):
+        plan = dict(current=False, pending=False, version="1.2.4")
+        with patch.object(u, "window") as window, patch.object(u, "fetch", return_value=plan), \
+             patch.object(u, "status", return_value={"running": True}), patch.object(u.time, "time", return_value=100):
+            u.startup("luma")
+            u.startup("luma")
+            u.startup("chroma")
+            self.assertEqual(window.call_count, 2)
+            plan["version"] = "1.2.5"
+            u.startup("luma")
+            self.assertEqual(window.call_count, 3)
+        path = self.root / "luma" / "notification.json"
+        self.assertTrue(u.recently_notified(path, "1.2.5", 86499))
+        self.assertFalse(u.recently_notified(path, "1.2.5", 86500))
+        self.assertFalse(u.recently_notified(path, "1.2.5", 99))
+        path.write_text("{", encoding="utf-8")
+        self.assertFalse(u.recently_notified(path, "1.2.5", 101))
+
     def test_only_exact_manifest_names(self):
         for item in ("name", "browser_download_url", "digest", "state"):
             meta = publication("chroma")
