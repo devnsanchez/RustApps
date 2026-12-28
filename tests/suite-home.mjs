@@ -1,0 +1,342 @@
+// Load the actual JavaScript resources in an isolated VM. No browser, desktop,
+// network, executable or profile involved. Only the markup sink is replaced.
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+const source = name => readFileSync(new URL("../ui/" + name, import.meta.url), "utf8");
+
+test("seule la fiche de RustApps installé peut activer les mises à jour à la fermeture", async () => {
+  const home = source("home.js");
+  const saved = [];
+  let checks = 0;
+  const app = {id:"rustapps", name:"RustApps", installed:true, canAutoUpdate:true, batch:{state:"available"}};
+  const other = {...app,id:"rustify"};
+  const ctx = {
+    app, other, suiteIcon:id=>id, e:String, btn:(key,label)=>key + " " + label,
+    M:{open:true,close(){this.open=false;}}, toast(){},
+    window:{addEventListener(){},suiteBatch:{async refresh(){
+      assert.equal(ctx.launchingRustApps(),false);
+      checks++;
+    }}},
+    async save(patch){saved.push(JSON.stringify(patch));},
+  };
+  runInNewContext(home.slice(0,home.indexOf('by("modeAdvanced").insertAdjacentHTML')) +
+    "\ncollection=[app,other];this.launchingRustApps=()=>launching.has('rustapps');",ctx);
+  assert.match(ctx.homeManage(app), /Activer les mises à jour automatiques/);
+  assert.doesNotMatch(ctx.homeManage(other), /homeAutoUpdate/);
+  await ctx.homeAction("homeAutoUpdate","rustify");
+  for (const patch of [{locked:true},{canAutoUpdate:false},{pilotMissing:true},
+    {migration:true},{installed:false},{batch:{state:"waiting"}}]) {
+    const snapshot = {...app};
+    Object.assign(app,patch);
+    assert.doesNotMatch(ctx.homeManage(app), /homeAutoUpdate/);
+    await ctx.homeAction("homeAutoUpdate","rustapps");
+    for (const key of Object.keys(patch)) app[key] = snapshot[key];
+  }
+  assert.deepEqual(saved,[]);
+  await Promise.all([ctx.homeAction("homeAutoUpdate","rustapps"),ctx.homeAction("homeAutoUpdate","rustapps")]);
+  assert.equal(checks,1);
+  assert.match(ctx.homeManage(app), /Désactiver les mises à jour automatiques/);
+  await ctx.homeAction("homeAutoUpdate","rustapps");
+  assert.equal(saved.length,1);
+  ctx.M.open = true;
+  await ctx.homeAction("homeAutoUpdate","rustapps");
+  assert.equal(checks,1);
+  assert.deepEqual(saved.map(item=>JSON.parse(item)),[{rustAppsAutoUpdate:true},{rustAppsAutoUpdate:false}]);
+});
+
+test("la bibliothèque et le panneau partagent une seule recherche pour les neuf dépôts", async () => {
+  const ui = source("app.js");
+  const suite = ui.slice(ui.indexOf("const suite = ["), ui.indexOf("function suiteUpdates()"));
+  const home = source("home.js");
+  const listeners = {};
+  const actions = [];
+  const host = {isConnected:true, innerHTML:"", addEventListener(){}, querySelector(){return null;}};
+  const window = {
+    addEventListener(name,fn){ listeners[name] = fn; },
+    dispatchEvent(event){ listeners[event.type]?.(event); },
+  };
+  const ctx = {
+    window, D:{locked:{}}, loaded:true, by:()=>host, icon:()=>"",
+    $:()=>({outerHTML:"<svg/>"}), e:v=>String(v ?? ""), I:()=>"",
+    btn:(_,label)=>label, clearTimeout(){}, setTimeout(){},
+    verbs:{"apps.update":"Mettre à jour"},
+    CustomEvent:class {constructor(type,init){this.type=type;this.detail=init.detail;}},
+    async call(action, args){
+      actions.push({action,args});
+      const apps=ctx.ids.map(id=>({id,installed:true,version:id==="rustify"?"0.19.1":"2.1.0",locked:id==="chroma",
+        installedName:{luma:"Luma Plex",rustmeeter:"Ondes",dorion:"Dorion"}[id]}));
+      if(action==="home.local") return {apps,locked:{chroma:true}};
+      if(action==="suite.identity") return null;
+      const data=apps.map(a=>({
+        id:a.id, currentVersion:a.version, version:a.id==="rustify"?"0.19.2":"2.1.0", running:a.id==="rustapps",
+        state:a.locked?"locked":a.id==="aurora"?"error":["rustapps","luma","rustify"].includes(a.id)?"available":"current",
+        commit:a.id==="rustify"?"v0.19.2":"c".repeat(40),
+      }));
+      if(action==="suite.scan") return data;
+      if(action==="suite.batch") return data.map(r=>r.state==="available"
+        ? {...r,state:r.running?"waiting":"done",currentVersion:r.running?r.currentVersion:r.version}:r);
+      throw new Error("Appel superflu " + action);
+    },
+  };
+  runInNewContext(suite + "\n" + source("suite-updates.js") + "\n" +
+    home.slice(0,home.indexOf('by("modeAdvanced").insertAdjacentHTML')) +
+    "\ndrawHome = () => {}; this.ids=suite.map(([id])=>id); this.card=id=>homeCard(homeItem(id));" +
+    "this.updates=()=>filteredHome('updates').map(a=>a.id);", ctx);
+  await ctx.loadHome();
+  assert.equal(ctx.ids.length,9);
+  for (const [id, label] of [["luma","RustFlix"],["dorion","RustCord"],["rustmeeter","RustMeeter"]]) {
+    assert.ok(ctx.card(id).includes("<h2>" + label + "</h2>"));
+    assert.doesNotMatch(ctx.card(id), /Luma Plex|Ondes|Dorion/);
+  }
+  assert.match(host.innerHTML,/RustFlix/);
+  assert.match(ctx.card("rustify"),/RustIfy/);
+  assert.match(ctx.card("rustify"),/Client Spotify/);
+  assert.match(ctx.card("rustify"),/v0\.19\.1/);
+  assert.match(ctx.card("rustify"),/Version 0\.19\.2 disponible/);
+  assert.match(ctx.card("rustify"),/homeStart/);
+  assert.deepEqual(actions.map(a=>a.action),["home.local","suite.identity","suite.scan"]);
+  assert.equal(actions[1].args.refresh,false);
+  assert.deepEqual([...ctx.updates()].sort(),["luma","rustapps","rustify"]);
+  assert.match(host.innerHTML,/3 mises à jour disponibles/);
+  assert.match(ctx.card("luma"),/Révision cccccccc disponible/);
+  assert.match(ctx.card("chroma"),/Gestion verrouillée/);
+  assert.match(ctx.card("aurora"),/À vérifier/);
+  assert.match(ctx.card("aurora"),/RustSteam/);
+  await window.suiteBatch.updateAll();
+  assert.equal(actions.length,4);
+  assert.deepEqual(Array.from(actions[3].args.items,a=>a.id).sort(),["luma","rustapps","rustify"]);
+  assert.equal(actions[3].args.items.find(a=>a.id==="rustify").commit,"v0.19.2");
+  assert.match(ctx.card("rustify"),/v0\.19\.2/);
+  assert.match(ctx.card("rustapps"),/Installation en attente/);
+  assert.match(ctx.card("rustapps"),/reprendra à la fermeture/);
+  assert.match(ctx.card("luma"),/Mise à jour installée/);
+  assert.deepEqual([...ctx.updates()], ["rustapps"]); // The pending update must stay visible.
+});
+
+test("WinRust reste facultatif et indépendant des neuf applications de la suite", async () => {
+  const ui = source("app.js"), home = source("home.js");
+  const id = "git-0123456789abcdef";
+  const calls = [];
+  let local = null, remote = null, dialog = "";
+  const ctx = {
+    window:{addEventListener(){}}, document:{getElementById:()=>({})}, loaded:true, M:{open:false},
+    show(title, html) { dialog = title + html; ctx.M.open = true; },
+    async call(action, args) {
+      calls.push([action, args?.id]);
+      if (action === "home.local") return {apps:ctx.ids.map(id=>({id,installed:true})), pilotAvailable:false, winrust:local};
+      if (action === "suite.identity" || action === "home.check" || action === "winrust.github") return null;
+      if (action === "apps.open") return {pid:123};
+      if (action === "winrust.check") {
+        if (remote instanceof Error) throw remote;
+        return remote;
+      }
+      throw Error("Appel superflu " + action);
+    },
+  };
+  runInNewContext([
+    source("icons.js"), ui.slice(ui.indexOf("const $ ="),ui.indexOf("const fmt =")),
+    ui.slice(ui.indexOf("const suite = ["),ui.indexOf("function suiteUpdates()")),
+    home.slice(0,home.indexOf('by("modeAdvanced").insertAdjacentHTML')),
+    `drawHome = () => {};
+     this.ids = suite.map(([id])=>id);
+     this.list = key => filteredHome(key).map(a=>a.id);
+     this.card = id => homeCard(homeItem(id));
+     this.warning = () => homeError;`,
+  ].join("\n"), ctx);
+  const external = () => calls.filter(([action])=>action.startsWith("winrust.") || action === "apps.open");
+  await ctx.homeAction("homeRefresh");
+  assert.equal(ctx.list("all").length, 9);
+  assert.deepEqual(external(), []);
+  local = {id, name:"WinRust", installed:true, settings:true, version:"", latest:"v0.9.0", available:""};
+  await ctx.loadHome();
+  await ctx.loadHome(true); // Relecture après une opération sur une autre application.
+  assert.equal(ctx.list("all").length, 10);
+  assert.ok(ctx.list("installed").includes(id));
+  assert.ok(!ctx.list("updates").includes(id) && !ctx.list("running").includes(id));
+  assert.match(ctx.card(id), /<h2>WinRust<\/h2>/);
+  assert.match(ctx.card(id), /Paramètres/);
+  assert.doesNotMatch(ctx.card(id), /data-suite-icon|RustPilot|homeChange|homeStart/);
+  await ctx.homeAction("homeManage",id);
+  assert.match(dialog, /Version installée.*Inconnue/);
+  assert.match(dialog, /Dernière version publiée.*v0\.9\.0/);
+  assert.match(dialog, /manuellement dans WinRust/);
+  assert.doesNotMatch(dialog, /Installer|Désinstaller|Mettre à jour|homeAutoUpdate/);
+  for (const command of ["homeStart","homeChange","homeRemove","homeManualUpdate","homeAutoUpdate"])
+    await ctx.homeAction(command,id);
+  assert.deepEqual(external(), []);
+  await ctx.homeAction("homeRepo",id);
+  ctx.M.open = false;
+  await Promise.all([ctx.homeAction("homeWinRustSettings",id), ctx.homeAction("homeWinRustSettings",id)]);
+  assert.deepEqual(external(), [["winrust.github",undefined],["apps.open",id]]);
+  remote = {...local, version:"0.9.0", latest:"v0.9.1", available:"v0.9.1"};
+  await ctx.homeAction("homeRefresh");
+  assert.deepEqual(external().slice(2), [["winrust.check",undefined]]);
+  ctx.updateCards([{id,state:"current",currentVersion:"9.9.9"}]);
+  assert.deepEqual([...ctx.list("updates")], [id]);
+  assert.match(ctx.card(id), /v0\.9\.0/);
+  assert.match(ctx.card(id), /Version 0\.9\.1 disponible/);
+  assert.doesNotMatch(ctx.card(id), /9\.9\.9|Mettre à jour/);
+  assert.ok(!calls.some(([action,key])=>action === "home.check" && key === id));
+  local = {...local, settings:false, installed:false};
+  remote = new Error("Hors ligne <test>");
+  await ctx.homeAction("homeRefresh");
+  assert.equal(ctx.warning(), "");
+  assert.match(ctx.card(id), /Vérification impossible. Hors ligne &lt;test&gt;/);
+  assert.equal(ctx.list("all").length, 10);
+  assert.ok(!ctx.list("installed").includes(id));
+  assert.doesNotMatch(ctx.card(id), /Paramètres|Installer/);
+  await ctx.homeAction("homeWinRustSettings",id);
+  assert.equal(external().filter(([action])=>action === "apps.open").length, 1);
+  remote = null;
+  await ctx.homeAction("homeRefresh");
+  assert.equal(ctx.list("all").length, 9);
+  assert.equal(ctx.warning(), "");
+});
+
+test("l’application inclut le panneau avant l’accueil et réserve le lot à son interface", () => {
+  const html = source("index.html");
+  assert.ok(html.includes('id="homeBatch"') && html.includes("/*SUITE_CSS*/"));
+  assert.ok(html.indexOf("/*APP*/") < html.indexOf("/*SUITE_JS*/"));
+  assert.ok(html.indexOf("/*SUITE_JS*/") < html.indexOf("/*HOME_JS*/"));
+  assert.match(source("app.js"),/mount\(by\("advancedBatch"\)\)/);
+  assert.match(source("../src/main.rs"),/include_str!\("\.\.\/ui\/suite-updates.js"\)/);
+  assert.match(source("../src/lib.rs"),/"suite\.batch"\s*\|\s*"suite\.progress" if ui/);
+});
+
+test("une première installation passe par RustPilot, la proposition de retrait reste facultative", async () => {
+  const ui = source("app.js");
+  const suite = ui.slice(ui.indexOf("const suite = ["), ui.indexOf("function suiteUpdates()"));
+  const home = source("home.js");
+  const modal = { open:false, close(){this.open=false;} };
+  const log = [];
+  let dialog = "";
+  const ctx = {
+    window:{addEventListener(){}}, M:modal, D:{locked:{}}, icon:()=>"",
+    e:value=>String(value??"").replaceAll("<","&lt;"), I:() => "", $:()=>({outerHTML:"<svg/>"}),
+    btn:(action,name)=>action+" "+name, toast(){},
+    show(title,html){ dialog = title+" "+html; modal.open=true; },
+    async call(action,args) { log.push([action,args?.id]); return {opened:true}; },
+  };
+  runInNewContext(suite + "\n" + home.slice(0,home.indexOf('by("modeAdvanced").insertAdjacentHTML')) +
+    "\ndrawHome=()=>{}; this.card=id=>homeCard(homeItem(id));this.manage=id=>homeManage(homeItem(id));this.set=list=>collection=list;",ctx);
+  const items = [
+    {id:"rustmeeter",name:"RustMeeter",installed:true,alternatives:{remove:["Voicemeeter","<Test>"],warning:"Sauvegardez vos routages."}},
+    {id:"luma",name:"Luma",installed:false,migration:true,alternatives:{remove:["Plex"]}},
+    {id:"dorion",name:"RustCord",installed:false},
+    {id:"aurora",name:"RustSteam",installed:true,alternatives:{remove:[],preserve:["Steam"],reason:"Client requis."}},
+    {id:"rustsynapse",name:"RustSynapse",installed:false,pilotMissing:true},
+    {id:"sillage",name:"RustChrome",installedName:"Sillage",installed:true},
+  ];
+  ctx.set(items);
+  assert.doesNotMatch(ctx.card("sillage"),/Navigateur web · Sillage/);
+  assert.doesNotMatch(ctx.manage("sillage"),/Navigateur web · Sillage/);
+  items.find(a=>a.id==="sillage").installedName="RustChrome";
+  assert.doesNotMatch(ctx.card("sillage"),/Navigateur web ·/);
+  const host=items.find(a=>a.id==="dorion");
+  host.installedName="RustCord";
+  assert.match(ctx.card("dorion"),/data-suite-icon="dorion"/);
+  delete host.installedName;
+  assert.match(ctx.card("dorion"),/data-suite-icon="dorion"/);
+  host.installedName="Dorion";
+  assert.match(ctx.card("dorion"),/data-suite-icon="dorion"/);
+  assert.doesNotMatch(ctx.card("rustmeeter"),/Désinstaller/);
+  assert.match(ctx.manage("rustmeeter"),/Désinstaller Voicemeeter/);
+  assert.match(ctx.manage("aurora"),/Steam · Client requis/);
+  assert.match(ctx.manage("aurora"),/Mettre à jour Steam/);
+  assert.match(ctx.manage("rustmeeter"),/homeManualUpdate/);
+  assert.doesNotMatch(ctx.manage("rustmeeter"),/homeOriginal/);
+  assert.doesNotMatch(ctx.manage("aurora"),/Désinstaller Steam/);
+  assert.match(ctx.card("luma"),/Installer/);
+  assert.doesNotMatch(ctx.manage("luma"),/Désinstaller Plex/);
+  assert.match(ctx.card("dorion"),/homeChange/);
+  assert.doesNotMatch(ctx.card("rustsynapse"),/homeChange/);
+  await ctx.homeAction("homeChange","rustsynapse");
+  await ctx.homeAction("homeReplacedWindows","rustmeeter");
+  await ctx.homeAction("homeReview","rustmeeter");
+  assert.match(dialog,/Voicemeeter.+&lt;Test>/);
+  assert.match(dialog,/Sauvegardez vos routages/);
+  assert.match(dialog,/Conserver/);
+  modal.close();
+  assert.deepEqual(log,[]);
+  await ctx.homeAction("homeChange","luma");
+  assert.deepEqual(log,[["suite.update","luma"]]);
+  await ctx.homeAction("homeReview","rustmeeter");
+  await ctx.homeAction("homeReplacedWindows","rustmeeter");
+  assert.deepEqual(log,[["suite.update","luma"],["system.settings",undefined]]);
+  assert.equal(modal.open,false);
+});
+
+test("une fermeture pour mise à jour attend les opérations et les confirmations", async () => {
+  const ui = source("app.js");
+  const calls=[];
+  const ctx={ M:{open:false}, window:{}, operation:null, running:false, scanning:false, checking:false, rpcq:new Map(),
+    flush:async()=>calls.push("flush"), call:async cmd=>calls.push(cmd) };
+  runInNewContext(ui.slice(ui.indexOf("async function requestUpdateExit"),ui.indexOf("function save(changes)")),ctx);
+  for (const busy of ["operation","running","scanning","checking"]) {
+    ctx[busy]=true;
+    await ctx.requestUpdateExit();
+    ctx[busy]=false;
+  }
+  ctx.rpcq.set("work",1);
+  await ctx.requestUpdateExit();
+  ctx.rpcq.clear();
+  ctx.M.open=true;
+  await ctx.requestUpdateExit();
+  assert.deepEqual(calls,[]);
+  ctx.M.open=false;
+  await ctx.requestUpdateExit();
+  assert.deepEqual(calls,["flush","suite.exit"]);
+});
+
+test("lancer RustCord sans MenusFR et préserver les sessions pendant une vérification", async () => {
+  const home=source("home.js");
+  const calls=[];
+  let finish;
+  const ctx={
+    window:{addEventListener(){}}, icon:()=>"", suiteIcon:id=>id, btn:(a,label)=>a+" "+label,
+    I:()=>"", e:v=>v, toast(){},
+    async call(action,args) {
+      calls.push([action,args?.id]);
+      if(action === "suite.status") return new Promise(resolve=>{finish=resolve;});
+      if(action === "suite.start") return {app:args.id,running:true};
+      throw Error(action);
+    },
+  };
+  runInNewContext(home.slice(0,home.indexOf('by("modeAdvanced").insertAdjacentHTML')) +
+    "\ndrawHome=()=>{}; this.card=id=>homeCard(homeItem(id));this.set=list=>{collection=list;homeReady=true};",ctx);
+  const dorion={id:"dorion",name:"RustCord",installed:true};
+  const luma={id:"luma",name:"Luma",installed:true,batch:{state:"checking"}};
+  ctx.set([dorion,luma]);
+  assert.match(ctx.card("dorion"),/homeStart/);
+  assert.doesNotMatch(ctx.card("dorion"),/MenusFR/);
+  assert.match(ctx.card("luma"),/homeStart/);
+  const previous = ctx.syncRunning(true);
+  await ctx.homeAction("homeStart","dorion");
+  finish([{app:"dorion",installed:true,running:false,online:true},
+    {app:"luma",installed:true,running:true,online:false}]);
+  await previous;
+  for (const id of ["dorion","luma"]) {
+    assert.doesNotMatch(ctx.card(id),/homeStart/);
+    assert.match(ctx.card(id),/En cours/);
+    await ctx.homeAction("homeStart",id);
+  }
+  assert.deepEqual(calls,[["suite.status",undefined],["suite.start","dorion"]]);
+});
+
+test("seul un nouveau reçu de l’assistant déclenche la relecture d’une installation", async () => {
+  const home=source("home.js");
+  const calls=[], queue=[], stamps=["before","after"];
+  const ctx={ M:{open:false}, advanced:false, homeLoading:false, operation:null,
+    setTimeout(cb){ queue.push(cb); },
+    call:async(cmd,{id})=>{ calls.push([cmd,id]); return stamps.shift(); },
+    loadHome:async refresh=>calls.push(["home",refresh]) };
+  runInNewContext(home.slice(home.indexOf("const watches ="),home.indexOf("async function homeAction")),ctx);
+  ctx.followInstall("sillage","before");
+  await queue.shift()();
+  assert.deepEqual(calls,[["suite.receipt","sillage"]]);
+  await queue.shift()();
+  assert.deepEqual(calls,[["suite.receipt","sillage"],["suite.receipt","sillage"],["home",true]]);
+  assert.equal(queue.length,0);
+});

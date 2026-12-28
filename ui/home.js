@@ -1,0 +1,564 @@
+"use strict";
+let advanced = false, homeReady = false, homeLoading = false, operation = null;
+let collection = [], homeFilter = "all", homeError = "", pendingPlan = null;
+// Keep the optional Git entry outside the suite's identity, session and update requests.
+let winRust = null;
+const homeList = () => winRust ? [...collection, winRust] : collection;
+const homeLabels = [
+  ["all", "Toutes"], ["installed", "Installées"], ["running", "Ouvertes"], ["updates", "Mises à jour"],
+];
+const descriptions = {
+  aurora: "Comptes Steam", chroma: "Éclairage RGB", dorion: "Messagerie Discord et partage",
+  luma: "Client Plex", rustapps: "Bibliothèque", rustmeeter: "Mixage audio",
+  rustsynapse: "Clavier et souris", sillage: "Navigateur web", rustify: "Client Spotify",
+};
+const launching = new Set();
+let savingAutoUpdate = false;
+const hostInstalled = a => a.installed;
+const isRunning = a => a.id === "rustapps" || (a.live ? a.live.running === true : a.batch?.running === true);
+const installing = a => inBatch(a) && (a.batch.state !== "checking" || a.batch.job || a.batch.message);
+const canLaunch = a => hostInstalled(a) && !a.locked && !a.pilotMissing &&
+  !isRunning(a) && !installing(a) && a.live?.installed !== false;
+let lastStatus = 0, checkingStatus = false;
+
+async function syncRunning(force = false) {
+  if (advanced || !homeReady || !collection.length || collection[0].pilotMissing ||
+      checkingStatus || window.localDiagnostic || (!force && Date.now() - lastStatus < 3000)) return;
+  const gen = generation;
+  // RustIfy reports running state in its update plan, not in suite.status.
+  const targets = collection.map(a => [a, a.live]);
+  checkingStatus = true;
+  try {
+    const rows = await call("suite.status").catch(() => null);
+    if (generation !== gen || advanced || !Array.isArray(rows)) return;
+    let changed = false;
+    for (const [a, previous] of targets) {
+      // A newer launch confirmation always wins over an older status query.
+      if (previous !== a.live || launching.has(a.id)) continue;
+      const row = rows.find(r => r.app === a.id);
+      if (!previous || previous.running !== row?.running || previous.installed !== row?.installed) {
+        a.live = row || {};
+        changed = true;
+      }
+    }
+    if (changed) drawHome();
+  } finally {
+    checkingStatus = false;
+    lastStatus = Date.now();
+  }
+}
+function recordLaunch(id, result) {
+  if (result?.app !== id || result.running !== true)
+    throw Error("RustPilot n’a pas confirmé le lancement.");
+  const a = homeItem(id);
+  if (a) a.live = result;
+  const name = a?.name || suite.find(([key]) => key === id)?.[1];
+  toast(name + (result.alreadyRunning ? " est déjà en cours." : " est en cours."));
+}
+const cancelButton = () => btn("close", "Annuler");
+const isNew = (a) => a === winRust ? !!a.available : a.installed && !a.locked && (a.batch ? a.batch.state === "available" :
+  !a.remote?.offline && a.remote?.comparison === "new");
+const inBatch = (a) => ["checking","downloading","waiting","installing"].includes(a.batch?.state);
+function updateCards(rows) {
+  for (const a of collection) {
+    const checked = rows.find(row => row.id === a.id);
+    if (!checked || checked.state === "missing") {
+      a.batch = undefined;
+      if (checked?.migration) {
+        a.installed = false;
+        a.migration = true;
+      }
+      continue;
+    }
+    if (a.migration) continue;
+    if (checked.state === "available" || checked.state === "current" || checked.state === "done")
+      a.installed = true;
+    if (a.installed || checked.job) {
+      a.batch = checked;
+      if (checked.currentVersion && a.id !== "rustapps") a.version = checked.currentVersion;
+    }
+  }
+  if (homeReady && !advanced) drawHome();
+}
+window.addEventListener("suite-batch-change", ev => updateCards(ev.detail));
+const filteredHome = (key) => homeList().filter(a =>
+  key === "all" || (key === "running" ? isRunning(a) : key === "updates"
+    ? isNew(a) || (inBatch(a) && (a.batch.job || a.batch.message || a.batch.state !== "checking")) || (a.batch?.state === "error" && a.batch.job)
+    : hostInstalled(a)));
+const homeItem = id => homeList().find(a => a.id === id);
+const canReview = a => a.installed && !a.locked && !inBatch(a) && a.alternatives?.remove?.length > 0;
+function mark(id) {
+  return `<span class="home-mark" data-suite-icon="${suiteIcon(id)}" aria-hidden="true"></span>`;
+}
+function homeDescription(a) {
+  const local = a.installedName && suiteLabel(a.id, a.installedName);
+  return descriptions[a.id] + (local && local !== a.name ? " · " + local : "");
+}
+const canAutoUpdate = a => a.id === "rustapps" && a.installed && a.canAutoUpdate === true &&
+  !a.locked && !a.pilotMissing && !a.migration && !window.localDiagnostic && !installing(a);
+const originals = new Map([["dorion","Discord"],["aurora","Steam"],["rustify","Spotify"]]);
+const winRustMark = () => `<span class="home-mark winrust-mark" aria-hidden="true">${I("panels-top-left")}</span>`;
+function winRustCard(a) {
+  const state = a.available ? `Version ${a.available.replace(/^v/i, "")} disponible` :
+    a.installed ? "Installée" : "Non installée";
+  return `<article class="home-card" data-app="${e(a.id)}" aria-label="WinRust">
+    <div class="home-identity">${winRustMark()}<div class="home-copy">
+      <h2>WinRust</h2>
+      <div class="home-description">Personnalisation de Windows</div>
+      <div class="home-meta">
+        ${a.installed && a.version ? `<span>v${e(a.version.replace(/^v/i, ""))}</span>` : ""}
+        <span class="home-state ${a.available ? "new" : ""}">${e(state)}</span>
+      </div>
+    </div>
+    <div class="home-toolbar">
+      ${a.settings ? btn("homeWinRustSettings", "Paramètres", "settings", "secondary small", a.id, launching.has(a.id) || !!operation) : ""}
+      ${icon("homeManage", "Gérer WinRust", "ellipsis", a.id)}
+    </div></div>
+    ${a.failure ? `<div class="home-note fail">Vérification impossible. ${e(a.failure)}</div>` : ""}
+  </article>`;
+}
+function homeManage(a) {
+  if (a === winRust) {
+    return `<div class="home-confirm">${winRustMark()}<b>Personnalisation de Windows</b></div>
+      <div>${pair("Version installée", a.installed ? a.version || "Inconnue" : "Non installée")}
+        ${pair("Dernière version publiée", a.latest || "Inconnue")}</div>
+      <p>Les mises à jour se font manuellement dans WinRust.</p>
+      ${btn("homeRepo", "Voir le projet sur GitHub", "external-link", "secondary", a.id)}`;
+  }
+  const {id, installed, managed, locked} = a;
+  const remove = (managed || (installed && a.windowsUninstall)) && !locked && !inBatch(a);
+  const related = canReview(a) ? btn("homeReview",
+    "Désinstaller " + a.alternatives.remove[0] + " ?" + (a.alternatives.remove.length > 1 ? " (+" + (a.alternatives.remove.length - 1) + ")" : ""),
+    "replace", "secondary", id) : "";
+  const keep = installed && a.alternatives?.preserve?.length
+    ? `<p>${e(a.alternatives.preserve.join(", "))} · ${e(a.alternatives.reason)}</p>` : "";
+  const note = a.batch?.message || a.failure;
+  const automatic = canAutoUpdate(a)
+    ? `<p>RustApps peut télécharger ses mises à jour vérifiées au démarrage et les installer quand vous quittez l’application.</p>
+       ${btn("homeAutoUpdate", a.autoUpdate ? "Désactiver les mises à jour automatiques" : "Activer les mises à jour automatiques", "refresh-cw", "secondary", id)}` : "";
+  const guidance = locked ? "Gestion verrouillée dans Mode avancé → Pilotage Codex."
+    : a.pilotMissing ? "RustPilot est requis pour lancer et mettre à jour les applications."
+    : a.migration ? "Installez la version Windows pour la gérer depuis RustApps." : "";
+  return `<div class="home-confirm">${mark(id)}<div><b>${e(homeDescription(a))}</b>
+    <p>${installed ? "Version installée" + " · " + e(a.version || "inconnue") : "Non installée"}</p></div></div>
+    ${guidance ? `<p>${e(guidance)}</p>` : ""}${note ? `<p class="break">${e(note)}</p>` : ""}
+    ${installed && !locked && !a.pilotMissing ? btn("homeManualUpdate", "Mettre à jour", "refresh-cw", "primary", id, !!operation || !!installing(a)) : ""}
+    ${installed && originals.has(id) && !locked && !a.pilotMissing ? btn("homeOriginal", "Mettre à jour " + originals.get(id), "download", "secondary", id, !!operation || !!installing(a)) : ""}
+    ${automatic}
+    ${btn("homeRepo", "Voir le projet sur GitHub", "external-link", "secondary", id)}
+    ${keep}${related}
+    ${remove ? btn("homeRemove", managed ? "Retirer l’ancienne copie" : "Désinstaller " + a.name, "trash-2", "danger", id) : ""}`;
+}
+function homeCard(a) {
+  if (a === winRust) return winRustCard(a);
+  const {id, installed, remote: r, locked} = a;
+  const desc = homeDescription(a);
+  const newer = isNew(a);
+  const own = operation?.id === id;
+  let state = installed ? "Installée" : "Non installée", tone = "", action = "";
+  if (a.failure) state = installed ? "Installée · non vérifiée" : "Non vérifiée";
+  else if (a.migration) state = "Installation Windows requise";
+  else if (!installed) state = "Non installée";
+  else if (r?.comparison === "ahead") state = "Version locale plus récente";
+  else if (r?.comparison === "same" && !r.offline) {
+    state = "À jour";
+    tone = "current";
+  } else if (newer && r) {
+    state = `Version ${r.version} disponible`;
+    tone = "new";
+  }
+  if (a.batch) {
+    const b = a.batch;
+    const normalize = value => String(value || "").replace(/^v/i, "").replace(/^(\d+\.\d+\.\d+)\.0$/, "$1");
+    const same = a.version && normalize(a.version) === normalize(b.version);
+    state = ({
+      available: same ? "Révision " + b.commit?.replace(/^windows-/, "").slice(0,8) + " disponible" : "Version " + b.version + " disponible",
+      checking:"Vérification…", downloading:"Téléchargement…", installing:"Installation…",
+      waiting:"Installation en attente", done:"Mise à jour installée", current:"À jour",
+      manual:"Vérification manuelle", locked:"Gestion verrouillée", error:"À vérifier",
+    })[b.state] || state;
+    tone = b.state === "waiting" ? "waiting" : inBatch(a) ? "pending" : newer ? "new" : ["done","current"].includes(b.state) ? "current" : "";
+  }
+  if (locked) state = "Gestion verrouillée";
+  if (own) {
+    state = operation.message;
+    tone = "pending";
+  } else if (!locked && a.pilotMissing && (!installed || newer || r?.comparison === "unknown")) {
+    state = newer ? "Version " + r.version + " · RustPilot requis" : "RustPilot requis";
+  } else if (!locked && a.batch) {
+    if (newer) action = btn("homeChange","Mettre à jour","arrow-down-to-line","primary small",id,!!operation);
+    if (a.batch.state === "manual") action = btn("homeChange","Vérifier","refresh-cw","secondary small",id,!!operation);
+  } else if (!locked && !a.pilotMissing && (!installed || newer || r?.comparison === "unknown")) {
+    const verify = installed && !newer;
+    action = btn("homeChange", installed ? (verify ? "Vérifier" : "Mettre à jour") : "Installer",
+      verify ? "refresh-cw" : "arrow-down-to-line", newer ? "primary small" : "secondary small", id, !!operation);
+  }
+  const note = a.batch?.message || a.failure || "";
+  const progress = own ? window.suiteBatch?.progress({ id, state: "checking" }) :
+    installing(a) ? window.suiteBatch?.progress(a.batch) : "";
+  const error = a.batch?.state === "error" || a.failure;
+  const detail = error ? note : ["waiting","done"].includes(a.batch?.state)
+    ? window.suiteBatch.note(a.batch) : "";
+  const starting = launching.has(id);
+  const active = isRunning(a);
+  const launch = starting
+    ? `<span class="home-running">${I("loader-circle","spin")}Lancement…</span>`
+    : active ? '<span class="home-running"><i class="dot"></i>En cours</span>'
+    : canLaunch(a) ? `<button class="home-launch small" data-act="homeStart" data-id="${id}" aria-label="Lancer ${e(a.name)}" ${own ? "disabled" : ""}>${I("play")}Lancer</button>` : "";
+  if (a.pilotMissing && installed && !locked && !newer) state = "RustPilot requis";
+  const version = installed && a.version ? `<span>v${e(a.version.replace(/^v/i,""))}</span>` : "";
+  const updateLine = action && hostInstalled(a) && !starting;
+  return `<article class="home-card" data-app="${id}" aria-label="${e(a.name)}">
+    <div class="home-identity">${mark(id)}<div class="home-copy">
+      <h2>${e(a.name)}</h2>
+      <div class="home-description">${e(desc)}</div>
+      <div class="home-meta">${version}
+        <span class="home-state ${tone}" title="${e(note)}">${own ? I("loader-circle","spin") : ""}${e(state)}</span>
+      </div>
+    </div>
+    <div class="home-toolbar">
+      ${launch}${!hostInstalled(a) ? action : ""}
+      ${icon("homeManage", "Gérer " + a.name, "ellipsis", id)}
+    </div></div>
+    ${updateLine ? `<div class="home-update">${active && newer && a.batch ? `<span>${e(window.suiteBatch.restartNotice([{ ...a.batch, running:true }]))}</span>` : ""}${action}</div>` : ""}
+    ${progress || ""}
+    ${detail ? `<div class="home-note${error ? " fail" : ""}">${e(detail)}</div>` : ""}
+  </article>`;
+}
+function drawHome() {
+  const refresh = by("homeRefresh");
+  refresh.disabled = homeLoading || !!operation;
+  refresh.innerHTML = I("refresh-cw", homeLoading ? "spin" : "") +
+    (homeLoading ? "Vérification…" : "Vérifier les mises à jour");
+  by("modeAdvanced").disabled = !!operation;
+  for (const [key] of homeLabels) {
+    const tab = $(`#homeFilters [data-id="${key}"]`);
+    tab.hidden = key === "installed" && homeReady && homeFilter !== key && homeList().every(hostInstalled);
+    tab.setAttribute("aria-pressed", String(key === homeFilter));
+    tab.querySelector("span").textContent = homeReady ? filteredHome(key).length : "–";
+  }
+  const info = by("homeInfo");
+  const failed = collection.find(a => a.failure);
+  const stale = collection.some(a => a.remote?.offline);
+  info.textContent = homeError || (failed ? "Vérification incomplète. " + failed.failure :
+    stale ? "Vérification en ligne indisponible. Seules les versions locales sont affichées pour les applications concernées." : "");
+  const grid = by("homeGrid");
+  grid.setAttribute("aria-busy", String(homeLoading));
+  if (!homeReady) {
+    grid.innerHTML = homeError ? "" : '<div class="home-loading" aria-label="Chargement"></div>'.repeat(suite.length);
+    return;
+  }
+  const items = filteredHome(homeFilter);
+  if (!items.length) {
+    const text = homeLoading ? "Vérification en cours…" : homeFilter === "updates"
+      ? "Aucune mise à jour détectée" : homeFilter === "running" ? "Aucune application ouverte" : "Aucune application installée";
+    grid.innerHTML = `<div class="home-empty">${I(homeLoading ? "clock" : "circle-check")}${text}${btn("homeFilter","Voir toutes les applications","","text","all")}</div>`;
+    return;
+  }
+  reconcileHomeCards(grid, items);
+}
+function reconcileHomeCards(grid, items) {
+  // A rename can change the sort order. Move the original row before updating
+  // its markup, so no duplicate action buttons survive the reorder.
+  for (const child of [...grid.children])
+    if (!items.some(a => a.id === child.dataset.app)) child.remove();
+  for (const [idx, item] of items.entries()) {
+    const html = homeCard(item);
+    if (grid.children[idx]?.dataset.app !== item.id) {
+      const row = [...grid.children].find(child => child.dataset.app === item.id);
+      if (row) grid.insertBefore(row, grid.children[idx] || null);
+    }
+    const prev = grid.children[idx];
+    if (prev?.dataset.app === item.id && prev.lastMarkup === html) continue;
+    if (prev?.dataset.app === item.id) prev.outerHTML = html;
+    else if (prev) prev.insertAdjacentHTML("beforebegin", html);
+    else grid.insertAdjacentHTML("beforeend", html);
+    grid.children[idx].lastMarkup = html;
+  }
+}
+let generation = 0;
+async function loadHome(refresh = false, { checkWinRust = false } = {}) {
+  const gen = ++generation;
+  homeLoading = true;
+  homeError = "";
+  drawHome();
+  try {
+    const data = await call("home.local");
+    if (gen !== generation) return;
+    if (!loaded) {
+      prefs.theme = data.theme;
+      theme();
+    }
+    collection = suite.map(([id, name]) => {
+      const item = data.apps.find(a => a.id === id);
+      if (!item) throw Error("État des installations incomplet. Relancez la vérification.");
+      if (id === "rustapps") {
+        item.canAutoUpdate = data.canAutoUpdate === true;
+        item.autoUpdate = data.rustAppsAutoUpdate === true;
+      }
+      // On a first offline start the installed product may already have its new name.
+      const localName = item.installedName && !suiteIdentities.has(id) ? suiteLabel(id, item.installedName) : name;
+      return { ...item, id, name:localName, live:homeItem(id)?.live, locked: !!data.locked?.[id], pilotMissing:data.pilotAvailable === false };
+    }).sort((a,b) => a.name.localeCompare(b.name, "fr"));
+    winRust = data.winrust ?? null;
+    homeReady = true;
+    by("homeVersion").textContent = homeItem("rustapps")?.version || "";
+    drawHome();
+    syncSuiteIdentity(refresh);
+    if (data.pilotAvailable === true) syncRunning(true).catch(fail);
+    let batch;
+    const shared = window.suiteBatch && data.pilotAvailable !== false && !window.localDiagnostic;
+    by("homeBatch").hidden = !shared;
+    if (shared) {
+      D.locked = data.locked || {};
+      const firstCheck = window.suiteBatch.mount(by("homeBatch"), { compact: true });
+      batch = refresh && !firstCheck ? window.suiteBatch.refresh() : firstCheck;
+      updateCards(window.suiteBatch.rows());
+    }
+    // Native setup is offered by the same pilot, including on first install.
+    // Read the fallback catalogue only when the pilot is unavailable.
+    const queue = shared ? [] : [...collection];
+    async function checkNext() {
+      while (queue.length && generation === gen) {
+        const a = queue.shift();
+        try {
+          a.remote = await call("home.check", { id:a.id, version:a.version, refresh });
+        } catch (err) {
+          a.failure = err.message;
+        }
+        if (generation === gen) drawHome();
+      }
+    }
+    async function checkExternal() {
+      if (!checkWinRust || !winRust) return;
+      try {
+        const result = await call("winrust.check");
+        if (generation === gen) winRust = result;
+      } catch (err) {
+        if (generation === gen) winRust = { ...winRust, failure:err.message };
+      }
+      if (generation === gen) drawHome();
+    }
+    if (!window.localDiagnostic) await Promise.all([batch, checkNext(), checkNext(), checkNext(), checkExternal()]);
+  } catch (err) {
+    if (generation === gen) {
+      homeError = "Lecture de la bibliothèque impossible. " + err.message;
+      homeReady = false;
+      collection = [];
+      winRust = null;
+    }
+  } finally {
+    if (generation === gen) {
+      homeLoading = false;
+      drawHome();
+    }
+  }
+}
+// Keep the installer interactive. Only a new receipt triggers another local
+// and remote check. Cancelling an offer leaves the library untouched.
+const watches = new Map();
+function followInstall(id, stamp) {
+  if (typeof stamp !== "string") return;
+  const token = Symbol(id);
+  watches.set(id, token);
+  let attempts = 0;
+  async function poll() {
+    if (watches.get(id) !== token) return;
+    if (++attempts > 120 || advanced) { watches.delete(id); return; }
+    if (!M.open && !operation && !homeLoading) {
+      const current = await call("suite.receipt",{id}).catch(() => "");
+      if (current && current !== stamp && !advanced && !operation && !M.open && watches.get(id) === token) {
+        watches.delete(id);
+        await loadHome(true);
+        return;
+      }
+    }
+    setTimeout(poll, 5000);
+  }
+  setTimeout(poll, 3000);
+}
+async function homeAction(key, id) {
+  if (key === "homeFilter") {
+    if (homeLabels.some(([k]) => k === id)) homeFilter = id;
+    return drawHome();
+  }
+  if (operation) return;
+  if (key === "homeRefresh") return loadHome(true, { checkWinRust: true });
+  const a = homeItem(id);
+  if (!a) return;
+  if (key === "homeManage") return show(a.name, homeManage(a), "home-dialog");
+  if (a === winRust) {
+    if (key === "homeRepo" && M.open) return call("winrust.github");
+    if (key !== "homeWinRustSettings" || !a.settings || launching.has(id)) return;
+    launching.add(id);
+    drawHome();
+    try {
+      const result = await call("apps.open", { id });
+      if (!result?.pid) throw Error("Ouverture des paramètres de WinRust non confirmée.");
+    } finally {
+      launching.delete(id);
+      if (!advanced) drawHome();
+    }
+    return;
+  }
+  if (key === "homeRepo" && M.open) return call("suite.github", {id});
+  if (a.locked || launching.has(id)) return;
+  if (key === "homeOriginal") {
+    if (!M.open || !a.installed || !originals.has(id) || a.pilotMissing || installing(a)) return;
+    M.close();
+    if (a.batch?.state === "available") return window.suiteBatch.update(id);
+    operation = {id, message:"Vérification de " + originals.get(id) + "…"};
+    drawHome();
+    try {
+      const result = await call("suite.original", {id});
+      toast(result.message, ["error","busy"].includes(result.state));
+    } finally {
+      operation = null;
+      drawHome();
+    }
+    return;
+  }
+  if (key === "homeAutoUpdate") {
+    if (!M.open || savingAutoUpdate || !canAutoUpdate(a)) return;
+    const enabled = !a.autoUpdate;
+    savingAutoUpdate = true;
+    try {
+      await save({rustAppsAutoUpdate:enabled});
+      a.autoUpdate = enabled;
+      M.close();
+      toast(enabled ? "Mises à jour automatiques de RustApps activées." : "Mises à jour automatiques de RustApps désactivées.");
+      if (enabled && isNew(a)) await window.suiteBatch?.refresh();
+    } finally {
+      savingAutoUpdate = false;
+    }
+    return;
+  }
+  if (key === "homeStart") {
+    if (!canLaunch(a)) return;
+    launching.add(id);
+    drawHome();
+    try {
+      recordLaunch(id, await call("suite.start", {id}));
+    } finally {
+      launching.delete(id);
+      if (!advanced) drawHome();
+    }
+    return;
+  }
+  if (inBatch(a)) return;
+  if (key === "homeManualUpdate" && M.open && a.installed && !a.locked && !a.pilotMissing && !installing(a)) {
+    M.close();
+    key = "homeChange";
+  }
+  if (key === "homeChange" && !a.installed && !a.migration && !a.pilotMissing && window.suiteBatch?.install) {
+    return window.suiteBatch.install(id);
+  }
+  if (key === "homeChange" && a.batch?.state === "available") return window.suiteBatch.update(id);
+  if (key === "homeReview" && canReview(a)) {
+    const list = a.alternatives.remove.map(name => `<li>${e(name)}</li>`).join("");
+    return show("Remplacer par " + a.name + " ?",
+      `<p>Ces logiciels sont encore installés. Vérifiez que ${e(a.name)} répond à vos besoins avant de les retirer.</p>
+       <ul class="home-products">${list}</ul>
+       <p>${e(a.alternatives.warning)}</p>
+       <p>Dans les paramètres Windows, sélectionnez uniquement le logiciel à retirer, puis confirmez « Désinstaller ».</p>
+       <div class="buttons">${btn("close","Conserver")}${btn("homeReplacedWindows","Ouvrir les paramètres Windows","","primary",id)}</div>`);
+  }
+  if (M.open && ((key === "homeWindows" && a.windowsUninstall) || (key === "homeReplacedWindows" && canReview(a)))) {
+    M.close();
+    await call("system.settings");
+    toast("Après la désinstallation, relancez la vérification.");
+    return;
+  }
+  if (key === "homeApply") {
+    const ticket = pendingPlan;
+    if (!ticket || ticket.id !== id || !M.open) return;
+    pendingPlan = null;
+    M.close();
+    operation = { id, message:"Opération en cours…" };
+    drawHome();
+    try {
+      const result = await call("home.apply", ticket);
+      if (result.installed !== false) throw Error("Impossible de confirmer le retrait de l’ancienne copie.");
+      toast("Ancienne copie retirée.");
+      if (result.shortcutError || result.warning) toast(result.shortcutError || result.warning,true);
+    } finally {
+      operation = null;
+      await loadHome(true);
+    }
+    return;
+  }
+  if (key !== "homeChange" && key !== "homeRemove") return;
+  const remove = key === "homeRemove";
+  if (remove && M.open) M.close();
+  if (remove && !a.managed) {
+    const product = a.name;
+    if (a.windowsUninstall) show("Désinstaller " + product + " ?",
+      `<p>Dans les paramètres Windows, sélectionnez ${e(product)}, puis « Désinstaller ».</p><div class="buttons">${cancelButton()}${btn("homeWindows","Ouvrir les paramètres Windows","","primary",id)}</div>`);
+    return;
+  }
+  if (!remove && a.pilotMissing) return;
+  if (!remove) {
+    operation = {id, message:"Ouverture de RustPilot…"};
+    drawHome();
+    try {
+      const result = await call("suite.update", {id});
+      if (!result.opened) throw Error("Ouverture de l’assistant non confirmée.");
+      followInstall(id, result.stamp);
+      toast("Confirmez l’installation dans RustPilot.");
+    } finally {
+      operation = null;
+      drawHome();
+    }
+    return;
+  }
+  const action = "apps.uninstall";
+  operation = {id, message:"Vérification…"};
+  drawHome();
+  try {
+    const plan = await call("home.plan", {id, action});
+    pendingPlan = {id, action, confirm:plan.confirm};
+    show("Retirer l’ancienne copie de " + a.name + " ?",
+      `<div class="home-confirm">${mark(id)}<div><b>${e(a.name)}</b><p>${e(plan.version)}</p></div></div>
+      <p>Vous allez retirer la copie extraite par l’ancienne version de RustApps et son raccourci. Votre installation Windows restera en place.</p>
+      ${plan.blocked ? `<p class="warn">${e(plan.blocked)}</p>` : ""}
+      <div class="buttons">${cancelButton()}${plan.blocked ? "" : btn("homeApply", "Retirer cette copie", "", "danger",id)}</div>`);
+  } finally {
+    operation = null;
+    drawHome();
+  }
+}
+async function changeMode(value) {
+  if (operation || advanced === value) return;
+  advanced = value;
+  ++generation;
+  document.body.classList.toggle("simple", !advanced);
+  if (!advanced) {
+    await flush().catch(fail);
+    return loadHome();
+  }
+  try {
+    await loadAdvanced();
+  } catch (err) {
+    fail(err);
+    if (!apps.length) B.innerHTML = empty("Ouverture interrompue",err.message,"circle-alert",btn("scan","Relancer l’analyse"));
+  }
+}
+by("modeAdvanced").insertAdjacentHTML("afterbegin",I("sliders-horizontal"));
+by("modeSimple").insertAdjacentHTML("afterbegin",I("arrow-left"));
+
+by("homeFilters").innerHTML = homeLabels.map(([key,label]) =>
+  `<button data-act="homeFilter" data-id="${key}">${label}<span></span></button>`).join("");
+function refreshVisibleSessions() {
+  if (document.hidden || M.open) return;
+  if (homeReady && Date.now() - lastIdentityCheck >= suiteIdentityPeriod) syncSuiteIdentity(false);
+  if (!advanced) syncRunning().catch(fail);
+}
+window.addEventListener("focus", refreshVisibleSessions);
+document.addEventListener("visibilitychange", refreshVisibleSessions);
+setInterval(refreshVisibleSessions, 30000);
+setInterval(() => {
+  if (!advanced || document.hidden || M.open) return;
+  tick().catch(fail);
+  if (["library","pilot"].includes(page)) connectors();
+}, 60000);
+loadHome().catch(fail);

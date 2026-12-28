@@ -1,0 +1,47 @@
+# Installer et mettre à niveau RustApps
+
+## Utiliser le paquet Windows
+
+Ouvrez **RustApps-1.2.1-x64.msi** sous votre session Windows 64 bits. Lancez ensuite **RustApps** depuis le menu Démarrer. Les deux exécutables sont placés dans `%LOCALAPPDATA%\Programs\RustApps`. L’interface utilise le runtime Microsoft Edge WebView2, installé à la première ouverture si nécessaire avec le programme Microsoft signé. Une connexion internet est requise. Le paquet ne contient aucun dépôt personnel, identifiant, profil ni configuration Codex.
+
+La commande de l’interface en ligne de commande est `%LOCALAPPDATA%\Programs\RustApps\rustapps-cli.exe`. Le MSI ne modifie ni le PATH ni un pilote RustPilot existant.
+
+Pour désinstaller, fermez RustApps et ses processus CLI normalement, puis passez par **Paramètres → Applications → Applications installées → RustApps → Désinstaller**. Le MSI supprime ses propres fichiers et le raccourci. Il laisse les données utilisateur de `%LOCALAPPDATA%\RustApps`, y compris la base SQLite, ainsi que les applications gérées. Si une tâche de vérification périodique a été activée, désactivez-la dans les paramètres avant la désinstallation.
+
+## Vérifier et appliquer une mise à jour de RustApps
+
+Dans la bibliothèque, choisissez **Mettre à jour** sur la carte de RustApps pour utiliser RustPilot. Le MSI inclut RustPilot, les catalogues et l’assistant autonome. Aucun environnement de développement requis. La procédure manuelle ci-dessous reste disponible avec un MSI vérifié.
+
+L’utilitaire indépendant `self-update.ps1` est installé à côté de RustApps. Obtenez le nouveau MSI et son empreinte SHA-256 de référence par un canal de confiance distinct. Le fichier adjacent `.sha256` permet de détecter une erreur de transfert. Il ne prouve pas l’identité de l’éditeur si le paquet et le fichier de contrôle proviennent tous deux d’une source compromise.
+
+Dans PowerShell, rendez-vous dans le dossier contenant le nouveau MSI. Remplacez le nom d’exemple et saisissez l’empreinte à la demande.
+
+```powershell
+$outil = Join-Path $env:LOCALAPPDATA 'Programs\RustApps\self-update.ps1'
+$paquet = '.\RustApps-1.2.1-x64.msi'
+$empreinte = Read-Host "Empreinte SHA-256 de référence"
+& $outil -Package $paquet -Sha256 $empreinte
+```
+
+Cette première commande affiche les versions installée et proposée ainsi que le nombre de processus actifs. Elle valide l’empreinte, la famille MSI et la progression de version sans modifier l’installation.
+
+Fermez normalement la fenêtre de RustApps et les sessions CLI ou MCP RustApps. Puis exécutez la commande suivante et confirmez la mise à niveau.
+
+```powershell
+& $outil -Package $paquet -Sha256 $empreinte -Apply
+```
+
+L’utilitaire refuse de poursuivre si un processus RustApps ou rustapps-cli est actif. Il laisse Windows Installer remplacer l’ancienne version, sans redémarrage forcé, puis contrôle la version enregistrée. Un redémarrage éventuellement requis est indiqué dans le résultat. Ce mécanisme porte sur le MSI installé. Il ne remplace jamais une copie portable en cours d’exécution. Aucune adresse de distribution publique ni signature d’éditeur n’est incorporée à cette version. Si la politique PowerShell locale bloque le script, utilisez le MSI vérifié directement après fermeture de l’application.
+
+## Recréer le MSI
+
+Utilisez PowerShell 7, Rust avec la cible Windows x64 MSVC et WiX Toolset 5. Depuis la racine du dépôt, compilez les deux exécutables dans un dossier de sortie distinct. Le script remplace les préfixes locaux à la compilation et refuse de livrer des exécutables contenant encore un chemin du profil Windows.
+
+```powershell
+$binaires = @(& .\tools\Build-PrivateRelease.ps1)
+$dossier = [IO.Path]::GetDirectoryName($binaires[0])
+$paquet = & .\tools\Installer.ps1 -Version 1.2.1 -Dist $dossier
+Copy-Item -LiteralPath $paquet.Installer, "$($paquet.Installer).sha256" -Destination .\dist
+```
+
+Le script recherche `target\wix\tools\net6.0\any\wix.dll`, puis `wix.exe` dans le PATH. On peut également préciser `-Wix` pour indiquer un autre chemin vers la bibliothèque de l’outil. Créez le dossier `dist` s’il est absent avant la copie. Incrémentez l’un des trois premiers champs de version MSI à chaque publication. Conservez l’UpgradeCode et les GUID des composants pour les mises à niveau.

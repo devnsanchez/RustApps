@@ -1,0 +1,62 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="RustApps" Manufacturer="RustApps" Language="1036" Codepage="1252"
+           Version="$(var.Version)" UpgradeCode="D5659D19-E1EC-4407-B0E6-CF8A8CF8FB78"
+           Scope="perUser" InstallerVersion="500" Compressed="yes">
+    <SummaryInformation Description="Bibliothèque RustApps pour Windows" />
+    <MajorUpgrade DowngradeErrorMessage="Une version plus récente de RustApps est déjà installée."
+                  Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="RustAppsIcon" SourceFile="$(var.Root)\assets\RustApps.ico" />
+    <Property Id="ARPPRODUCTICON" Value="RustAppsIcon" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="RustApps">
+          <Directory Id="PilotDir" Name="RustPilot">
+            <Component Id="Pilot" Guid="CD054958-E7DB-42FA-A031-2C9B29AD440A">
+              <File Id="PilotExe" Source="$(var.Dist)\rustpilot.exe" />
+              <File Id="PilotWorker" Source="$(var.Dist)\RustApps-Update.exe" />
+              <File Id="WebViewInstaller" Source="$(var.Dist)\MicrosoftEdgeWebview2Setup.exe" />
+              <File Id="PilotNotices" Source="$(var.Dist)\Python-Tcl-Tk.txt" />
+              <RegistryValue Root="HKCU" Key="Software\RustApps\Installer" Name="Pilot"
+                             Type="string" Value="[#PilotExe]" KeyPath="yes" />
+              <RemoveFolder Id="RemovePilotDir" Directory="PilotDir" On="uninstall" />
+            </Component>
+          </Directory>
+          <Component Id="Desktop" Guid="36268731-A370-4742-B20D-9DB5690F4504">
+            <File Id="DesktopExe" Source="$(var.Dist)\RustApps.exe" />
+            <RegistryValue Root="HKCU" Key="Software\RustApps\Installer" Name="Version"
+                           Type="string" Value="[ProductVersion]" KeyPath="yes" />
+            <RemoveFolder Id="RemoveAppDir" Directory="INSTALLFOLDER" On="uninstall" />
+            <RemoveFolder Id="RemoveParentIfEmpty" Directory="ProgramsDir" On="uninstall" />
+          </Component>
+          <Component Id="CommandLine" Guid="FAA02704-A91E-4147-B18F-6E287909C633">
+            <File Id="CliExe" Source="$(var.Dist)\rustapps-cli.exe" />
+            <RegistryValue Root="HKCU" Key="Software\RustApps\Installer" Name="CLI"
+                           Type="string" Value="[#CliExe]" KeyPath="yes" />
+          </Component>
+          <Component Id="Update" Guid="FE49B757-4361-470A-883C-A13BA8E2AEC3">
+            <File Id="UpdateScript" Source="$(var.Root)\scripts\self-update.ps1" />
+            <RegistryValue Root="HKCU" Key="Software\RustApps\Installer" Name="Updater"
+                           Type="string" Value="[#UpdateScript]" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenu" Guid="7BE4AC64-E665-4207-A0E4-7B7B46FE4702">
+        <Shortcut Id="StartApp" Name="RustApps" Description="Bibliothèque d’applications Rust"
+                  Target="[#DesktopExe]" WorkingDirectory="INSTALLFOLDER" Icon="RustAppsIcon" />
+        <RegistryValue Root="HKCU" Key="Software\RustApps\Installer" Name="StartMenu"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="RustApps" Title="RustApps" Level="1">
+      <ComponentRef Id="Pilot" />
+      <ComponentRef Id="Desktop" />
+      <ComponentRef Id="CommandLine" />
+      <ComponentRef Id="Update" />
+      <ComponentRef Id="StartMenu" />
+    </Feature>
+  </Package>
+</Wix>

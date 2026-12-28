@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>RustApps</title><style>/*CSS*/
+/*HOME_CSS*/
+/*SUITE_CSS*/
+/*SUITE_ICONS*/</style></head>
+<body class="simple">
+<section id="home" aria-label="Bibliothèque RustApps">
+  <div class="home-bar"><div class="home-width">
+    <div class="home-brand"><!--BRAND--><span>RustApps</span></div>
+    <span id="homeVersion"></span>
+    <div class="grow"></div>
+    <button id="desktopSettings" class="icon" data-act="desktopSettings" aria-label="Démarrage et fermeture de RustApps" title="Démarrage et fermeture de RustApps"></button>
+    <button id="modeAdvanced" data-act="advanced">Mode avancé</button>
+  </div></div>
+  <div class="home-width collection">
+    <div class="home-title"><h1>Mes applications</h1>
+      <button id="homeRefresh" data-act="homeRefresh" disabled>Vérifier les mises à jour</button>
+    </div>
+    <div id="homeBatch"></div>
+    <div id="homeFilters" role="group" aria-label="Filtrer la bibliothèque"></div>
+    <div id="homeInfo" role="status" aria-live="polite"></div>
+    <div id="homeGrid" aria-busy="true"></div>
+  </div>
+</section>
+<aside id="rail"><div class="brand"><!--BRAND--><span>RustApps</span></div><nav id="primary" aria-label="Navigation"></nav>
+<div class="grow"></div><nav id="secondary" aria-label="Préférences"></nav>
+<button id="connection" data-go="pilot" title="État de RustPilot"></button></aside>
+<div id="workspace">
+<header><button id="modeSimple" data-act="simple">Mes applications</button><div class="finder"><span id="searchIcon"></span><input id="query" type="search" aria-label="Rechercher" placeholder="Rechercher une application…"><kbd>Ctrl K</kbd></div><div class="grow"></div><div id="sync"></div><button id="refresh" data-act="scan" title="Analyser ce PC" aria-label="Analyser ce PC"></button></header>
+<main><div id="top"></div><section id="body" tabindex="-1"></section></main>
+</div>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<div id="notices" role="status" aria-live="polite"></div>
+<script>/*ICONSET*/</script><script>/*APP*/</script><script>/*SUITE_JS*/</script><script>/*HOME_JS*/</script></body></html>

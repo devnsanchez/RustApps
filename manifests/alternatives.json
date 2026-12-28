@@ -1,0 +1,263 @@
+[
+  {
+    "name": "RustMeeter",
+    "pilot": "rustmeeter",
+    "match": [
+      "voicemeeter",
+      "voicemeeter banana",
+      "voicemeeter potato",
+      "vb-audio voicemeeter",
+      "voice meeter",
+      "vb-audio voicemeeter banana",
+      "vb-audio voicemeeter potato",
+      "voicemeeter, the virtual mixing console",
+      "voicemeeter, the virtual mixing console.",
+      "voicemeeter x64",
+      "voicemeeter banana x64",
+      "voicemeeter potato x64"
+    ],
+    "common": "Mixage, routage par application, bus et contrôle MIDI",
+    "missing": "Sauvegardez vos routages et testez RustMeeter. Retirer Voicemeeter peut supprimer ses périphériques virtuels et interrompre le son.",
+    "scenario": "Même signal audio, mêmes entrées et sorties, même fréquence.",
+    "replace": [
+      "voicemeeter",
+      "voice meeter",
+      "voicemeeter banana",
+      "voicemeeter potato",
+      "vb-audio voicemeeter",
+      "vb-audio voicemeeter banana",
+      "vb-audio voicemeeter potato",
+      "voicemeeter, the virtual mixing console",
+      "voicemeeter, the virtual mixing console.",
+      "voicemeeter x64",
+      "voicemeeter banana x64",
+      "voicemeeter potato x64"
+    ]
+  },
+  {
+    "name": "RustFlix",
+    "pilot": "luma",
+    "match": [
+      "plex",
+      "plex for windows",
+      "plex htpc",
+      "vlc",
+      "vlc media player",
+      "plex media player"
+    ],
+    "common": "Lecture vidéo, sous-titres, pistes et listes de lecture",
+    "missing": "Vérifiez les pistes, la lecture et les téléchargements dans RustFlix. Conservez Plex Media Server.",
+    "scenario": "Même contenu autorisé, même résolution et même décodage.",
+    "replace": [
+      "plex",
+      "plex for windows",
+      "plex htpc",
+      "plex media player"
+    ]
+  },
+  {
+    "name": "RustChrome",
+    "pilot": "sillage",
+    "match": [
+      "google chrome",
+      "microsoft edge",
+      "brave",
+      "mozilla firefox",
+      "opera",
+      "vivaldi",
+      "mozilla firefox (x64 fr)",
+      "mozilla firefox (x64 en-us)",
+      "opera stable",
+      "opera gx stable"
+    ],
+    "common": "Onglets, espaces de travail, favoris et navigation",
+    "missing": "Vérifiez la compatibilité des extensions. Les mots de passe et les profils restent séparés.",
+    "scenario": "Même série de pages, même cache, même nombre d’onglets.",
+    "replace": [
+      "google chrome",
+      "brave",
+      "mozilla firefox",
+      "mozilla firefox (x64 fr)",
+      "mozilla firefox (x64 en-us)",
+      "opera stable",
+      "vivaldi",
+      "opera gx stable"
+    ]
+  },
+  {
+    "name": "RustSynapse",
+    "pilot": "rustsynapse",
+    "match": [
+      "razer synapse",
+      "razer central",
+      "razer synapse 3",
+      "razer synapse 4"
+    ],
+    "common": "Réglages de souris, clavier et éclairage",
+    "missing": "Vérifiez les profils, les DPI et les macros sur chaque périphérique. Conservez les pilotes Razer.",
+    "scenario": "Comparer au repos avec le même matériel et sans appliquer de réglages.",
+    "replace": [
+      "razer synapse",
+      "razer synapse 3",
+      "razer synapse 4"
+    ]
+  },
+  {
+    "name": "RustSteam",
+    "pilot": "aurora",
+    "match": [
+      "steam",
+      "steam account switcher",
+      "steam account manager",
+      "tcno account switcher",
+      "tcno account switcher - steam"
+    ],
+    "common": "Gestion de comptes, bibliothèque, jeux et téléchargements",
+    "missing": "Vérifiez vos comptes et vos jeux dans RustSteam. Conservez le client officiel Steam et les sauvegardes.",
+    "scenario": "Même bibliothèque au repos, sans téléchargement ni lancement de jeu.",
+    "replace": [
+      "steam account switcher",
+      "steam account manager",
+      "tcno account switcher",
+      "tcno account switcher - steam"
+    ],
+    "preserve": [
+      "steam"
+    ],
+    "reason": "Steam reste nécessaire pour lancer les jeux avec le bon compte."
+  },
+  {
+    "name": "RustCore Chroma",
+    "pilot": "chroma",
+    "match": [
+      "openrgb",
+      "signalrgb"
+    ],
+    "common": "Éclairage et profils RGB",
+    "missing": "Vérifiez chaque zone. Conservez les services matériels requis pour le refroidissement et les LED.",
+    "scenario": "Comparer les périphériques reconnus sans appliquer de nouvelle scène.",
+    "replace": [
+      "openrgb",
+      "signalrgb"
+    ],
+    "preserve": [
+      "nzxt cam",
+      "armoury crate"
+    ],
+    "reason": "Conservez les services CAM et Aura tant que le refroidissement ou l’éclairage en dépendent."
+  },
+  {
+    "name": "RustApps",
+    "pilot": "rustapps",
+    "match": [
+      "unigetui",
+      "wingetui",
+      "patch my pc home updater"
+    ],
+    "common": "Bibliothèque et détection de mises à jour",
+    "missing": "Conservez WinGet et les tâches de mise à jour dont dépendent vos autres logiciels.",
+    "scenario": "Comparer la détection sur une même sélection de logiciels.",
+    "replace": [
+      "unigetui",
+      "wingetui",
+      "patch my pc home updater"
+    ]
+  },
+  {
+    "name": "RustCord",
+    "pilot": "dorion",
+    "match": [
+      "discord",
+      "discord ptb",
+      "discord canary"
+    ],
+    "common": "Messagerie et appels Discord",
+    "missing": "Conservez Discord pour pouvoir le mettre à jour avec RustCord.",
+    "scenario": "Comparer le même salon au repos sans envoyer de message.",
+    "preserve": [
+      "discord",
+      "discord ptb",
+      "discord canary"
+    ],
+    "reason": "Discord reste disponible pour la mise à jour associée."
+  },
+  {
+    "name": "Microsoft Edit",
+    "repo": "https://github.com/microsoft/edit",
+    "match": [
+      "notepad++",
+      "bloc-notes",
+      "notepad",
+      "windows notepad"
+    ],
+    "common": "Édition de texte, sélection et recherche",
+    "missing": "Éditeur en terminal. Les extensions et macros de Notepad++ ne sont pas reprises.",
+    "scenario": "Ouvrir le même fichier UTF-8 et effectuer les mêmes recherches.",
+    "third": true
+  },
+  {
+    "name": "Helix",
+    "repo": "https://github.com/helix-editor/helix",
+    "match": [
+      "vim",
+      "neovim",
+      "gvim"
+    ],
+    "common": "Édition modale de code et prise en charge des serveurs de langage",
+    "missing": "Les raccourcis et les extensions changent. Interface en terminal.",
+    "scenario": "Ouvrir le même projet et attendre la fin de l’indexation.",
+    "third": true
+  },
+  {
+    "name": "WezTerm",
+    "repo": "https://github.com/wezterm/wezterm",
+    "match": [
+      "windows terminal",
+      "terminal windows",
+      "conemu"
+    ],
+    "common": "Émulation de terminal, onglets et panneaux",
+    "missing": "Les profils et paramètres demandent une configuration distincte.",
+    "scenario": "Même shell, même commande et même quantité de texte affichée.",
+    "third": true
+  },
+  {
+    "name": "Lapce",
+    "repo": "https://github.com/lapce/lapce",
+    "match": [
+      "microsoft visual studio code",
+      "visual studio code",
+      "vscodium"
+    ],
+    "common": "Édition de code et navigation dans un projet",
+    "missing": "Vérifiez les langages, les extensions et le débogueur nécessaires.",
+    "scenario": "Même dossier local, même recherche, mêmes serveurs de langage.",
+    "third": true
+  },
+  {
+    "name": "uv",
+    "repo": "https://github.com/astral-sh/uv",
+    "match": [
+      "python",
+      "python launcher",
+      "anaconda3",
+      "miniconda3"
+    ],
+    "common": "Environnements et gestion de paquets Python",
+    "missing": "Outil en ligne de commande. Il ne remplace pas l’interpréteur Python ni tous les paquets Conda.",
+    "scenario": "Même fichier de dépendances et même état de cache.",
+    "third": true
+  },
+  {
+    "name": "Deno",
+    "repo": "https://github.com/denoland/deno",
+    "match": [
+      "node.js",
+      "nodejs"
+    ],
+    "common": "Exécution de projets JavaScript et TypeScript",
+    "missing": "Compatibilité à vérifier pour les modules natifs et les autorisations du projet.",
+    "scenario": "Même script local autonome et mêmes données d’entrée.",
+    "third": true
+  }
+]

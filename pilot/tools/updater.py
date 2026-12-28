@@ -1,0 +1,1499 @@
+"""Installation des versions Windows publiées par devnsanchez. Python 3.11+."""
+
+import argparse
+import contextlib
+from dataclasses import dataclass
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+LOCAL = Path(os.environ["LOCALAPPDATA"])
+PROGRAMS = LOCAL / "Programs"
+FROZEN = getattr(sys, "frozen", False)
+PILOT = (PROGRAMS / "RustApps/RustPilot/rustpilot.exe" if FROZEN
+         else Path.home() / ".cargo/bin/rustpilot.exe")
+if FROZEN:
+    # Let child processes load their own DLLs, outside the unpacked runtime.
+    import ctypes
+    ctypes.windll.kernel32.SetDllDirectoryW(None)
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding="utf-8")
+CACHE = LOCAL / "RustPilot/Updates"
+BATCH_ENV = "RUSTPILOT_BATCH_V1"
+
+
+@dataclass(frozen=True)
+class App:
+    title: str
+    repo: str
+    folder: str
+    target: Path
+    exe: str
+
+
+APPS = {
+    "luma": App("RustFlix", "luma-plex", "Plex RUST", PROGRAMS / "RustFlix", "RustFlix.exe"),
+    "rustmeeter": App("RustMeeter", "RustMeeter", "Voice meeter RUST", PROGRAMS / "RustMeeter", "RustMeeter.exe"),
+    "chroma": App("RustCore Chroma", "ChromaApps", "ChromaApps", PROGRAMS / "RustCore Chroma", "RustCoreChroma.exe"),
+    "rustsynapse": App("RustSynapse", "RustSynapse", "RustSynapse", PROGRAMS / "RustSynapse", "RustSynapse.exe"),
+    "rustapps": App("RustApps", "RustApps", "RustApps", PROGRAMS / "RustApps", "RustApps.exe"),
+    "rustify": App("RustIfy", "RustIfy", "RustIfy", PROGRAMS / "RustIfy x64", "RustIfy.exe"),
+    "aurora": App("RustSteam", "RustSteam", "Aurora", PROGRAMS / "RustSteam", "ruststeam.exe"),
+    "sillage": App("RustChrome", "Sillage", "Navigateur RUST", PROGRAMS / "RustChrome", "RustChrome.exe"),
+    "dorion": App("RustCord", "RustCord", "Dorion Client", LOCAL / "Dorion", "RustCord.exe"),
+}
+
+
+# Un dossier de compilation n’est jamais la destination de Windows Installer.
+MSI = {
+    "luma": "E046A193-0F9F-54B1-9125-036BF59A6140",
+    "chroma": "4014704B-0101-4E68-A283-F7B91861CDC1",
+    "rustsynapse": "41EE7C58-C82A-5366-A125-AA63C34FB950",
+    "aurora": "53A789D8-506E-56F5-9BF6-8F2FB6AEC513",
+    "rustapps": "D5659D19-E1EC-4407-B0E6-CF8A8CF8FB78",
+    "rustify": "CE765F48-FCF6-45F2-9634-D551586F0472",
+}
+
+
+def installer_pattern(key):
+    ver = r"(\d+\.\d+\.\d+)"
+    return {
+        "rustmeeter": rf"RustMeeter-{ver}-windows-x64-setup\.exe",
+        "sillage": rf"RustChrome-Setup-{ver}-x64\.exe",
+        "dorion": rf"RustPilot-dorion-{ver}-windows-x64-setup\.exe",
+        "rustapps": rf"RustApps-{ver}-x64\.msi",
+        "rustify": rf"RustIfy-v{ver}-x86_64-pc-windows-msvc\.msi",
+    }.get(key, rf"RustPilot-{key}-{ver}-windows-x64\.msi")
+
+
+def registration(key, field=None):
+    import winreg
+    if key == "rustify":
+        return rustify_registration(program_path(key))
+    path = {
+        "chroma": r"Software\RustCore\Chroma\Installer",
+        "rustapps": r"Software\RustApps\Installer",
+    }.get(key, "Software\\RustPilot\\Installations\\" + key)
+    if key not in MSI:
+        name = {"dorion": "RustCord", "rustmeeter": "RustMeeter", "sillage": "Sillage"}[key]
+        path = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + name
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as handle:
+            return winreg.QueryValueEx(handle, field or ("Version" if key in MSI else "DisplayVersion"))[0]
+    except FileNotFoundError:
+        return None
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def local_tool(name):
+    # L'assistant utilise python -I. Charger uniquement le module voisin,
+    # sans inclure le répertoire courant dans le chemin de recherche.
+    if FROZEN:
+        if name == "update_window":
+            import update_window
+            return update_window
+        if name == "rustify_msi":
+            import rustify_msi
+            return rustify_msi
+        raise RuntimeError("Module non prévu.")
+    spec = importlib.util.spec_from_file_location(name, ROOT / "tools" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def rustify_msi():
+    return local_tool("rustify_msi")
+
+
+RUSTIFY_UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\RustIfy"
+
+
+def rustify_registration(program):
+    import winreg
+    app = APPS["rustify"]
+    msi = rustify_msi().installed_version(MSI["rustify"])
+    try:
+        legacy = winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUSTIFY_UNINSTALL)
+    except FileNotFoundError:
+        legacy = None
+    if legacy is not None:
+        with legacy:
+            require(not msi and program.parent == app.target.with_name("RustIfy") and program.is_file()
+                    and winreg.QueryValueEx(legacy, "DisplayName")[0] == app.title
+                    and Path(winreg.QueryValueEx(legacy, "InstallLocation")[0]) == program.parent,
+                    "Installation locale de RustIfy incohérente. Aucune seconde copie ne sera créée.")
+            return winreg.QueryValueEx(legacy, "DisplayVersion")[0]
+    if msi:
+        marker = program.parent / "spotifast-installer.txt"
+        plain(marker)
+        require(program.parent == app.target and program.is_file() and marker.is_file()
+                and marker.stat().st_size < 128 and marker.read_bytes().strip() == b"spotifast-installer-v1",
+                "Emplacement du MSI RustIfy non confirmé.")
+    else:
+        require(not program.exists(), "Installation RustIfy non enregistrée.")
+    return msi
+
+
+def previous_steam_path(app):
+    return app.target.with_name("Aurora Multi-comptes") / "aurora.exe"
+
+
+def installer_target(key, version):
+    app = APPS[key]
+    if key == "luma" and tuple(map(int, version.split("."))) < (0, 5, 1):
+        return app.target.with_name("Luma Plex") / "Luma.exe"
+    if key == "aurora" and tuple(map(int, version.split("."))) < (1, 0, 2):
+        return previous_steam_path(app)
+    return app.target / app.exe
+
+
+def program_path(key):
+    app = APPS[key]
+    if key == "dorion":
+        current, previous = app.target / app.exe, app.target / "Dorion.exe"
+        plain(current)
+        plain(previous)
+        require(not (current.is_file() and previous.is_file()), "Deux clients de messagerie détectés.")
+        return previous if previous.is_file() else current
+    if key in ("luma", "rustmeeter"):
+        current = app.target / app.exe
+        previous = (installer_target("luma", "0.5.0") if key == "luma"
+                    else app.target.with_name("Ondes") / app.exe)
+        plain(current)
+        plain(previous)
+        require(not (current.is_file() and previous.is_file()),
+                f"Deux installations de {app.title} détectées. Aucune modification.")
+        return previous if previous.is_file() else current
+    if key == "rustify":
+        msi = app.target / app.exe
+        legacy = app.target.with_name("RustIfy") / app.exe
+        plain(msi)
+        plain(legacy)
+        require(not (msi.is_file() and legacy.is_file()),
+                "Deux installations de RustIfy détectées. Aucune modification.")
+        program = legacy if legacy.is_file() else msi
+        require(not (program.parent / "spotifast-portable.txt").exists(),
+                "La version portable de RustIfy doit être mise à jour séparément.")
+        return program
+    if key == "aurora" and not (app.target / app.exe).is_file():
+        previous = previous_steam_path(app)
+        if previous.is_file():
+            return previous
+    if key != "sillage":
+        return app.target / app.exe
+    # Même règle que le setup NSIS. Le dossier existant conserve le profil de
+    # l'extension. Ne jamais utiliser un chemin arbitraire fourni par le registre.
+    location = registration(key, "InstallLocation")
+    if not location or Path(location) == app.target:
+        return app.target / app.exe
+    legacy = app.target.with_name("Sillage")
+    require(Path(location) == legacy, "Dossier d’installation de RustChrome non reconnu.")
+    if not (legacy / app.exe).is_file() and (legacy / "Sillage.exe").is_file():
+        return legacy / "Sillage.exe"
+    return legacy / app.exe
+
+
+def obsolete_setup(key, name):
+    return key == "sillage" and re.fullmatch(r"Sillage-Setup-\d+\.\d+\.\d+-x64\.exe", name)
+
+
+def run(*args, cwd=LOCAL if FROZEN else ROOT, timeout=90, env=None):
+    variables = {**os.environ, **(env or {})}
+    variables.pop("RUSTPILOT_UPDATE_STARTUP", None)
+    variables.pop(BATCH_ENV, None)
+    variables.pop("RUSTPILOT_CLOSED_ONLY", None)
+    if Path(args[0]).name.lower() == "powershell.exe":
+        variables["PSModulePath"] = str(Path(args[0]).parent / "Modules")
+    proc = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
+                          creationflags=subprocess.CREATE_NO_WINDOW, timeout=timeout,
+                          env=variables)
+    if proc.returncode:
+        detail = (proc.stderr or proc.stdout).decode("utf-8", "replace").strip()
+        raise RuntimeError(f"{Path(args[0]).name} ({proc.returncode}) — {detail[-700:]}")
+    return proc.stdout.decode("utf-8", "replace").strip()
+
+
+def plain(path):
+    for part in (path, *path.parents):
+        try:
+            attributes = part.lstat().st_file_attributes
+        except FileNotFoundError:
+            continue
+        require(not attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT, f"Lien refusé — {part.name}")
+
+
+def digest(path):
+    plain(path)
+    if not path.exists():
+        return None
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def save(path, data):
+    plain(path)
+    new = path.with_name(uuid.uuid4().hex + ".tmp")
+    try:
+        with new.open("x", encoding="utf-8") as file:
+            json.dump(data, file, ensure_ascii=False, indent=2)
+        # Windows peut refuser le remplacement pendant une lecture du suivi.
+        for attempt in range(6):
+            try:
+                os.replace(new, path)
+                return
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.05)
+    finally:
+        new.unlink(missing_ok=True)
+
+
+def status(key):
+    if key == "rustify":
+        # Aucun connecteur ni commande de fermeture. Les deux lecteurs
+        # partagent un verrou de profil, y compris dans la zone de notification.
+        program = program_path(key)
+        result = run(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe",
+                     "-NoProfile", "-NonInteractive", "-Command", r"""
+$ErrorActionPreference = 'Stop'
+$players = @(Get-Process -Name RustIfy,Spotifast -ErrorAction SilentlyContinue)
+$main = $players | Where-Object { $_.Path -eq $env:RP_PLAYER } | Select-Object -First 1
+@{running=($players.Count -gt 0); main_running=($null -ne $main);
+  instance=@{pid=$main.Id; version=$main.FileVersionInfo.ProductVersion}} | ConvertTo-Json -Compress
+""", env={"RP_PLAYER": str(program)})
+        info = json.loads(result)
+        require(isinstance(info.get("running"), bool) and isinstance(info.get("main_running"), bool),
+                "État de RustIfy inconnu.")
+        return dict(app=key, installed=program.is_file(), online=False, **info)
+    info = json.loads(run(PILOT, "status", key))
+    require(info.get("app") == key and isinstance(info.get("installed"), bool), "Installation RustPilot introuvable.")
+    require(isinstance(info.get("running"), bool), "Impossible de vérifier si l’application est fermée.")
+    info["main_running"] = info["running"]
+    if key == "dorion" and info.get("companion_running"):
+        info["running"] = True
+    if key == "rustsynapse" and info["installed"] and not info["running"]:
+        # L’aperçu AZERTY a son propre canal mais partage le même exécutable.
+        run(PILOT, "list", key, "preview.status")
+        preview = json.loads(run(PILOT, key, "preview.status"))
+        require(isinstance(preview.get("online"), bool), "État de l’aperçu RustSynapse inconnu.")
+        info["running"] = preview["online"]
+    return info
+
+
+def close_pid(key, info):
+    """Les fermetures restent liées à l’instance reconnue lors du consentement."""
+    if key == "dorion":
+        pid = info.get("pid") if info.get("main_running") is True and not info.get("companion_running") else info.get("companion_pid")
+    elif key == "rustify":
+        pid = (info.get("instance") or {}).get("pid") if info.get("main_running") else None
+    elif not info.get("main_running", info.get("running")):
+        return 0
+    else:
+        pid = (info.get("instance") or {}).get("pid") or info.get("pid")
+    return pid if type(pid) is int and 0 < pid <= 0xffffffff else 0
+
+
+def disk_version(key):
+    if key == "rustify":
+        return rustify_version(program_path(key))
+    if key == "rustapps":
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\RustApps\Installer") as handle:
+            local = winreg.QueryValueEx(handle, "Version")[0]
+    else:
+        # Le chemin reste une donnée, même si le nom du dossier contient une apostrophe.
+        local = run(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe",
+                    "-NoProfile", "-NonInteractive", "-Command",
+                    "(Get-Item -LiteralPath $env:RUSTPILOT_UPDATE_FILE).VersionInfo.ProductVersion",
+                    env={"RUSTPILOT_UPDATE_FILE": str(program_path(key))})
+    return local or None
+
+
+def rustify_version(program):
+    version = run(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe",
+                  "-NoProfile", "-NonInteractive", "-Command", r"""
+$info = (Get-Item -LiteralPath $env:RP_PLAYER -ErrorAction Stop).VersionInfo
+if ($info.ProductName -ceq 'RustIfy' -and $info.FileDescription -ceq 'RustIfy') { $info.ProductVersion }
+""", env={"RP_PLAYER": str(program)})
+    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.0)?", version), "Identité de RustIfy non confirmée.")
+    return version
+
+
+MAX_PACKAGE = 1024 * 1024 * 1024
+MAX_FILES = 400
+MAX_CONTENT = 420 * 1024 * 1024
+USER_AGENT = "RustPilot-Windows-Updates/2"
+
+
+class GithubDownloads(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        dest = urllib.parse.urlsplit(newurl)
+        require(dest.scheme == "https" and dest.netloc in {
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com",
+            "github-releases.githubusercontent.com"
+        }, "Redirection de téléchargement refusée.")
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None and req.get_method() == "HEAD":
+            # urllib transforme sinon le contrôle de taille en téléchargement.
+            redirected.method = "HEAD"
+        return redirected
+
+
+def request(url, timeout=15, *, accept="application/vnd.github+json", method="GET"):
+    opener = urllib.request.build_opener(GithubDownloads())
+    headers = {"User-Agent": USER_AGENT, "Accept": accept}
+    return opener.open(urllib.request.Request(url, headers=headers, method=method), timeout=timeout)
+
+
+def public_release(key):
+    """Relire la publication stable sur github.com quand l'API est à court de quota."""
+    def page(url):
+        with request(url, accept="text/html") as response:
+            data = response.read(1024 * 1024 + 1)
+            require(len(data) <= 1024 * 1024, "Réponse GitHub trop volumineuse.")
+            return response.geturl(), data.decode("utf-8")
+
+    path = f"/devnsanchez/{APPS[key].repo}/releases/"
+    base = "https://github.com" + path
+    # Le cache du lien « latest » peut encore désigner le paquet précédent après publication.
+    target, html = page(base + "latest?check=" + str(int(time.time()) // 300))
+    tag = target.removeprefix(base + "tag/")
+    pattern = r"v[0-9]+\.[0-9]+\.[0-9]+" if key in ("rustmeeter", "rustify") else r"windows-[a-f0-9]{40}"
+    require(target == base + "tag/" + tag and re.fullmatch(pattern, tag),
+            "Publication GitHub inattendue.")
+    dates = re.findall(r'<relative-time\b[^>]*\bdatetime="([^"]+)"', html)
+    fragment = base + "expanded_assets/" + tag
+    require(len(dates) == 1 and re.search(r'<include-fragment\b[^>]*\bsrc="' + re.escape(fragment) + '"', html),
+            "Publication GitHub incomplète.")
+    target, listing = page(fragment)
+    require(target == fragment, "Origine de la liste de paquets inattendue.")
+    prefix = path + "download/" + tag + "/"
+    assets = []
+    if key == "rustmeeter":
+        names = {f"RustMeeter-{tag[1:]}-windows-x64{suffix}" for suffix in (".zip", "-setup.exe")}
+    elif key == "rustify":
+        names = {f"RustIfy-{tag}-x86_64-pc-windows-msvc.msi", "checksums.txt"}
+    else:
+        names = None
+    for row in re.findall(r"<li\b[^>]*>(.*?)</li>", listing, re.S):
+        links = re.findall(r'<a\b[^>]*\bhref="([^"]+)"', row)
+        extensions = (".msi", "/checksums.txt") if key == "rustify" else (".zip", ".exe", ".msi")
+        packages = [link for link in links if link.endswith(extensions) and "/download/" in link]
+        if not packages:
+            continue
+        require(len(links) == 1 and packages[0].startswith(prefix), "Origine du paquet non conforme.")
+        name = packages[0][len(prefix):]
+        if names is not None:
+            require(name in names, "Installateur ou paquet inattendu.")
+            names.remove(name)
+        else:
+            require(not assets and (re.fullmatch(installer_pattern(key), name) or obsolete_setup(key, name) or
+                    re.fullmatch(rf"RustPilot-{key}-[0-9]+\.[0-9]+\.[0-9]+(?:-rc[0-9]+)?-windows-x64\.zip", name)),
+                    "Paquet Windows absent ou ambigu.")
+        hashes = set(re.findall(r">[ \t\r\n]*(sha256:[a-f0-9]{64})[ \t\r\n]*<", row))
+        require(len(hashes) == 1, "Empreinte GitHub absente ou ambiguë.")
+        url = "https://github.com" + packages[0]
+        with request(url, method="HEAD") as response:
+            size = response.headers.get("Content-Length", "")
+        require(re.fullmatch(r"[0-9]{1,10}", size), "Taille du paquet indisponible.")
+        assets.append(dict(name=name, state="uploaded", browser_download_url=url,
+                           size=int(size), digest=hashes.pop()))
+    return dict(tag_name=tag, draft=False, prerelease=False, published_at=dates[0], assets=assets)
+
+
+def latest(key):
+    # Les vérifications partagent le même quota anonyme. Mémoriser
+    # uniquement son échéance, jamais une ancienne offre d'installation.
+    retry = CACHE / "github-api-reset.json"
+    plain(retry)
+    if retry.is_file():
+        try:
+            with retry.open("rb") as file:
+                until = int(file.read(12))
+        except (OSError, ValueError):
+            until = 0
+        if time.time() < until <= time.time() + 3600:
+            return public_release(key)
+    url = f"https://api.github.com/repos/devnsanchez/{APPS[key].repo}/releases/latest"
+    try:
+        with request(url) as remote:
+            data = remote.read(1024 * 1024 + 1)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        if error.code == 403 and error.headers and error.headers.get("X-RateLimit-Remaining") == "0":
+            reset = error.headers.get("X-RateLimit-Reset", "")
+            if re.fullmatch(r"[0-9]{10}", reset) and time.time() < int(reset) <= time.time() + 3600:
+                with contextlib.suppress(OSError):
+                    CACHE.mkdir(parents=True, exist_ok=True)
+                    save(retry, int(reset))
+            return public_release(key)
+        if error.code in (403, 429):
+            raise RuntimeError("GitHub limite les vérifications. Réessayez plus tard.") from error
+        raise RuntimeError(f"GitHub indisponible (HTTP {error.code}).") from error
+    require(len(data) <= 1024 * 1024, "Réponse GitHub trop volumineuse.")
+    return json.loads(data)
+
+
+def release(key, data):
+    if data is None:
+        return None
+    app = APPS[key]
+    require(data["draft"] is False and data["prerelease"] is False, "Version non stable refusée.")
+    if key == "rustify" and not any(a["name"].lower().endswith(".msi") for a in data["assets"]):
+        return None  # Une publication des seules sources n'est pas une offre de mise à jour.
+    tag = data["tag_name"]
+    if key in ("rustmeeter", "rustify"):
+        matched = re.fullmatch(r"v(\d+\.\d+\.\d+)", tag)
+        require(matched, f"Version {app.title} invalide.")
+        version = matched[1]
+        pattern = re.escape(f"RustMeeter-{version}-windows-x64.zip")
+        revision = tag
+    else:
+        matched = re.fullmatch(r"windows-([0-9a-f]{40})", tag)
+        if not matched:
+            return None  # Anciennes distributions manuelles, sans paquet pour RustPilot.
+        revision = matched[1]
+        pattern = rf"RustPilot-{key}-(\d+\.\d+\.\d+(?:-rc\d+)?)-windows-x64\.zip"
+    if len(data["assets"]) == 1 and obsolete_setup(key, data["assets"][0]["name"]):
+        return None  # Ancien installateur. Ne pas réintroduire l’ancien moteur.
+    native = [a for a in data["assets"] if re.fullmatch(installer_pattern(key), a["name"])]
+    if key == "rustify" or (native and not any(a["name"].endswith(".zip") for a in data["assets"])):
+        require(len(native) == 1, "Installateur Windows absent ou ambigu.")
+        version = re.fullmatch(installer_pattern(key), native[0]["name"])[1]
+        require(key not in ("rustmeeter", "rustify") or tag == f"v{version}", "Version du programme différente du tag.")
+        published = data["published_at"]
+        require(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", published), "Date GitHub absente.")
+        base = f"https://github.com/devnsanchez/{app.repo}/releases/download/{tag}/"
+        info = asset_info(base, native[0])
+        plan = dict(commit=revision, version=version, tag=tag, published=published, native=True, **info)
+        if key == "rustmeeter":
+            plan["setup"] = info  # compatibilité avec le protocole de lot 1
+        if key == "rustify":
+            sums = [a for a in data["assets"] if a["name"] == "checksums.txt"]
+            require(len(sums) == 1, "Liste des empreintes RustIfy absente ou ambiguë.")
+            plan["checksums"] = asset_info(base, sums[0])
+            require(plan["checksums"]["size"] <= 65536, "Liste des empreintes RustIfy trop longue.")
+        return plan
+    assets = [a for a in data["assets"] if re.fullmatch(pattern, a["name"])]
+    require(len(assets) == 1, "Paquet Windows absent ou ambigu.")
+    asset = assets[0]
+    if key != "rustmeeter":
+        version = re.fullmatch(pattern, asset["name"])[1]
+    require(key == "aurora" or "-" not in version, "Préversion non prise en charge.")
+    require(key != "aurora" or version == "1.0.0-rc8", "Une installation complète de RustSteam est nécessaire.")
+    published = data["published_at"]
+    require(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", published), "Date GitHub absente.")
+    base = f"https://github.com/devnsanchez/{app.repo}/releases/download/{tag}/"
+    plan = dict(commit=revision, version=version, tag=tag, published=published, **asset_info(base, asset))
+    if key == "rustmeeter":
+        name = f"RustMeeter-{version}-windows-x64-setup.exe"
+        installers = [a for a in data["assets"] if a["name"] == name]
+        require(len(installers) == 1, "Installateur RustMeeter absent ou ambigu.")
+        plan["setup"] = asset_info(base, installers[0])
+    return plan
+
+
+def asset_info(base, asset):
+    url = base + asset["name"]
+    require(asset["browser_download_url"] == url and asset["state"] == "uploaded",
+            "Origine ou état du paquet non conforme.")
+    require(type(asset["size"]) is int and 0 < asset["size"] <= MAX_PACKAGE, "Taille de paquet incorrecte.")
+    sha = re.fullmatch("sha256:([a-f0-9]{64})", asset.get("digest") or "")
+    require(sha, "GitHub n’a pas fourni l’empreinte SHA-256 du paquet.")
+    return dict(asset=asset["name"], url=url, size=asset["size"], sha256=sha[1])
+
+
+def newer(key, remote, disk, last, before):
+    if not remote:
+        return False
+    same = last.get("sha256") == before
+    if same and last.get("commit") == remote["commit"]:
+        return False
+    if last.get("published", "") >= remote["published"]:
+        return False
+    if disk:
+        local = re.match(r"^(\d+)\.(\d+)\.(\d+)", disk)
+        offered = re.match(r"^(\d+)\.(\d+)\.(\d+)", remote["version"])
+        if local:
+            a = tuple(map(int, local.groups()))
+            b = tuple(map(int, offered.groups()))
+            if a >= b:
+                return False
+    return True
+
+
+def fetch(key, *, owns_install_lock=False):
+    app = APPS[key]
+    directory = CACHE / key
+    receipt = directory / "installed.json"
+    plain(receipt)
+    last = json.loads(receipt.read_text("utf-8")) if receipt.is_file() else {}
+    info = status(key)
+    if key != "rustify":
+        run(PILOT, "list", key, "state")
+    program = program_path(key)
+    before = digest(program)
+    disk = disk_version(key) if before else None
+    remote = release(key, latest(key))
+    native = bool(remote and remote.get("native"))
+    missing = not before
+    if key in ("aurora", "luma") and native and not missing and program.name == app.exe and (
+            installer_target(key, remote["version"]) != program):
+        # Une publication antérieure au renommage ne doit pas annuler la migration locale.
+        remote, native = None, False
+    if key == "rustify" and native:
+        # Le client local reste dans son dossier. Aucun transfert vers l'édition MSI.
+        require(bool(registration(key)) == bool(before), "Installation RustIfy incohérente.")
+    migration = key != "rustify" and native and not missing and (
+        program.name != installer_target(key, remote["version"]).name or not registration(key))
+    if not FROZEN and missing and key in ("luma", "rustsynapse", "chroma"):
+        migration = (ROOT.parent / app.folder / "dist" / app.exe).is_file()
+    if migration and disk and remote:
+        local_version = re.match(r"(\d+)\.(\d+)\.(\d+)", disk)
+        if local_version and tuple(map(int, local_version.groups())) > tuple(map(int, remote["version"].split("."))):
+            raise RuntimeError("La copie locale est plus récente que l’installateur.")
+    # Les anciens paquets ZIP ne doivent plus être proposés sur les installations réelles.
+    if remote and not native:
+        remote = None
+    installed = last.get("commit") if last.get("sha256") == before else None
+    return dict(app=key, repo=app.repo, before=before, pending=not owns_install_lock and waiting(key),
+                pid=info.get("instance", {}).get("pid") or info.get("pid"), close_pid=close_pid(key, info),
+                installed=installed, batch_protocol=1, install=missing, migration=migration,
+                current=not (remote and (missing or migration or newer(key, remote, disk, last, before))), running=info["running"],
+                active_version=info.get("instance", {}).get("version"), disk_version=disk,
+                **(remote or {"version": None, "commit": None}))
+
+
+def download(plan, path, cancel, report):
+    with request(plan["url"], 45) as response, path.open("xb") as file:
+        total = 0
+        previous = -1
+        checksum = hashlib.sha256()
+        while not cancel.is_set():
+            chunk = response.read(256 * 1024)
+            if not chunk:
+                break
+            total += len(chunk)
+            require(total <= plan["size"], "Taille du téléchargement dépassée.")
+            checksum.update(chunk)
+            file.write(chunk)
+            percent = total * 100 // plan["size"]
+            if percent != previous:
+                message = f"{percent} %  ·  {total / 1048576:.1f} sur {plan['size'] / 1048576:.1f} Mo"
+                if plan.get("native"):
+                    report("Téléchargement", message, False, total, plan["size"])
+                else:
+                    report("Téléchargement", message)
+                previous = percent
+        if cancel.is_set():
+            return
+        require(total == plan["size"] and checksum.hexdigest() == plan["sha256"],
+                "Paquet incomplet ou empreinte SHA-256 incorrecte. Installation annulée.")
+
+
+def package_files(key, version):
+    return {
+        "rustapps": {"RustApps.exe", "rustapps-cli.exe", f"RustApps-{version}-x64.msi"},
+        "rustmeeter": {"RustMeeter.exe"},
+        "chroma": {"RustCoreChroma.exe", "chroma-cli.exe"},
+        "luma": {"Luma.exe", "DEMARRAGE.txt"},
+        "sillage": {"RustChrome.exe", "engine-release.json", "extension/manifest.json",
+                    "extension/worker.js", "extension/rustpilot.js", "extension/about.js"},
+        "rustsynapse": {"RustSynapse.exe"},
+        "aurora": {"aurora.exe"},
+        "dorion": {"MenusFR.js", "DorionBandeau.exe"},
+    }[key]
+
+
+def unpack(plan, archive, out):
+    key = plan["app"]
+    expected = package_files(key, plan["version"])
+    seen = set()
+    with zipfile.ZipFile(archive) as package:
+        entries = package.infolist()
+        require(0 < len(entries) <= MAX_FILES and sum(i.file_size for i in entries) <= MAX_CONTENT,
+                "Limites du paquet Windows dépassées.")
+        for item in entries:
+            name = item.orig_filename
+            parts = name.split("/")
+            require(name == item.filename and len(name) <= 200 and all(
+                part and not part.endswith((".", " ")) and
+                not re.search(r'[\x00-\x1f\\:*?"<>|]', part) and
+                not re.fullmatch(r"(?i)(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?", part)
+                for part in parts), "Nom de fichier non autorisé dans le paquet.")
+            require(name.casefold() not in seen and not stat.S_ISLNK(item.external_attr >> 16),
+                    "Doublon ou lien dans le paquet.")
+            seen.add(name.casefold())
+            if key == "rustmeeter" and name in {
+                "Guide.md", "Patou.json", "LICENCE-SAR.txt", "LICENCES-TIERS.txt", "docs/console.png"
+            }:
+                continue  # Le profil de l'installation existante est toujours conservé.
+            require(name in expected or (key == "sillage" and name.startswith("extension/")),
+                    "Fichier inattendu dans ce paquet Windows.")
+            path = out.joinpath(*parts)
+            plain(path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with package.open(item) as src, path.open("xb") as dest:
+                shutil.copyfileobj(src, dest)
+            require(path.stat().st_size == item.file_size and item.file_size > 0, "Fichier vide ou incomplet.")
+            if name.endswith(".exe"):
+                with path.open("rb") as binary:
+                    require(binary.read(2) == b"MZ", "Programme Windows non reconnu.")
+    require(all((out / name).is_file() for name in expected), "Paquet Windows incomplet.")
+
+
+def files(key, source, out):
+    app = APPS[key]
+    base = program_path(key).parent
+    if key == "dorion":
+        bundle = ROOT.parent / "Dorion/dist/MenusFR.js"
+        require(digest(bundle) == digest(base / app.exe), "Le module local de RustCord a été modifié.")
+        helper = LOCAL / "DorionBandeau/DorionBandeau.exe"
+        return {base / app.exe: out / app.exe, bundle: out / app.exe, helper: out / helper.name}
+    require(key != "rustapps", "RustApps utilise son MSI.")
+    result = {base / app.exe: out / app.exe}
+    if key == "luma":
+        require(base != app.target, "RustFlix utilise son MSI.")
+        result = {base / "Luma.exe": out / "Luma.exe"}
+        require(digest(base / "moteur/libmpv-2.dll") ==
+                "94fb87247732c59915cd59808bc582e843a71c22214b7b6c1e5563aa8149cef4",
+                "Moteur de lecture de RustFlix incompatible.")
+        result[base / "DEMARRAGE.txt"] = out / "DEMARRAGE.txt"
+    elif key == "chroma":
+        result[base / "chroma-cli.exe"] = out / "chroma-cli.exe"
+    elif key == "sillage":
+        tag = json.loads((source / "engine-release.json").read_text("utf-8-sig"))["tag"]
+        match = re.fullmatch(r"v(\d+\.\d+\.\d+\.\d+)-r\d+", tag)
+        engine = base / "engine/Chrome-bin"
+        require(match and (base / app.exe).is_file() and (engine / app.exe).is_file()
+                and (engine / match[1] / "chrome.dll").is_file(),
+                "Cette version nécessite l’installateur complet de RustChrome.")
+        for path in (source / "extension").rglob("*"):
+            if path.is_file():
+                result[base / path.relative_to(source)] = path
+        require(base / "extension/manifest.json" in result, "Extension RustChrome incomplète.")
+    elif key == "aurora":
+        require(base == previous_steam_path(app).parent, "RustSteam utilise son MSI.")
+        result = {previous_steam_path(app): out / "aurora.exe"}
+        for name in ("aurora-html-helper.exe", "SDL3.dll", "steamclient.dll", "steamclient32.dll", "steamhost.exe"):
+            require((base / name).is_file(), "Composants de la version RustSteam incomplets.")
+    elif key == "rustmeeter":
+        require((base / "Patou.json").is_file(), "Profil de démarrage RustMeeter absent.")
+    return result
+
+
+def replace(target, source, before, after):
+    require(digest(target) == before, f"Changement concurrent détecté — {target.name}")
+    if after is None:
+        target.unlink()
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(uuid.uuid4().hex + ".new")
+    try:
+        with temp.open("xb") as output, source.open("rb") as stream:
+            shutil.copyfileobj(stream, output)
+        require(digest(temp) == after and digest(target) == before, "Fichier modifié pendant la copie.")
+        try:
+            os.replace(temp, target)
+        except PermissionError:
+            # Le compagnon du bandeau peut rester actif après la fermeture de Dorion.
+            if target != LOCAL / "DorionBandeau/DorionBandeau.exe" or not before:
+                raise
+            held = target.with_suffix(f".{uuid.uuid4().hex}.retired")
+            target.rename(held)
+            try:
+                temp.rename(target)
+            except Exception:
+                held.rename(target)
+                raise
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def transaction(mapping, backup, guard, *, verify=None):
+    """Conserver les originaux avant toute écriture et annuler un lot incomplet."""
+    plain(backup)
+    backup.mkdir(parents=True)
+    actions = []
+    for dest, src in mapping.items():
+        old, new = digest(dest), digest(src)
+        require(new and src.stat().st_size, f"Fichier manquant ou vide — {src.name}")
+        if old == new:
+            continue
+        bak = backup / f"{len(actions)}.bak"
+        if old:
+            shutil.copyfile(dest, bak)
+            require(digest(bak) == old, "Sauvegarde non conforme.")
+        actions.append((dest, src, old, new, bak))
+    save(backup / "manifest.json", [
+        dict(file=str(dest), before=old, after=new, backup=bak.name)
+        for dest, _, old, new, bak in actions
+    ])
+    done = []
+    guard()
+    try:
+        for dest, src, old, new, bak in actions:
+            replace(dest, src, old, new)
+            done.append((dest, old, new, bak))
+            require(digest(dest) == new, f"Copie non conforme — {dest.name}")
+        if verify:
+            verify()
+        (backup / "completed").touch()
+    except Exception as exc:
+        failures = []
+        for dest, old, new, bak in reversed(done):
+            try:
+                replace(dest, bak, new, old)
+                require(digest(dest) == old, "Restauration incomplète.")
+            except Exception:
+                failures.append(dest.name)
+        if failures:
+            raise RuntimeError(f"Vérifiez {', '.join(failures)}. Sauvegarde dans {backup}") from exc
+        raise
+
+
+def remember(plan):
+    key = plan["app"]
+    sha = digest(program_path(key))
+    require(sha, "Fichier installé introuvable.")
+    save(CACHE / key / "installed.json", dict(commit=plan["commit"], version=plan["version"], sha256=sha,
+        published=plan["published"], asset_sha256=plan["sha256"], startup_hook=True))
+
+
+def rustapps_msi(path, apply=False):
+    script = APPS["rustapps"].target / "self-update.ps1"
+    sha = digest(path)
+    require(sha, "MSI introuvable.")
+    # Windows PowerShell 5.1 ne reçoit pas les commutateurs booléens par -File.
+    command = "& $env:RP_INSTALLER -Package $env:RP_MSI -Sha256 $env:RP_EXPECTED"
+    if apply:
+        command += " -Apply -Silent -Confirm:$false"
+    return run(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe",
+               "-NoProfile", "-NonInteractive", "-Command", command, timeout=600,
+               env={"RP_INSTALLER": str(script), "RP_MSI": str(path), "RP_EXPECTED": sha})
+
+
+def meter_registration():
+    import winreg
+    target = program_path("rustmeeter").parent
+    key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\RustMeeter"
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+        require(Path(winreg.QueryValueEx(handle, "InstallLocation")[0]) == target and
+                (target / "Uninstall-RustMeeter.exe").is_file(), "Installation RustMeeter non reconnue.")
+        return winreg.QueryValueEx(handle, "DisplayVersion")[0]
+
+
+def install_meter(plan, out, guard):
+    # L’installation native contrôle aussi la version inscrite par NSIS.
+    # Un simple remplacement de RustMeeter.exe empêcherait sa prochaine mise à jour.
+    app = APPS["rustmeeter"]
+    require(meter_registration() == plan["disk_version"], "Installation Windows de RustMeeter incohérente.")
+    setup = out / (plan["asset"] if plan.get("native") else "setup.exe")
+    expected = digest(out / app.exe)
+    backup = LOCAL / "RustMeeter/Sauvegardes" / ("RustPilot-" + uuid.uuid4().hex)
+    plain(backup)
+    backup.mkdir(parents=True)
+    saved = {}
+    program = program_path("rustmeeter")
+    for path in [program, *program.parent.glob("*.json")]:
+        sha = digest(path)
+        shutil.copyfile(path, backup / path.name)
+        require(sha and digest(backup / path.name) == sha, "Sauvegarde RustMeeter incomplète.")
+        saved[path] = sha
+    guard()
+    require(all(digest(p) == sha for p, sha in saved.items()), "Le mix ou les réglages ont changé.")
+    require((expected or plan.get("native")) and digest(setup) == plan["setup"]["sha256"], "Installateur RustMeeter modifié.")
+    try:
+        run(setup, "/S", cwd=out, timeout=600)
+        require(meter_registration() == plan["version"] and
+                program_path("rustmeeter") == program and
+                (digest(program) == expected if expected else disk_version("rustmeeter") == plan["version"]),
+                "La version installée diffère de la version publiée.")
+        require(all(digest(p) == sha for p, sha in saved.items() if p.suffix.lower() == ".json"),
+                "Les réglages ont changé pendant l’installation.")
+    except Exception as error:
+        raise RuntimeError(f"{error} · Sauvegarde dans {backup}") from error
+
+
+def install(plan, source, out):
+    key = plan["app"]
+    app = APPS[key]
+
+    def guard():
+        require(not status(key)["running"], "L’application est ouverte. Quittez-la normalement.")
+        require(digest(program_path(key)) == plan["before"], "L’installation a changé. Relancez la recherche.")
+
+    guard()
+    require(disk_version(key) == plan["disk_version"], "La version installée a changé.")
+    if key == "rustapps":
+        msi = out / f"RustApps-{plan['version']}-x64.msi"
+        # Windows Installer contrôle la famille de produits, la version et le retour arrière.
+        rustapps_msi(msi, apply=True)
+        for name in (app.exe, "rustapps-cli.exe"):
+            require(digest(app.target / name) == digest(out / name), "Binaire différent du MSI préparé.")
+    elif key == "rustmeeter":
+        install_meter(plan, out, guard)
+    else:
+        backup = ROOT / "backup/updates" / key / (time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8])
+        transaction(files(key, source, out), backup, guard)
+    remember(plan)
+
+
+class Busy(RuntimeError):
+    pass
+
+
+@contextlib.contextmanager
+def locked(key, name="update.lock", *, timeout=0):
+    import msvcrt
+    folder = CACHE / key
+    plain(folder)
+    folder.mkdir(exist_ok=True, parents=True)
+    plain(folder / name)
+    with (folder / name).open("a+b") as lock:
+        lock.seek(0)
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError as exc:
+                if time.monotonic() >= deadline:
+                    raise Busy("Une vérification ou installation est déjà en cours.") from exc
+                time.sleep(0.25)
+        try:
+            yield
+        finally:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def waiting(key):
+    try:
+        with locked(key, "after-exit.lock"):
+            return False
+    except Busy:
+        return True
+
+
+def batch_request(key, raw):
+    """Un clic vaut uniquement pour le paquet et le fichier local affichés."""
+    def fields(pairs):
+        require(len(dict(pairs)) == len(pairs), "Champ dupliqué dans le lot.")
+        return dict(pairs)
+
+    require(len(raw) <= 1024, "Demande de mise à jour trop longue.")
+    data = json.loads(raw, object_pairs_hook=fields)
+    require(isinstance(data, dict) and set(data) - {"close_pid"} == {
+        "app", "job", "before", "commit", "sha256", "setup_sha256"
+    } and all(type(value) is str for value in data.values()), "Champs du lot invalides.")
+    if "close_pid" in data:
+        require(re.fullmatch(r"0|[1-9][0-9]{0,9}", data["close_pid"])
+                and int(data["close_pid"]) <= 0xffffffff, "Identifiant de processus invalide.")
+    require(key in APPS and data["app"] == key, "Application du lot différente.")
+    version = r"v[0-9]+\.[0-9]+\.[0-9]+" if key in ("rustmeeter", "rustify") else r"[a-f0-9]{40}"
+    require(re.fullmatch(r"[a-f0-9]{32}", data["job"]) and re.fullmatch(version, data["commit"]),
+            "Identifiant du lot ou révision invalide.")
+    digests = ["before", "sha256"]
+    if key == "rustmeeter":
+        digests.append("setup_sha256")
+    else:
+        require(not data["setup_sha256"], "Installateur indépendant non autorisé.")
+    require(all(re.fullmatch(r"[a-f0-9]{64}", data[field]) for field in digests),
+            "Empreinte du lot invalide.")
+    return data
+
+
+def confirmed_batch(intent):
+    # L'appelant détient les verrous d'installation. Le manifeste local et
+    # la publication sont relus ici, aucun chemin ni URL ne vient du client.
+    plan = fetch(intent["app"], owns_install_lock=True)
+    require((plan["before"] or "0" * 64) == intent["before"], "L’installation a changé. Relancez la recherche.")
+    if os.environ.get("RUSTPILOT_CLOSED_ONLY") == "1":
+        require(not plan.get("running"), "Session ouverte. Installation non démarrée.")
+    require(not plan["current"] and not plan["pending"], "Aucune mise à jour à installer.")
+    require(all(plan.get(field) == intent[field] for field in ("app", "commit", "sha256"))
+            and plan.get("setup", {}).get("sha256", "") == intent["setup_sha256"],
+            "La publication a changé. Relancez la recherche.")
+    # Une bibliothèque récente peut restreindre le PID vu pendant le contrôle.
+    # Elle ne peut jamais substituer une autre cible à celle du pilote.
+    if "close_pid" in intent and plan.get("close_pid") != int(intent["close_pid"]):
+        plan["close_pid"] = 0
+    return plan
+
+
+def call_pilot(key, action, *options, expected_pid=None):
+    run(PILOT, "list", key, action)
+    guard = {"RUSTPILOT_EXIT_PID": str(expected_pid)} if expected_pid is not None else {}
+    return json.loads(run(PILOT, key, action, *options, env=guard))
+
+
+FILE_EXIT = {"rustapps", "chroma", "dorion", "rustify"}
+
+
+def request_exit(key, info, cancel):
+    """Le canal de chaque application conserve le dernier mot sur sa fermeture."""
+    pid = close_pid(key, info)
+    if not pid or cancel.is_set():
+        return False
+    if key in FILE_EXIT:
+        if key == "dorion":
+            if info.get("main_running") is not False and (info.get("companion_running") or not info.get("pid")):
+                return False
+        elif key != "rustify" and not info.get("online"):
+            return False
+        save(CACHE / key / f"close-{pid}.json", dict(app=key, pid=pid, updated=int(time.time())))
+        return True
+    # L'extension actuelle ne peut pas garantir qu'un formulaire est enregistré.
+    if not info.get("online") or key == "sillage":
+        return False
+    state = call_pilot(key, "state")
+    command = ("app.quit",)
+    if key == "aurora":
+        transfers = call_pilot(key, "downloads.list")
+        if (state.get("busy", True) or state.get("playing") or state.get("launching")
+                or state.get("has_transfers", True) or state.get("active_downloads") != 0
+                or any(transfers.get(name) for name in ("queue", "moving", "backing_up", "restoring"))):
+            return False
+    elif key == "rustmeeter":
+        if (any(state.get(field) is not False for field in ("running", "dirty", "audio_pending"))
+                or state.get("autosave_error")):
+            return False
+        command = ("quit", "confirm=true")
+    elif key == "rustsynapse":
+        if (any(state.get(field) is not False for field in
+                ("waiting", "dirty", "dialog", "analog_active", "measuring", "streaming", "indicator"))
+                or call_pilot(key, "preview.status").get("online") is not False):
+            return False
+        command = ("app.quit", "confirm=true")
+    elif key == "luma":
+        if (any(state.get(field) is not False for field in ("busy", "editing", "loading"))
+                or any(state.get(field) for field in ("playing", "gridEditing", "checkingDownloads",
+                                                       "transfer", "transfers", "queued"))):
+            return False
+    else:
+        return False
+    # Les lectures précédentes peuvent avoir pris plusieurs secondes.
+    live = status(key)
+    if not live.get("online") or close_pid(key, live) != pid or cancel.is_set():
+        return False
+    call_pilot(key, *command, expected_pid=pid)
+    return True
+
+
+def waiting_note(key, info, eligible, requested, delayed=False):
+    if key == "dorion":
+        if info.get("main_running"):
+            return "Quittez RustCord après votre appel."
+        return "Fermeture du compagnon de partage…" if requested and not delayed else "Quittez le compagnon de partage."
+    if key == "rustify":
+        return "Terminez votre écoute puis quittez le lecteur si nécessaire."
+    if key == "rustsynapse" and not info.get("main_running", True):
+        return "Fermez l’aperçu AZERTY."
+    if key == "sillage":
+        return "Enregistrez votre travail puis quittez le navigateur."
+    if not eligible:
+        return "Quittez l’application pour poursuivre l’installation."
+    if delayed:
+        return "Fermeture en attente. Enregistrez votre travail ou quittez l’application."
+    if requested:
+        return "Fermeture en cours…"
+    return {
+        "rustmeeter": "Arrêtez le mix et enregistrez vos réglages.",
+        "rustsynapse": "Terminez vos modifications et fermez l’aperçu AZERTY.",
+    }.get(key, "Fermeture automatique dès la fin de l’activité.")
+
+
+def wait_for_exit(plan, report, cancel, batch):
+    """Attendre sans toucher aux sessions ouvertes ou remplacées après l'accord."""
+    key = plan["app"]
+    pid = plan.get("close_pid", 0) if plan["running"] else 0
+    info = status(key)
+    if os.environ.get("RUSTPILOT_CLOSED_ONLY") == "1":
+        require(not info["running"], "Session ouverte. Installation annulée.")
+    # Chromium asks before abandoning a form. Reopen after normal exit, never discard a tab.
+    reopen_browser = key == "sillage" and plan["running"] and pid and close_pid(key, info) == pid
+    reopen_client = key == "dorion" and info.get("main_running") and not info.get("companion_running")
+    requested = False
+    sent_at = None
+    marker = None
+    retry = heartbeat = 0
+    previous = None
+    try:
+        while info["running"] and not cancel.is_set():
+            # Un PID différent invalide définitivement la demande, même si
+            # la première instance réapparaît après un démarrage concurrent.
+            current = close_pid(key, info)
+            if current and current != pid:
+                pid = 0
+                if marker is not None:
+                    plain(marker)
+                    marker.unlink(missing_ok=True)
+                    marker = None
+            eligible = bool(pid and current == pid)
+            now = time.monotonic()
+            if eligible and key != "sillage" and now >= retry and (not requested or key in FILE_EXIT):
+                with contextlib.suppress(RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                    requested = request_exit(key, info, cancel)
+                    if requested and sent_at is None:
+                        sent_at = now
+                    if requested and key in FILE_EXIT:
+                        marker = CACHE / key / f"close-{pid}.json"
+                # Les marqueurs de fermeture expirent après 30 secondes.
+                retry = time.monotonic() + (20 if requested else 6)
+            note = waiting_note(key, info, eligible, requested and eligible,
+                                delayed=sent_at is not None and now - sent_at >= 30)
+            if note != previous or (batch and now >= heartbeat):
+                report("Installation à la fermeture", note)
+                previous = note
+                heartbeat = now + 20
+            if cancel.wait(2):
+                return False
+            info = status(key)
+        return bool(pid and (reopen_browser or (requested and (key != "dorion" or reopen_client))))
+    finally:
+        if marker is not None:
+            with contextlib.suppress(OSError, RuntimeError):
+                plain(marker)
+                marker.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def locked_installer(path, expected):
+    # Garde le fichier téléchargé ouvert sans partage d'écriture ou de suppression.
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = create(str(path), 0x80000000, 1, None, 3, 0x80, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        require(digest(path) == expected, "Installateur modifié. Installation annulée.")
+        yield
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def validate_installer(plan, path):
+    key = plan["app"]
+    version = plan["version"]
+    match = re.fullmatch(installer_pattern(key), path.name)
+    require(match and match[1] == version, "Nom de l’installateur incohérent.")
+    if key in MSI:
+        command = r"""
+$ErrorActionPreference = 'Stop'
+$installer = New-Object -ComObject WindowsInstaller.Installer
+$db = $installer.OpenDatabase($env:RP_INSTALLER, 0)
+foreach ($field in 'UpgradeCode', 'ProductVersion') {
+    $query = $db.OpenView("SELECT Value FROM Property WHERE Property='$field'")
+    $query.Execute()
+    $query.Fetch().StringData(1)
+    $query.Close()
+}
+"""
+        expected = ["{" + MSI[key] + "}", version]
+    else:
+        command = "(Get-Item -LiteralPath $env:RP_INSTALLER).VersionInfo.ProductVersion"
+        expected = [version]
+    values = run(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe",
+                 "-NoProfile", "-NonInteractive", "-Command", command,
+                 env={"RP_INSTALLER": str(path)}).splitlines()
+    require(values == expected, "Produit ou version du programme d’installation incorrects.")
+
+
+def check_rustify_sums(plan):
+    manifest = plan["checksums"]
+    with request(manifest["url"]) as response:
+        data = response.read(manifest["size"] + 1)
+    require(len(data) == manifest["size"] and hashlib.sha256(data).hexdigest() == manifest["sha256"],
+            "Liste des empreintes RustIfy modifiée.")
+    matches = [line for line in data.decode("ascii").splitlines() if line.endswith("  " + plan["asset"])]
+    require(matches == [plan["sha256"] + "  " + plan["asset"]], "Empreinte MSI différente de checksums.txt.")
+
+
+def update_local_rustify(plan, path, program):
+    """Conserver l'intégration Windows historique sans exécuter le MSI ou son contenu."""
+    import winreg
+    files = rustify_msi().extract(path)
+    require(rustify_version(path.parent / "payload" / program.name) in (plan["version"], plan["version"] + ".0"),
+            "Version de RustIfy différente du MSI.")
+    mapping = {program.parent / src.name: src for src in files}
+    backup = CACHE / "rustify" / "backups" / uuid.uuid4().hex
+    previous = registration("rustify")
+    require(previous, "Inscription RustIfy introuvable.")
+    changed = False
+
+    def guard():
+        require(program_path("rustify") == program and digest(program) == plan["before"]
+                and registration("rustify") == previous and not status("rustify")["running"],
+                "Session ouverte ou installation RustIfy modifiée.")
+        require(all(digest(src) == expected for src, expected in files.items()),
+                "Fichiers RustIfy modifiés pendant la préparation.")
+
+    def verify():
+        nonlocal changed
+        require(all(digest(dest) == files[src] for dest, src in mapping.items()) and
+                disk_version("rustify") in (plan["version"], plan["version"] + ".0"),
+                "Fichiers installés différents du MSI RustIfy.")
+        require(winreg.QueryValueEx(handle, "DisplayVersion")[0] == previous,
+                "Version enregistrée de RustIfy modifiée.")
+        winreg.SetValueEx(handle, "DisplayVersion", 0, winreg.REG_SZ, plan["version"])
+        changed = True
+
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUSTIFY_UNINSTALL, 0,
+                        winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as handle:
+        try:
+            transaction(mapping, backup, guard, verify=verify)
+        except Exception:
+            if changed and winreg.QueryValueEx(handle, "DisplayVersion")[0] == plan["version"]:
+                winreg.SetValueEx(handle, "DisplayVersion", 0, winreg.REG_SZ, previous)
+            raise
+
+
+def install_native(plan, path):
+    key = plan["app"]
+    app = APPS[key]
+    program = program_path(key)
+    plain(program)
+    require(not status(key)["running"], "L’application a été rouverte. Installation suspendue.")
+    require(digest(program) == plan["before"], "L’installation a changé pendant le téléchargement.")
+    if plan["before"]:
+        require(disk_version(key) == plan["disk_version"], "La version installée a changé.")
+    if key == "rustify":
+        require(bool(registration(key)) == bool(plan["before"]), "Installation RustIfy modifiée.")
+    if key == "rustify" and program.parent != app.target:
+        update_local_rustify(plan, path, program)
+    elif key == "rustapps" and plan["before"] and registration(key):
+        rustapps_msi(path, apply=True)
+    elif key in MSI:
+        run(Path(os.environ["SystemRoot"]) / "System32/msiexec.exe", "/i", path, "/qn",
+            "/norestart", "REBOOT=ReallySuppress", "MSIRESTARTMANAGERCONTROL=Disable", timeout=900)
+    elif key == "rustmeeter" and plan["before"]:
+        install_meter(plan, path.parent, lambda: require(not status(key)["running"], "Mixeur ouvert."))
+    else:
+        run(path, "/S", cwd=path.parent, timeout=900)
+    if key in ("aurora", "luma", "dorion"):
+        program = installer_target(key, plan["version"])
+        plain(program)
+        require(program_path(key) == program, f"Emplacement de {app.title} non confirmé.")
+    if key == "rustmeeter":
+        program = program_path(key)
+    if key == "sillage":
+        program = program.parent / app.exe
+        require(program_path(key) == program, "Emplacement de RustChrome non confirmé.")
+    require(digest(program) and registration(key) == plan["version"],
+            "Windows ne confirme pas l’installation de la version demandée.")
+    version = disk_version(key)
+    require(version in (plan["version"], plan["version"] + ".0"), "Version installée incohérente.")
+    if key == "dorion":
+        require((app.target / "Uninstall.exe").is_file(), "Installation RustCord incomplète.")
+    if key == "rustify":
+        require(program == program_path(key) and digest(program.parent / "projectM-4.dll"),
+                "Installation RustIfy incomplète.")
+    if key == "luma":
+        require(digest(program.parent / "moteur/libmpv-2.dll") ==
+                "94fb87247732c59915cd59808bc582e843a71c22214b7b6c1e5563aa8149cef4", "Moteur RustFlix incorrect.")
+    if key == "sillage":
+        manifest = json.loads((program.parent / "extension/manifest.json").read_text("utf-8-sig"))
+        require(manifest.get("name") == app.title and manifest["version_name"] == plan["version"] and
+                (program.parent / "engine/Chrome-bin" / app.exe).is_file(), "Extension ou moteur RustChrome incorrect.")
+    if key == "aurora":
+        helper = ("ruststeam-html-helper.exe" if tuple(map(int, plan["version"].split("."))) >= (1, 0, 2)
+                  else "aurora-html-helper.exe")
+        require(all((program.parent / name).is_file() for name in (
+            helper, "SDL3.dll", "steamclient.dll", "steamclient32.dll", "steamhost.exe")),
+            "Composants RustSteam incomplets.")
+    if key in ("chroma", "rustapps"):
+        require((app.target / ("chroma-cli.exe" if key == "chroma" else "rustapps-cli.exe")).is_file(),
+                "Composant de pilotage absent.")
+    remember(plan)
+
+
+def reopen(plan):
+    key = plan["app"]
+    if not status(key)["running"]:
+        run(PILOT, "list", key, "state")
+        run(PILOT, "start", key)
+    for _ in range(20):
+        info = status(key)
+        if info["running"] and (info.get("online") or (key == "rustify" and info.get("main_running"))):
+            version = info.get("instance", {}).get("version")
+            require(not version or version in (plan["version"], plan["version"] + ".0"), "Une autre version est encore ouverte.")
+            return
+        time.sleep(0.5)
+    raise RuntimeError("Version installée. La réouverture n’a pas pu être confirmée.")
+
+
+ORIGINALS = {
+    "dorion": ("Discord", "Discord.Discord", "Discord"),
+    "aurora": ("Steam", "Valve.Steam", "steam,steamwebhelper"),
+    "rustify": ("Spotify", "Spotify.Spotify", "Spotify"),
+}
+
+
+def original_busy(names):
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    return run(shell, "-NoProfile", "-NonInteractive", "-Command",
+               "if (Get-Process -Name ($env:RP_NAMES -split ',') -ErrorAction SilentlyContinue) { 'busy' } else { 'idle' }",
+               env={"RP_NAMES": names}, timeout=15) != "idle"
+
+
+def original_command(verb, package, *flags):
+    # No shell, no source changes, no force, no package installation or reboot.
+    winget = LOCAL / "Microsoft/WindowsApps/winget.exe"
+    args = [winget, verb, "--id", package, "--exact", "--source", "winget",
+            "--disable-interactivity", *flags]
+    proc = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
+                          creationflags=subprocess.CREATE_NO_WINDOW,
+                          timeout=600 if verb == "upgrade" else 60)
+    if proc.returncode & 0xffffffff == 0x8A150014:
+        return False
+    if proc.returncode:
+        raise RuntimeError("WinGet indisponible.")
+    if verb == "list":
+        return any(package.encode() in line.split() for line in proc.stdout.splitlines())
+    return True
+
+
+def update_original(key):
+    title, package, names = ORIGINALS[key]
+    def outcome(state, note):
+        return dict(app=key, state=state, message=f"{title} · {note}")
+    try:
+        with locked(key, "original.lock"):
+            if not original_command("list", package):
+                return outcome("missing", "aucune installation reconnue par WinGet.")
+            if not original_command("list", package, "--upgrade-available"):
+                return outcome("current", "aucune mise à jour proposée par WinGet.")
+            if original_busy(names):
+                return outcome("busy", "quittez le logiciel puis réessayez.")
+            if (not original_command("upgrade", package, "--silent") or
+                    not original_command("list", package) or
+                    original_command("list", package, "--upgrade-available")):
+                return outcome("error", "mise à jour non confirmée.")
+            return outcome("done", "mise à jour vérifiée par WinGet.")
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        return outcome("error", "vérification impossible. Vérifiez WinGet et les autorisations.")
+
+
+def native_update(plan, folder, report, cancel, batch):
+    key = plan["app"]
+    path = folder / plan["asset"]
+    report("Téléchargement", "Connexion à GitHub…")
+    download(plan, path, cancel, report)
+    if cancel.is_set():
+        return
+    report("Vérification", "Contrôle du produit, de la version et de l’empreinte SHA-256…")
+    with locked_installer(path, plan["sha256"]):
+        validate_installer(plan, path)
+        if key == "rustify":
+            check_rustify_sums(plan)
+        restart = wait_for_exit(plan, report, cancel, batch)
+        if cancel.is_set():
+            return
+        report("Installation", "Installation Windows et contrôle de la version…")
+        install_native(plan, path)
+    result = f"{APPS[key].title} {plan['version']} est installé."
+    if key in ORIGINALS and not plan.get("install") and not os.environ.get("RUSTPILOT_CLOSED_ONLY"):
+        report("Installation", "Vérification de " + ORIGINALS[key][0] + " via WinGet…")
+        result += " " + update_original(key)["message"]
+    if restart:
+        report("Réouverture", "Vérification de la nouvelle session…")
+        try:
+            reopen(plan)
+            result += " L’application a redémarré."
+        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+            result += " Réouverture non confirmée. Vérifiez la session avant de relancer."
+    report("Mise à jour installée", result, True)
+
+
+def apply(plan, report, cancel, *, batch=False):
+    key = plan["app"]
+    if not batch:
+        require(not plan["current"] and not plan["pending"], "Aucune mise à jour à installer.")
+    # Une simple offre ouverte n'est pas une installation. On laisse finir
+    # un contrôle manuel en cours, sans attendre une autre installation.
+    with (locked(key, "after-exit.lock"), locked(key, timeout=30 if batch else 0),
+          tempfile.TemporaryDirectory(prefix="release-", dir=CACHE / key) as folder):
+        if batch:
+            plan = confirmed_batch(plan)
+        else:
+            remote = release(key, latest(key))
+            require(remote and all(plan[k] == v for k, v in remote.items()),
+                    "La publication a changé. Relancez la recherche.")
+        require(digest(program_path(key)) == plan["before"],
+                "L’installation a changé. Relancez la recherche.")
+        require(plan.get("native"), "Seuls les installateurs Windows sont pris en charge.")
+        return native_update(plan, Path(folder), report, cancel, batch)
+
+
+def batch_update(key, raw):
+    intent = batch_request(key, raw)
+    path = CACHE / key / "batch.json"
+    identity = {field: intent[field] for field in ("app", "job", "commit", "sha256")}
+    progress = {"next": 0.0, "bytes": {}, "result": ""}
+
+    def record(state, message):
+        save(path, dict(**identity, **progress["bytes"], state=state, message=message, updated=int(time.time())))
+
+    def report(step, message, done=False, downloaded=None, total=None):
+        if downloaded is not None:
+            progress["bytes"] = dict(downloaded=downloaded, total=total)
+        if done:
+            progress["result"] = message
+            return  # L'état final vient après la fermeture des verrous et du dossier temporaire.
+        if step == "Vérification":
+            progress["bytes"] = {}
+            record("checking", message)
+        elif step == "Installation à la fermeture":
+            record("waiting", message)
+        elif step in ("Installation", "Réouverture"):
+            record("installing", message)
+        elif step != "Téléchargement" or downloaded == total or time.monotonic() >= progress["next"]:
+            record("downloading", message)
+            progress["next"] = time.monotonic() + 0.5
+
+    # Un autre lot actif reste propriétaire de son suivi, y compris pendant
+    # la vérification initiale et la libération des verrous d'installation.
+    with locked(key, "batch.lock"):
+        record("checking", "Vérification de la publication et de l’installation…")
+        try:
+            apply(intent, report, threading.Event(), batch=True)
+        except Exception as error:
+            # Ne jamais envoyer de chemin privé ni de sortie d'un installateur à la bibliothèque.
+            message = str(error) if isinstance(error, RuntimeError) else ""
+            if not message or len(message) > 240 or re.search(r"[/\\\r\n]|\.exe \(", message):
+                message = "Mise à jour interrompue. Vérifiez l’installation et relancez la recherche."
+            record("error", message)
+            return
+        record("done", progress["result"] or "Installation vérifiée.")
+
+
+def startup(key):
+    # Une recherche silencieuse ne doit pas bloquer le bouton manuel.
+    if waiting(key):
+        return
+    for attempt in range(2):
+        try:
+            plan = fetch(key)
+            if plan["current"] or plan["pending"]:
+                return
+            info = status(key)
+            if not info["running"] or (key == "rustify" and info.get("main_running") is False):
+                return
+            if (plan.get("install") or plan.get("migration")) and plan.get("disk_version") and not newer(
+                    key, plan, plan["disk_version"], {}, plan.get("before")):
+                return
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+            if attempt == 0:
+                time.sleep(25)
+            continue
+        with locked(key, "offer.lock"):
+            window(key, plan)
+        return
+
+
+def window(key, initial=None):
+    def check():
+        with locked(key):
+            return fetch(key)
+
+    icon = suite_icon(key)
+    name = APPS[key].title
+    local_tool("update_window").show(name, icon, check, apply, initial)
+
+
+def suite_icon(key):
+    """Les identifiants de protocole et les images de présentation sont indépendants."""
+    assets = Path(sys._MEIPASS) / "icons" if FROZEN else ROOT.parent / "RustApps" / "assets/suite"
+    title = {"aurora": "ruststeam", "sillage": "rustchrome", "luma": "rustflix",
+             "dorion": "rustcord", "chroma": "rustcorechroma"}.get(key, key)
+    preferred = assets / f"{title}.png"
+    previous = assets / f"{key}.png"
+    if not preferred.is_file() and key != "dorion" and previous.is_file():
+        return previous
+    return preferred
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", choices=APPS)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--original", action="store_true")
+    parser.add_argument("--install-closed", action="store_true")
+    args = parser.parse_args()
+    if args.original:
+        require(args.app in ORIGINALS and not args.check and not args.install_closed and
+                BATCH_ENV not in os.environ and not os.environ.get("RUSTPILOT_UPDATE_STARTUP"),
+                "Demande non compatible.")
+        print(json.dumps(update_original(args.app)))
+        return
+    if args.install_closed:
+        require(not args.check and BATCH_ENV not in os.environ and
+                not os.environ.get("RUSTPILOT_UPDATE_STARTUP"), "Mode de mise à jour incompatible.")
+        with locked(args.app):
+            plan = fetch(args.app)
+        require(not plan["running"] and not plan["install"], "Une application installée et fermée est nécessaire.")
+        os.environ["RUSTPILOT_CLOSED_ONLY"] = "1"
+        apply(plan, lambda *args: None, threading.Event())
+        with locked(args.app):
+            result = fetch(args.app)
+        require(result["installed"] == plan["commit"], "Installation non confirmée.")
+        print(json.dumps({"installed": True, "app": args.app, "version": plan["version"]}))
+        return
+    # Le justificatif du clic ne se propage ni aux autres commandes RustPilot
+    # ni aux installateurs. Une entrée mal formée ne doit jamais ouvrir de fenêtre.
+    batch = os.environ.pop(BATCH_ENV, None)
+    if not args.check:
+        try:
+            if batch is not None:
+                require(os.environ.get("RUSTPILOT_UPDATE_STARTUP") != "1",
+                        "Un contrôle automatique ne peut pas confirmer une installation.")
+                batch_update(args.app, batch)
+            elif os.environ.get("RUSTPILOT_UPDATE_STARTUP") == "1":
+                with locked(args.app, "startup.lock"):
+                    startup(args.app)
+            else:
+                with locked(args.app, "offer.lock"):
+                    window(args.app)
+        except Busy:
+            pass
+        return
+    with contextlib.nullcontext() if waiting(args.app) else locked(args.app):
+        print(json.dumps(fetch(args.app), ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        sys.exit(str(error))

@@ -1,0 +1,590 @@
+{
+  "comparable": true,
+  "date": 1798383231627,
+  "fixture": {
+    "expectedSum": 2139095040,
+    "fps": 8,
+    "frames": [
+      93,
+      98
+    ],
+    "height": 4096,
+    "sumsPerFrame": 4,
+    "width": 4096
+  },
+  "id": "1798383231625-24424",
+  "left": {
+    "created": "134428568305159315",
+    "name": "Luminance-CS.exe",
+    "path": "Luminance-CS.exe",
+    "pid": 33444,
+    "version": "1.0.0.0"
+  },
+  "machine": "Windows x86_64 · AMD64 Family 25 Model 33 Stepping 0, AuthenticAMD · 12 processeurs logiques",
+  "metrics": [
+    {
+      "delta": 1.2578125,
+      "key": "memory",
+      "label": "Mémoire privée moyenne",
+      "left": 19.89453125,
+      "percent": 6.3224032986452,
+      "right": 18.63671875,
+      "spreadLeft": 0.0,
+      "spreadRight": 0.0,
+      "unit": "Mio"
+    },
+    {
+      "delta": 1.2578125,
+      "key": "peakMemory",
+      "label": "Pic de mémoire privée",
+      "left": 19.89453125,
+      "percent": 6.3224032986452,
+      "right": 18.63671875,
+      "spreadLeft": 0.0,
+      "spreadRight": 0.0,
+      "unit": "Mio"
+    },
+    {
+      "delta": 2.077073442604676,
+      "key": "cpu",
+      "label": "Processeur moyen",
+      "left": 2.681887507084474,
+      "percent": 77.44819412141183,
+      "right": 0.6048140644797982,
+      "spreadLeft": 0.39094939677510343,
+      "spreadRight": 0.043578895332934686,
+      "unit": "%"
+    },
+    {
+      "delta": 2.774328119353825,
+      "key": "peakCpu",
+      "label": "Pic du processeur",
+      "left": 3.7904774473263125,
+      "percent": 73.19204923144318,
+      "right": 1.0161493279724874,
+      "spreadLeft": 1.1736752897616292,
+      "spreadRight": 0.24377560131399212,
+      "unit": "%"
+    },
+    {
+      "delta": 0.0,
+      "key": "read",
+      "label": "E/S en lecture",
+      "left": 0.0,
+      "percent": null,
+      "right": 0.0,
+      "spreadLeft": 0.0,
+      "spreadRight": 0.0,
+      "unit": "Mio"
+    },
+    {
+      "delta": 0.0,
+      "key": "write",
+      "label": "E/S en écriture",
+      "left": 0.0,
+      "percent": null,
+      "right": 0.0,
+      "spreadLeft": 0.0,
+      "spreadRight": 0.0,
+      "unit": "Mio"
+    },
+    {
+      "delta": 257.4678,
+      "key": "startup",
+      "label": "Démarrage jusqu’au signal prêt",
+      "left": 359.2198,
+      "percent": 71.67416718120772,
+      "right": 101.752,
+      "spreadLeft": null,
+      "spreadRight": null,
+      "unit": "ms"
+    },
+    {
+      "delta": -0.15673828125,
+      "key": "size",
+      "label": "Taille installée",
+      "left": 0.00390625,
+      "percent": -4012.5,
+      "right": 0.16064453125,
+      "spreadLeft": null,
+      "spreadRight": null,
+      "unit": "Mio"
+    }
+  ],
+  "mode": "guided",
+  "notes": [
+    "Mémoire résidente privée. CPU normalisé sur tous les processeurs logiques.",
+    "E/S logiques Windows, tous périphériques confondus. Les transferts physiques du disque ne sont pas isolés.",
+    "Processus sélectionné et descendants observés. Services partagés externes et processus très brefs exclus.",
+    "Taille issue de l’inventaire et démarrage mesuré jusqu’au marqueur de disponibilité, si fournis.",
+    "Passages alternés. Médiane par fenêtre et écart absolu médian. L’équivalence de la charge doit être vérifiée par l’utilisateur.",
+    "Test isolé C# et Rust avec deux programmes jetables. Taille des exécutables seuls, sans environnement .NET déjà présent. Un seul démarrage jusqu’à la première trame validée. Les résultats ne se généralisent pas aux applications installées."
+  ],
+  "order": [
+    [
+      "left"
+    ],
+    [
+      "right"
+    ],
+    [
+      "right"
+    ],
+    [
+      "left"
+    ],
+    [
+      "left"
+    ],
+    [
+      "right"
+    ]
+  ],
+  "passes": 3,
+  "right": {
+    "created": "134428568315214825",
+    "name": "Luminance-Rust.exe",
+    "path": "Luminance-Rust.exe",
+    "pid": 23056,
+    "version": "1.0.0"
+  },
+  "samples": [
+    {
+      "count": 2,
+      "cpu": 3.7661263269644825,
+      "dt": 0.5531767,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 1,
+      "read": 0.0,
+      "side": "left",
+      "t": 0.5531767,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 4.062878010170066,
+      "dt": 0.4807245,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 1,
+      "read": 0.0,
+      "side": "left",
+      "t": 1.0339012,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 3.5151302454179576,
+      "dt": 0.5185915,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 1,
+      "read": 0.0,
+      "side": "left",
+      "t": 1.5524927,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.8359153532586308,
+      "dt": 0.4673021,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 1,
+      "read": 0.0,
+      "side": "left",
+      "t": 2.0197948,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 5.276700374059802,
+      "dt": 0.4935218,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 1,
+      "read": 0.0,
+      "side": "left",
+      "t": 2.5133166,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 3.526907425701644,
+      "dt": 0.5168598,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 1,
+      "read": 0.0,
+      "side": "left",
+      "t": 3.0301764,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.5087438497345513,
+      "dt": 0.5118817,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 1,
+      "read": 0.0,
+      "side": "right",
+      "t": 0.5118817,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.5235504554872209,
+      "dt": 0.4974051,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 1,
+      "read": 0.0,
+      "side": "right",
+      "t": 1.0092868,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.7723737266584952,
+      "dt": 0.5057461,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 1,
+      "read": 0.0,
+      "side": "right",
+      "t": 1.5150329,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.2621928132219951,
+      "dt": 0.4966129,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 1,
+      "read": 0.0,
+      "side": "right",
+      "t": 2.0116458,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.5213884034276224,
+      "dt": 0.4994677,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 1,
+      "read": 0.0,
+      "side": "right",
+      "t": 2.5111135,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.5233948276197041,
+      "dt": 0.497553,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 1,
+      "read": 0.0,
+      "side": "right",
+      "t": 3.0086665,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 1.0161493279724874,
+      "dt": 0.5125559,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 2,
+      "read": 0.0,
+      "side": "right",
+      "t": 0.5125559,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.9992560418857436,
+      "dt": 0.5212211,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 2,
+      "read": 0.0,
+      "side": "right",
+      "t": 1.033777,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.27442426929906016,
+      "dt": 0.4744782,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 2,
+      "read": 0.0,
+      "side": "right",
+      "t": 1.5082552,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.7786165630604173,
+      "dt": 0.5016911,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 2,
+      "read": 0.0,
+      "side": "right",
+      "t": 2.0099463,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.0,
+      "dt": 0.5029284,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 2,
+      "read": 0.0,
+      "side": "right",
+      "t": 2.5128747000000002,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.7822193261890135,
+      "dt": 0.4993804,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 2,
+      "read": 0.0,
+      "side": "right",
+      "t": 3.0122551,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 3.7904774473263125,
+      "dt": 0.5152715,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 2,
+      "read": 0.0,
+      "side": "left",
+      "t": 0.5152715,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 3.161348553397251,
+      "dt": 0.4942511,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 2,
+      "read": 0.0,
+      "side": "left",
+      "t": 1.0095226,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 1.8189753109628723,
+      "dt": 0.5010834,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 2,
+      "read": 0.0,
+      "side": "left",
+      "t": 1.5106060000000001,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 2.8672940731500893,
+      "dt": 0.4995273,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 2,
+      "read": 0.0,
+      "side": "left",
+      "t": 2.0101333,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 2.3483927725112546,
+      "dt": 0.4990115,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 2,
+      "read": 0.0,
+      "side": "left",
+      "t": 2.5091448,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 2.079102360030671,
+      "dt": 0.5010175,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 2,
+      "read": 0.0,
+      "side": "left",
+      "t": 3.0101623,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 2.3026052080582486,
+      "dt": 0.5089344,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 3,
+      "read": 0.0,
+      "side": "left",
+      "t": 0.5089344,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 2.0763696049522444,
+      "dt": 0.5016769,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 3,
+      "read": 0.0,
+      "side": "left",
+      "t": 1.0106113,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 2.3480074070304275,
+      "dt": 0.4990934,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 3,
+      "read": 0.0,
+      "side": "left",
+      "t": 1.5097047,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 2.6168021575646834,
+      "dt": 0.4975857,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 3,
+      "read": 0.0,
+      "side": "left",
+      "t": 2.0072904,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 2.331095879129732,
+      "dt": 0.5027142,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 3,
+      "read": 0.0,
+      "side": "left",
+      "t": 2.5100046000000003,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 2.0737249362138805,
+      "dt": 0.5023167,
+      "memory": 19.89453125,
+      "partial": false,
+      "pass": 3,
+      "read": 0.0,
+      "side": "left",
+      "t": 3.0123213,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.25533393822556094,
+      "dt": 0.5099531,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 3,
+      "read": 0.0,
+      "side": "right",
+      "t": 0.5099531,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.0,
+      "dt": 0.5019538,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 3,
+      "read": 0.0,
+      "side": "right",
+      "t": 1.0119069,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 1.0446185497645915,
+      "dt": 0.4985871,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 3,
+      "read": 0.0,
+      "side": "right",
+      "t": 1.510494,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.26150111177720675,
+      "dt": 0.4979265,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 3,
+      "read": 0.0,
+      "side": "right",
+      "t": 2.0084205,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 0.7720142392529689,
+      "dt": 0.5059816,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 3,
+      "read": 0.0,
+      "side": "right",
+      "t": 2.5144021,
+      "write": 0.0
+    },
+    {
+      "count": 2,
+      "cpu": 1.303100794433627,
+      "dt": 0.4996096,
+      "memory": 18.63671875,
+      "partial": false,
+      "pass": 3,
+      "read": 0.0,
+      "side": "right",
+      "t": 3.0140117,
+      "write": 0.0
+    }
+  ],
+  "scenario": "Recette isolée · 4 sommes de luminance par image de 4 096 × 4 096 pixels à 8 images/s",
+  "schema": 1,
+  "seconds": 3,
+  "stepMs": 500,
+  "warmup": 1
+}

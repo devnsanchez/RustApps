@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "test-archive",
+  "name": "Exemple Archive",
+  "publisher": "Démonstration locale",
+  "version": "2.0.1",
+  "rust": true,
+  "notes": "Gabarit de test. Remplacer le lien et les informations du paquet.",
+  "package": {
+    "arch": "x86_64",
+    "format": "zip",
+    "source": "https://example.invalid/Archive-2.0.1.zip",
+    "entry": "bin/Archive.exe",
+    "size": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

@@ -1,0 +1,378 @@
+"use strict";
+
+// Both views use the same release snapshot and the same background jobs.
+window.suiteBatch = (() => {
+  const panels = new Map();
+  const statuses = {
+    available: ["Disponible", "arrow-down-to-line"],
+    checking: ["Vérification…", "loader-circle"],
+    downloading: ["Téléchargement…", "loader-circle"],
+    waiting: ["En attente", "clock"],
+    installing: ["Installation…", "loader-circle"],
+    done: ["Mise à jour installée", "circle-check"],
+    error: ["Échec", "circle-x"],
+    manual: ["Vérification manuelle", "external-link"],
+    locked: ["Gestion verrouillée", "lock"],
+    missing: ["Non installée", "circle-dashed"],
+    current: ["À jour", "check"],
+  };
+  const active = (r) => ["checking", "downloading", "waiting", "installing"].includes(r.state);
+  const ready = (r) => r.state === "available" && !!r.commit;
+  const name = (id) => suite.find(([key]) => key === id)?.[1];
+  let snapshot = [],
+    started = false,
+    busy = false,
+    warning = "";
+  let timer,
+    generation = 0,
+    lastChange = "";
+
+  function rows() {
+    return snapshot.map((r) =>
+      typeof D !== "undefined" && D.locked?.[r.id] === true && !active(r)
+        ? { id: r.id, state: "locked", currentVersion: r.currentVersion }
+        : { ...r },
+    );
+  }
+
+  function normalize(data) {
+    if (!Array.isArray(data)) throw Error("Le pilote n’a pas renvoyé la liste des versions.");
+    const index = new Map();
+    for (const r of data) {
+      if (!r || !name(r.id)) continue;
+      if (index.has(r.id)) throw Error("Résultat ambigu. Relancez la vérification.");
+      index.set(r.id, r);
+    }
+    return suite.map(([id]) => {
+      const r = index.get(id);
+      if (
+        !r ||
+        typeof r.state !== "string" ||
+        !Object.hasOwn(statuses, r.state) ||
+        (r.state === "available" && !(typeof r.commit === "string" && r.commit.trim()))
+      ) {
+        return { id, state: "manual", currentVersion: r?.currentVersion };
+      }
+      return { ...r };
+    });
+  }
+
+  function versions(r) {
+    const current = r.currentVersion;
+    const target = r.version;
+    if (!target || (!ready(r) && !active(r))) return r.state === "done" ? target || current : current;
+    if (!current) return "Version " + target;
+    const clean = (v) =>
+      String(v)
+        .replace(/^v/i, "")
+        .replace(/^(\d+\.\d+\.\d+)\.0$/, "$1");
+    const revision =
+      clean(current) === clean(target) && r.commit
+        ? " · révision " +
+          String(r.commit)
+            .replace(/^windows-/, "")
+            .slice(0, 8)
+        : "";
+    return revision ? target + revision : current + " → " + target;
+  }
+
+  // Byte counts are authoritative. Older workers sent a leading percentage.
+  // Never extrapolate elapsed time, or show 100% during verification/install.
+  function progress(r) {
+    if (!r || !["checking","downloading","installing"].includes(r.state)) return "";
+    const downloading = r.state === "downloading";
+    const measured = downloading && Number.isSafeInteger(r.total) && r.total > 0 &&
+      Number.isSafeInteger(r.downloaded) && r.downloaded >= 0 && r.downloaded <= r.total;
+    const legacy = downloading && r.total == null && r.downloaded == null
+      ? /^\s*(100|[1-9]?\d)\s*%/.exec(r.message || "") : null;
+    const percent = measured ? Math.floor(100 * r.downloaded / r.total) : legacy ? Number(legacy[1]) : null;
+    const title = [name(r.id), statuses[r.state][0]].filter(Boolean).join(" · ");
+    const amount = measured && typeof bytes === "function"
+      ? `${r.downloaded ? e(bytes(r.downloaded)) : "0 o"} / ${e(bytes(r.total))}` : "";
+    const numbers = percent === null ? "" : `<span>${amount}</span><b>${percent} %</b>`;
+    return `<div class="sb-meter"><progress max="100"${percent === null ? "" : ` value="${percent}"`} aria-label="${e(title)}"></progress>${numbers}</div>`;
+  }
+
+  function restartNotice(items) {
+    const open = new Set(items.filter((r) => r.running).map((r) => r.id));
+    const hints = [];
+    const paired = {dorion:"Discord",aurora:"Steam",rustify:"Spotify"};
+    const titles = items.map(r => paired[r.id]).filter(Boolean);
+    if (titles.length) hints.push(titles.join(", ") + " · mise à jour via WinGet si installé et fermé.");
+    if (open.delete("dorion")) hints.push("Après l’appel, quittez RustCord si nécessaire.");
+    if (open.delete("rustify")) hints.push("Terminez votre écoute dans RustIfy.");
+    if (open.delete("rustmeeter")) hints.push("Le mix en cours reste actif.");
+    if (open.delete("sillage")) hints.push("Enregistrez vos formulaires avant de fermer les onglets.");
+    if (open.size) hints.unshift("Fermeture automatique au repos, puis relance si possible.");
+    return hints.join(" ");
+  }
+
+  function downloadSize(items) {
+    if (!items.length || typeof bytes !== "function" ||
+        !items.every((r) => Number.isSafeInteger(r.size) && r.size > 0)) return "";
+    return bytes(items.reduce((sum, r) => sum + r.size, 0));
+  }
+
+  function note(r) {
+    if (ready(r)) return restartNotice([r]);
+    if (r.state === "waiting") return r.message || "L’installation reprendra à la fermeture.";
+    if (r.state === "manual" || r.state === "error") return r.message || "";
+    if (r.state === "done" && r.message?.includes(" · ")) return r.message;
+    if (r.state === "done" && r.message?.includes("non confirmée")) return "Réouverture non confirmée.";
+    return "";
+  }
+
+  const appIcon = (r) =>
+    `<span class="sb-icon" data-suite-icon="${e(suiteIcon(r.id))}" aria-hidden="true"></span>`;
+
+  function actionButton(r, primary) {
+    const action = ready(r) ? "Mettre à jour" : "Vérifier";
+    return `<button type="button" class="${primary ? "primary" : "secondary"} small" data-suite-op="one" data-id="${e(r.id)}" aria-label="${e(action + " · " + name(r.id))}" ${busy ? "disabled" : ""}>${action}</button>`;
+  }
+
+  function line(r, onlyOffer) {
+    const [label, glyph] = statuses[r.state];
+    const meta = [versions(r), ready(r) && downloadSize([r])].filter(Boolean).join(" · ");
+    const message = note(r);
+    const control = ready(r) || r.state === "manual"
+      ? actionButton(r, ready(r) && onlyOffer)
+      : `<span class="sb-state">${I(glyph, glyph === "loader-circle" ? "spin" : "")}${e(label)}</span>`;
+    return `<li class="sb-row" data-state="${r.state}">
+      ${appIcon(r)}
+      <div class="sb-app"><strong>${e(name(r.id))}</strong>
+        ${meta ? `<p>${e(meta)}</p>` : ""}
+        ${message ? `<p class="sb-note">${e(message)}</p>` : ""}
+        ${progress(r)}
+      </div>
+      ${control}
+    </li>`;
+  }
+
+  function summary(list, available, compact) {
+    const count = available.length;
+    const working = list.filter(active);
+    const manual = list.some((r) => r.state === "manual");
+    const failed = list.filter((r) => r.state === "error").length;
+    const done = list.filter((r) => r.state === "done").length;
+    let heading = "Aucune mise à jour disponible";
+    let glyph = "circle-check";
+    const notes = [];
+    if (count) {
+      heading = count === 1 ? "1 mise à jour disponible" : count + " mises à jour disponibles";
+      glyph = "cloud-download";
+      if (compact && count <= 3) notes.push(available.map((r) => name(r.id)).join(", "));
+      if (count > 1 || compact) notes.push(downloadSize(available));
+      if (working.length) notes.push(working.length + " en cours");
+    } else if (working.length) {
+      glyph = "refresh-cw";
+      if (working.every((r) => r.state === "checking")) heading = "Vérification des versions…";
+      else if (working.every((r) => r.state === "waiting")) {
+        glyph = "clock";
+        heading = "Installation en attente";
+      } else
+        heading = working.length === 1 ? "1 mise à jour en cours" : working.length + " mises à jour en cours";
+    } else if (failed || warning) {
+      heading = "Vérification incomplète";
+      glyph = "circle-x";
+    } else if (manual) {
+      heading = "Vérification manuelle";
+      glyph = "info";
+    } else if (done) heading = done === 1 ? "1 mise à jour installée" : done + " mises à jour installées";
+    else if (list.length && list.every((r) => r.state === "current"))
+      heading = "Toutes les applications sont à jour";
+    if (failed) notes.push(failed + (failed === 1 ? " échec" : " échecs"));
+    const notice = compact ? restartNotice(available) : "";
+    const sub = notes.filter(Boolean).join(" · ");
+    return `<span class="sb-emblem" data-glyph="${glyph}">${I(glyph)}</span>
+      <div class="sb-summary" role="status"><h2>${e(heading)}</h2>
+        ${sub ? `<p>${e(sub)}</p>` : ""}${notice ? `<p class="sb-note">${e(notice)}</p>` : ""}
+      </div>`;
+  }
+
+  function singleSummary(r) {
+    const description = ready(r)
+      ? [versions(r), downloadSize([r])].filter(Boolean).join(" · ")
+      : statuses[r.state][0];
+    const message = note(r);
+    return `${appIcon(r)}
+      <div class="sb-summary" data-state="${r.state}">
+        <div role="status"><h2>${e(name(r.id))}</h2><p>${e(description)}</p>
+          ${message ? `<p class="sb-note">${e(message)}</p>` : ""}
+        </div>
+        ${progress(r)}
+      </div>`;
+  }
+
+  function draw(element, panel, list) {
+    const { compact } = panel;
+    const visible = compact
+      ? list.filter((r) => ready(r) || (active(r) && (r.state !== "checking" || r.job || r.message)) || r.state === "error" || r.state === "manual" || (r.state === "done" && r.message))
+      : [...list];
+    // A successful automatic check needs neither a banner nor a live announcement.
+    if (compact && !visible.length && !warning) {
+      element.innerHTML = "";
+      panel.html = "";
+      panel.section = null;
+      return;
+    }
+    const order = Object.keys(statuses);
+    visible.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+    const available = visible.filter(ready);
+    const single = compact && visible.length === 1 ? visible[0] : null;
+    const actions = [];
+    if (!compact)
+      actions.push(`<button type="button" class="secondary" data-suite-op="refresh" ${busy ? "disabled" : ""}>${I("refresh-cw")}Vérifier</button>`);
+    if (single?.state === "manual") actions.push(actionButton(single, false));
+    if (available.length > 1 || (compact && available.length))
+      actions.push(`<button type="button" class="primary" data-suite-op="all" ${busy ? "disabled" : ""}>${I("download")}${available.length > 1 ? "Tout mettre à jour" : "Mettre à jour"}</button>`);
+    const content = single || !visible.length ? "" :
+      `<ul class="sb-list">${visible.map((r) => line(r, !compact && available.length === 1)).join("")}</ul>`;
+    const html = `<section class="suite-batch${compact ? " sb-compact" : ""}" aria-label="Mises à jour de mes applications Rust">
+      <div class="sb-head">
+        ${single ? singleSummary(single) : summary(visible, available, compact)}
+        ${actions.length ? `<div class="sb-actions">${actions.join("")}</div>` : ""}
+      </div>
+      ${warning ? `<p class="sb-warning" role="alert">${e(warning)}</p>` : ""}
+      ${compact && content ? `<details><summary>${I("chevron-down")}Détails par application</summary>${content}</details>` : content}
+    </section>`;
+    if (panel.html === html && element.firstElementChild === panel.section) return;
+    const expanded = element.querySelector("details")?.open;
+    element.innerHTML = html;
+    if (expanded && element.querySelector("details")) element.querySelector("details").open = true;
+    panel.html = html;
+    panel.section = element.firstElementChild;
+  }
+
+  function prune() {
+    for (const element of panels.keys()) {
+      if (element.isConnected === false) {
+        element.removeEventListener("click", handle);
+        panels.delete(element);
+      }
+    }
+  }
+
+  function render() {
+    const list = rows();
+    prune();
+    for (const [element, panel] of panels) draw(element, panel, list);
+    const fingerprint = JSON.stringify(list);
+    if (lastChange === fingerprint) return;
+    lastChange = fingerprint;
+    window.dispatchEvent(new CustomEvent("suite-batch-change", { detail: list }));
+  }
+
+  async function request(action, args = {}) {
+    if (busy) return;
+    const poll = action === "suite.progress";
+    const manual = action === "suite.update";
+    const previous = snapshot;
+    const token = ++generation;
+    clearTimeout(timer);
+    if (!poll) {
+      busy = true;
+      warning = "";
+      if (action === "suite.scan")
+        snapshot = suite.map(
+          ([id]) =>
+            previous.find((r) => r.id === id && active(r)) || {
+              id,
+              state: typeof D !== "undefined" && D.locked?.[id] ? "locked" : "checking",
+            },
+        );
+      if (args.items)
+        snapshot = snapshot.map((r) =>
+          args.items.some((i) => i.id === r.id)
+            ? { ...r, state: "checking", message: "Préparation de la mise à jour…" }
+            : r,
+        );
+      render();
+    }
+    try {
+      const data = await call(action, args);
+      // A late local progress response must never undo a newer selection.
+      if (token !== generation) return;
+      if (manual) {
+        if (data?.opened !== true) throw Error("L’assistant RustPilot est indisponible.");
+        snapshot = snapshot.map((r) =>
+          r.id === args.id ? { ...r, message: "Assistant RustPilot ouvert." } : r,
+        );
+      } else snapshot = normalize(data);
+    } catch (error) {
+      if (token !== generation) return;
+      warning = error?.message || "Impossible de vérifier les mises à jour.";
+      if (action === "suite.scan") {
+        snapshot = suite.map(
+          ([id]) => previous.find((r) => r.id === id && active(r)) || { id, state: "manual" },
+        );
+      } else if (!manual) {
+        snapshot = snapshot.map((r) =>
+          (poll ? active(r) : args.items.some((i) => i.id === r.id))
+            ? { ...r, state: "error", message: "Relancez la vérification pour connaître l’état." }
+            : r,
+        );
+      }
+    } finally {
+      if (token === generation) {
+        busy = false;
+        if (snapshot.some(active)) {
+          const interval = snapshot.some((r) => r.state === "downloading") ? 650 : 1400;
+          timer = setTimeout(() => request("suite.progress"), interval);
+        }
+        render();
+      }
+    }
+  }
+
+  function refresh() {
+    started = true;
+    return request("suite.scan", { refresh: true });
+  }
+
+  function updateAll() {
+    const items = rows()
+      .filter(ready)
+      .map(({ id, commit }) => ({ id, commit }));
+    if (items.length) return request("suite.batch", { items });
+  }
+
+  function install(id) {
+    const row = rows().find(item => item.id === id);
+    if (!row || row.state !== "missing") return request("suite.update", { id });
+    return request("suite.install", { id, items: [{ id }] });
+  }
+
+  function update(id) {
+    const r = rows().find((item) => item.id === id);
+    if (r?.state === "manual") return request("suite.update", { id });
+    if (r && ready(r)) return request("suite.batch", { items: [{ id, commit: r.commit }] });
+  }
+
+  function handle(event) {
+    const button = event.target.closest("button[data-suite-op]");
+    if (!button || button.disabled) return;
+    if (button.dataset.suiteOp === "all") updateAll();
+    if (button.dataset.suiteOp === "one") update(button.dataset.id);
+    if (button.dataset.suiteOp === "refresh") {
+      syncSuiteIdentity(true);
+      refresh();
+    }
+  }
+
+  function mount(element, { compact = false } = {}) {
+    if (!element) return;
+    prune();
+    if (!panels.has(element)) {
+      panels.set(element, {});
+      element.addEventListener("click", handle);
+    }
+    panels.get(element).compact = compact;
+    if (!started) {
+      started = true;
+      return request("suite.scan", { refresh: false });
+    }
+    draw(element, panels.get(element), rows());
+  }
+
+  return { mount, refresh, rows, install, update, updateAll, progress, restartNotice, note, repaint: render };
+})();

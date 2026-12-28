@@ -1,0 +1,9 @@
+{
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "lucide-static": "^1.96.0",
+    "playwright-core": "^1.66.1",
+    "png-to-ico": "^3.0.2",
+    "prettier": "^3.10.3"
+  }
+}

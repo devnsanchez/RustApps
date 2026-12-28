@@ -1,0 +1,336 @@
+use super::*;
+use std::io::{Read, Write};
+use std::process::{Child, Output, Stdio};
+pub(crate) fn run(words: &[&str], input: Option<&Value>) -> Result<Value> {
+    run_with_job(words, input, None, None)
+}
+
+// A native start can wait up to 15 seconds for the application's connector.
+// Bound each CLI call independently so that a broken connector never leaves
+// the launch action pending indefinitely.
+pub(crate) fn launch_command(words: &[&str]) -> Result<Value> {
+    let timeout = match words {
+        ["start", _] => 30_000,
+        // A whole-suite query also probes the eight connectors. On a busy PC
+        // it can exceed five seconds even though the pilot is healthy.
+        ["status"] | ["status", "--suite"] => 20_000,
+        ["status", _] | ["list", _] => 10_000,
+        _ => bail!("Commande de lancement inconnue."),
+    };
+    run_with_job(words, None, None, Some(timeout))
+}
+
+fn bounded_output(mut cli: Child, timeout: u32) -> Result<Output> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
+
+    fn drain(mut stream: impl Read) -> std::io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        stream.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    drop(cli.stdin.take());
+    let stdout = cli.stdout.take().context("Sortie indisponible")?;
+    let stderr = cli.stderr.take().context("Sortie d’erreur indisponible")?;
+    std::thread::scope(|scope| {
+        // The catalogue can exceed one pipe buffer, drain it while waiting.
+        let out = scope.spawn(|| drain(stdout));
+        let err = scope.spawn(|| drain(stderr));
+        // SAFETY: cli owns this handle until after the synchronous wait. Only
+        // this short-lived RustPilot CLI is reaped, never the application.
+        if unsafe { WaitForSingleObject(cli.as_raw_handle(), timeout) } != WAIT_OBJECT_0 {
+            let _ = cli.kill();
+            let _ = cli.wait();
+            bail!("RustPilot ne répond pas. Vérifiez l’état de l’application.");
+        }
+        Ok(Output {
+            status: cli.wait()?,
+            stdout: out
+                .join()
+                .map_err(|_| anyhow::anyhow!("Lecture interrompue"))??,
+            stderr: err
+                .join()
+                .map_err(|_| anyhow::anyhow!("Lecture interrompue"))??,
+        })
+    })
+}
+
+pub(crate) fn submit_update(id: &str, request: &Value) -> Result<Value> {
+    repository(id)?;
+    ensure!(
+        request["app"] == id,
+        "Destination de mise à jour incorrecte."
+    );
+    if id != "rustify" {
+        run(&["status", id], None)?;
+        run(&["list", id, "state"], None)?;
+    }
+    opened(run_with_job(&["update", id], None, Some(request), None)?)
+}
+
+pub(crate) fn executable() -> Option<PathBuf> {
+    let packaged = std::env::var_os("LOCALAPPDATA")
+        .map(|p| PathBuf::from(p).join(r"Programs\RustApps\RustPilot\rustpilot.exe"));
+    packaged
+        .filter(|p| p.is_absolute() && p.is_file())
+        .or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .map(|p| PathBuf::from(p).join(r".cargo\bin\rustpilot.exe"))
+                .filter(|p| p.is_absolute() && p.is_file())
+        })
+}
+
+fn run_with_job(
+    words: &[&str],
+    input: Option<&Value>,
+    job: Option<&Value>,
+    timeout: Option<u32>,
+) -> Result<Value> {
+    let path = executable().context("Assistant absent. Réinstallez RustApps.")?;
+    let mut cmd = hidden(&path);
+    cmd.env_remove("RUSTPILOT_UPDATE_STARTUP")
+        .env_remove("RUSTPILOT_BATCH_V1");
+    if let Some(request) = job {
+        cmd.env("RUSTPILOT_BATCH_V1", request.to_string());
+    }
+    cmd.args(words)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn()?;
+    if let Some(v) = input {
+        child
+            .stdin
+            .take()
+            .context("Entrée indisponible")?
+            .write_all(v.to_string().as_bytes())?;
+    }
+    let r = match timeout {
+        Some(ms) => bounded_output(child, ms)?,
+        None => child.wait_with_output()?,
+    };
+    if !r.status.success() {
+        let v = serde_json::from_slice::<Value>(&r.stderr).unwrap_or_default();
+        bail!(
+            "{}",
+            v["error"].as_str().unwrap_or("Échec du canal RustPilot")
+        )
+    }
+    Ok(serde_json::from_slice(&r.stdout)?)
+}
+pub fn status() -> Result<Value> {
+    run(&["status"], None)
+}
+
+// L’interface ne peut transmettre ni commande libre ni URL au pilote ou au navigateur.
+pub(crate) fn repository(id: &str) -> Result<&'static str> {
+    Ok(match id {
+        "chroma" => "ChromaApps",
+        "rustapps" => "RustApps",
+        "rustify" => "RustIfy",
+        "rustsynapse" => "RustSynapse",
+        "sillage" => "Sillage",
+        "luma" => "luma-plex",
+        "rustmeeter" => "RustMeeter",
+        "dorion" => "RustCord",
+        "aurora" => "RustSteam",
+        _ => bail!("Application inconnue"),
+    })
+}
+
+// A historical ZIP can still be managed locally. Its repository must never
+// supply updates or change the destination of the GitHub button.
+pub(crate) fn matches_saved_repo(id: &str, repo: &Value) -> Result<bool> {
+    let current = format!("https://github.com/devnsanchez/{}", repository(id)?);
+    Ok(repo == &current
+        || (id == "dorion" && repo == "https://github.com/devnsanchez/Dorion-MenusFR")
+        || (id == "aurora" && repo == "https://github.com/devnsanchez/Aurora"))
+}
+
+fn opened(reply: Value) -> Result<Value> {
+    ensure!(
+        reply["opened"] == true,
+        "Ouverture de l’assistant non confirmée."
+    );
+    Ok(json!({"opened": true}))
+}
+
+/// Reuse the initial scan. RustPilot independently rechecks before offering
+/// this update and stays silent when the release changed or is already current.
+pub(crate) fn offer_self_update() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    if cfg!(test) || std::env::var_os("RUSTAPPS_DATA").is_some() {
+        return;
+    }
+    ONCE.call_once(|| {
+        if let Some(path) = executable() {
+            let _ = hidden(&path)
+                .env_remove("RUSTPILOT_BATCH_V1")
+                .env("RUSTPILOT_UPDATE_STARTUP", "1")
+                .args(["update", "rustapps"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+        }
+    });
+}
+
+// No path, token or personal data is exposed to the WebView. A changed
+// receipt only requests a fresh inventory; it never proves installation.
+pub(crate) fn receipt_stamp(id: &str) -> Result<Value> {
+    repository(id)?;
+    let modified = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .and_then(|root| {
+            root.join(r"RustPilot\Updates")
+                .join(id)
+                .join("installed.json")
+                .metadata()
+                .ok()
+        })
+        .and_then(|metadata| metadata.modified().ok())
+        .and_then(|date| date.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos().to_string())
+        .unwrap_or_default();
+    Ok(json!(modified))
+}
+
+pub fn open_update(id: &str) -> Result<Value> {
+    let stamp = receipt_stamp(id)?;
+    if id != "rustify" {
+        run(&["status", id], None)?;
+        run(&["list", id], None)?;
+    }
+    let mut result = opened(run(&["update", id], None)?)?;
+    result["stamp"] = stamp;
+    Ok(result)
+}
+
+pub fn open_repository(id: &str) -> Result<Value> {
+    let repo = repository(id)?;
+    open_project(&format!("https://github.com/devnsanchez/{repo}"))
+}
+
+pub(crate) fn open_winrust_repository() -> Result<Value> {
+    open_project(winrust::REPO)
+}
+
+fn open_project(url: &str) -> Result<Value> {
+    let explorer = PathBuf::from(std::env::var_os("SystemRoot").context("Windows introuvable")?)
+        .join("explorer.exe");
+    ensure!(
+        explorer.is_absolute() && explorer.is_file(),
+        "Explorateur indisponible"
+    );
+    hidden(&explorer).arg(url).spawn()?;
+    Ok(json!(true))
+}
+
+pub fn catalog(id: &str) -> Result<Value> {
+    ensure!(
+        !matches!(id, "rustapps" | "rustify")
+            && id.len() <= 64
+            && !id.is_empty()
+            && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'),
+        "Connecteur inconnu ou récursif"
+    );
+    run(&["status", id], None)?;
+    run(&["list", id], None)
+}
+pub fn invoke(db: &Db, args: &Value, write: bool) -> Result<Value> {
+    let id = required(args, "app")?;
+    let action = required(args, "command")?;
+    let list = catalog(id)?;
+    let item = rows(&list)
+        .iter()
+        .find(|i| i["name"] == action)
+        .context("Commande hors catalogue")?;
+    ensure!(
+        item["write"] == write,
+        "Canal lecture ou écriture incorrect"
+    );
+    if write {
+        ensure!(
+            db.get("locked")?[id] != true,
+            "Écritures désactivées pour cette application dans RustApps"
+        )
+    }
+    let params = args.get("params").cloned().unwrap_or(json!({}));
+    ensure!(params.is_object(), "Paramètres invalides");
+    let result = run(&[id, action, "-"], Some(&params))?;
+    if write {
+        let state = run(&[id, "state", "-"], Some(&json!({})))
+            .or_else(|_| run(&["status", id], None))
+            .unwrap_or(Value::Null);
+        return Ok(
+            json!({"response":result,"state":state,"notice":"Relire l’état ou la file si la commande est asynchrone."}),
+        );
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+
+    #[test]
+    fn ruststeam_only_uses_its_legacy_repo_for_saved_manifests() -> Result<()> {
+        let previous = json!("https://github.com/devnsanchez/Aurora");
+        assert_eq!(repository("aurora")?, "RustSteam");
+        assert!(matches_saved_repo("aurora", &previous)?);
+        assert!(!matches_saved_repo("luma", &previous)?);
+        assert!(!matches_saved_repo(
+            "aurora",
+            &json!("https://github.com/other/Aurora")
+        )?);
+        Ok(())
+    }
+
+    #[test]
+    fn only_listed_apps_can_request_an_assistant() {
+        let ui = include_str!("../ui/app.js");
+        for id in [
+            "chroma",
+            "rustapps",
+            "rustify",
+            "rustsynapse",
+            "sillage",
+            "luma",
+            "rustmeeter",
+            "dorion",
+            "aurora",
+        ] {
+            assert!(repository(id).is_ok());
+            assert!(ui.contains(&format!(r#"["{id}", "#)));
+        }
+        for id in [
+            "",
+            "RUSTAPPS",
+            "--help",
+            "../sillage",
+            "luma extra",
+            "rustpilot",
+        ] {
+            assert!(open_update(id).is_err());
+            assert!(open_repository(id).is_err());
+        }
+    }
+
+    #[test]
+    fn assistant_requires_boolean_acknowledgment() {
+        assert_eq!(
+            opened(json!({"opened":true})).unwrap(),
+            json!({"opened":true})
+        );
+        for v in [
+            json!({"ok":true}),
+            json!({"opened":false}),
+            json!({"opened":"true"}),
+            Value::Null,
+        ] {
+            assert!(opened(v).is_err());
+        }
+    }
+}

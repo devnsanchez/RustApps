@@ -1,0 +1,61 @@
+﻿# Contrôle local d'un nouveau MSI. L'empreinte doit provenir d'une source indépendante.
+[CmdletBinding(SupportsShouldProcess=$true,ConfirmImpact='High')]
+param(
+    [Parameter(Mandatory)][string]$Package,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$Sha256,
+    [switch]$Apply,
+    [switch]$Silent
+)
+$ErrorActionPreference='Stop'
+$upgradeCode='{D5659D19-E1EC-4407-B0E6-CF8A8CF8FB78}'
+$installed=Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\RustApps\Installer' -Name Version -ErrorAction SilentlyContinue
+if (!$installed) { $installed='0.0.0' }
+$msi=(Resolve-Path -LiteralPath $Package).Path
+if ($msi -notmatch '^[A-Za-z]:\\.+\.msi$') { throw 'Un paquet MSI local est requis.' }
+function Get-PackageIdentity([string]$file) {
+    $wi=New-Object -ComObject WindowsInstaller.Installer
+    $db=$wi.OpenDatabase($file,0)
+    $info=@{}
+    foreach ($prop in 'ProductName','Manufacturer','UpgradeCode','ProductVersion') {
+        $query="SELECT Value FROM Property WHERE Property='$prop'"
+        $view=$db.OpenView($query)
+        $view.Execute()
+        $row=$view.Fetch()
+        if (!$row) { throw "Paquet incomplet ($prop)." }
+        $info[$prop]=$row.StringData(1)
+        $view.Close()
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($row)
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
+    }
+    [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
+    [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($wi)
+    return $info
+}
+$guard=[IO.File]::Open($msi,'Open','Read','Read')
+try {
+    if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $Sha256) { throw 'Empreinte SHA-256 incorrecte. Installation refusée.' }
+    $identity=Get-PackageIdentity $msi
+    if ($identity.ProductName -ne 'RustApps' -or $identity.Manufacturer -ne 'RustApps' -or $identity.UpgradeCode -ne $upgradeCode) { throw 'Paquet étranger à RustApps.' }
+    $next=[version]$identity.ProductVersion
+    if ($next -le [version]$installed) { throw 'La version proposée doit être plus récente que la version installée.' }
+    $active=@(Get-Process -Name RustApps,rustapps-cli -ErrorAction SilentlyContinue)
+    $result=[ordered]@{VersionActuelle=$installed; VersionProposee=$next.ToString(); ProcessusActifs=$active.Count; Applique=$false}
+    if ($Apply -and $PSCmdlet.ShouldProcess($msi,"Mettre à jour RustApps vers $next")) {
+        if (Get-Process -Name RustApps,rustapps-cli -ErrorAction SilentlyContinue) { throw 'Mise à jour différée. Fermez RustApps et ses processus CLI normalement.' }
+        $installer=Join-Path $env:SystemRoot 'System32\msiexec.exe'
+        $arguments=@('/i', ('"'+$msi+'"'), '/norestart','REBOOT=ReallySuppress','MSIRESTARTMANAGERCONTROL=Disable')
+        if ($Silent) {
+            $process=Start-Process -FilePath $installer -ArgumentList ($arguments+@('/qn')) -WindowStyle Hidden -PassThru -Wait
+        } else {
+            $process=Start-Process -FilePath $installer -ArgumentList $arguments -PassThru -Wait
+        }
+        if ($process.ExitCode -notin 0,3010) { throw "Windows Installer a renvoyé le code $($process.ExitCode)." }
+        $current=Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\RustApps\Installer' -Name Version
+        if ([version]$current -ne $next) { throw 'Impossible de confirmer la version après installation.' }
+        $result.Applique=$true
+        $result.RedemarrageRequis=($process.ExitCode -eq 3010)
+    }
+    [PSCustomObject]$result
+} finally {
+    $guard.Dispose()
+}

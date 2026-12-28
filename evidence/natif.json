@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-27T16:01:17.7709539+01:00",
+  "idle": {
+    "connectors": 8,
+    "icons": 54,
+    "loaded": true,
+    "overflow": false,
+    "records": 614,
+    "rows": 65,
+    "width": 1102
+  },
+  "duringScan": {
+    "connectors": 8,
+    "icons": 54,
+    "loaded": true,
+    "overflow": false,
+    "records": 614,
+    "rows": 65,
+    "width": 1102
+  },
+  "done": {
+    "connectors": 8,
+    "icons": 54,
+    "loaded": true,
+    "overflow": false,
+    "records": 614,
+    "rows": 65,
+    "width": 1102
+  },
+  "idleMetrics": {
+    "memory": 225.85667797697087,
+    "peakMemory": 227.078125,
+    "cpu": 0.0,
+    "peakCpu": 0.0,
+    "read": 0.00042724609375,
+    "write": 0.005532264709472656,
+    "startup": null,
+    "size": null
+  },
+  "scanMetrics": {
+    "memory": 274.7387940412629,
+    "peakMemory": 285.76953125,
+    "cpu": 10.221018045390968,
+    "peakCpu": 15.131835945464124,
+    "read": 15.441126823425293,
+    "write": 15.153297424316406,
+    "startup": null,
+    "size": null
+  },
+  "background": {
+    "ms": 116,
+    "peakWorkingSetBytes": 11071488,
+    "code": 0
+  }
+}

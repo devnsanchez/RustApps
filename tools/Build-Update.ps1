@@ -1,0 +1,53 @@
+#requires -Version 7.0
+[CmdletBinding()]
+param()
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$out = Join-Path $root 'update-out'
+if ((Test-Path -LiteralPath $out) -and (Get-ChildItem -LiteralPath $out -Force)) {
+    throw 'Le dossier update-out doit être vide.'
+}
+$target = Join-Path $root 'target'
+Push-Location -LiteralPath $root
+try {
+    $metadata = & cargo metadata --format-version 1 --no-deps --locked
+    if ($LASTEXITCODE -ne 0) { throw 'Impossible de lire la version Cargo.' }
+    $package = ($metadata | ConvertFrom-Json).packages | Where-Object { $_.name -eq 'rustapps' }
+    $version = $package.version
+    if ($version -notmatch '^\d{1,3}\.\d{1,3}\.\d{1,5}$') { throw 'Version MSI invalide.' }
+    $files = @(& (Join-Path $PSScriptRoot 'Build-PrivateRelease.ps1'))
+    if ($files.Count -ne 2) { throw 'Les deux exécutables vérifiés sont requis.' }
+    $bin = [IO.Path]::GetDirectoryName($files[0])
+
+    & (Join-Path $PSScriptRoot 'Build-Pilot.ps1') -Dist $bin
+
+    $bootstrap = Join-Path $bin 'MicrosoftEdgeWebview2Setup.exe'
+    Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap -MaximumRetryCount 3
+    $signature = Get-AuthenticodeSignature -LiteralPath $bootstrap
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation, O=Microsoft Corporation,' -or
+        (Get-Item -LiteralPath $bootstrap).VersionInfo.FileDescription -ne 'Microsoft Edge Update Setup') {
+        throw 'Signature de Microsoft Edge WebView2 non vérifiée.'
+    }
+
+    # Utiliser la version validée de WiX sans modifier les outils globaux de la machine.
+    $tools = Join-Path $target ("wix-ci-" + [guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($tools)
+    $zip = Join-Path $tools 'wix.nupkg'
+    $url = 'https://api.nuget.org/v3-flatcontainer/wix/5.0.2/wix.5.0.2.nupkg'
+    $sha256 = 'f30ef0c74e2a986126539c5780be93ac24e8136eaf723b1937b26272703ae173'
+    Invoke-WebRequest -Uri $url -OutFile $zip -MaximumRetryCount 3
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {
+        throw 'Empreinte du paquet NuGet WiX incorrecte.'
+    }
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $tools)
+    $wix = Join-Path $tools 'tools\net6.0\any\wix.dll'
+    if (!(Test-Path -LiteralPath $wix -PathType Leaf)) { throw 'WiX absent du paquet.' }
+    & (Join-Path $PSScriptRoot 'Installer.ps1') -Version $version -Dist $bin -Wix $wix
+    [void][IO.Directory]::CreateDirectory($out)
+    foreach ($name in 'RustApps.exe', 'rustapps-cli.exe', "RustApps-$version-x64.msi") {
+        Copy-Item -LiteralPath (Join-Path $bin $name) -Destination $out
+    }
+} finally {
+    Pop-Location
+}

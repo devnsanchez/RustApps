@@ -1,0 +1,17 @@
+/dist/
+/Livraison/
+/PROMPT-*.md
+/target/
+/update-out/
+/node_modules/
+/evidence/local/
+/.agents/
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.key
+*.sqlite*
+*.log
+*.tmp

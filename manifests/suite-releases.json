@@ -1,0 +1,168 @@
+{
+  "chroma": [
+    {
+      "tag_name": "windows-ac244f8d48f8070042f7af9e7d11b72cc3745ffb",
+      "published_at": "2026-12-27T16:32:29Z",
+      "draft": false,
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "RustPilot-chroma-0.3.1-windows-x64.zip",
+          "state": "uploaded",
+          "browser_download_url": "https://github.com/devnsanchez/ChromaApps/releases/download/windows-ac244f8d48f8070042f7af9e7d11b72cc3745ffb/RustPilot-chroma-0.3.1-windows-x64.zip",
+          "size": 1880662,
+          "digest": "sha256:3f05c0bd2953d89b637ef88a96019e8360f002ccbd86d75508cf7951219280cf"
+        }
+      ]
+    }
+  ],
+  "rustsynapse": [
+    {
+      "tag_name": "windows-fa7f9759a61a8fb0a5955f2417bd18b7b5e8d83f",
+      "published_at": "2026-12-27T16:34:50Z",
+      "draft": false,
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "RustPilot-rustsynapse-0.10.3-windows-x64.zip",
+          "state": "uploaded",
+          "browser_download_url": "https://github.com/devnsanchez/RustSynapse/releases/download/windows-fa7f9759a61a8fb0a5955f2417bd18b7b5e8d83f/RustPilot-rustsynapse-0.10.3-windows-x64.zip",
+          "size": 6155117,
+          "digest": "sha256:35f84268767e6910d1d48aa0fcfecde874a41b680421c06e3d62aeef33fe2e3a"
+        }
+      ]
+    }
+  ],
+  "rustmeeter": [
+    {
+      "tag_name": "v0.2.14",
+      "published_at": "2026-12-27T16:48:14Z",
+      "draft": false,
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "RustMeeter-0.2.14-windows-x64.zip",
+          "state": "uploaded",
+          "browser_download_url": "https://github.com/devnsanchez/RustMeeter/releases/download/v0.2.14/RustMeeter-0.2.14-windows-x64.zip",
+          "size": 3671350,
+          "digest": "sha256:91f536f64e945e1138bb5dda32b25f0defcaa8a437e3138307ed5ad1d661f224"
+        }
+      ]
+    }
+  ],
+  "rustapps": [
+    {
+      "tag_name": "windows-26a75da327b19421619b0fcd54825b259d7a8d15",
+      "published_at": "2026-12-27T16:33:14Z",
+      "draft": false,
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "RustPilot-rustapps-1.0.4-windows-x64.zip",
+          "state": "uploaded",
+          "browser_download_url": "https://github.com/devnsanchez/RustApps/releases/download/windows-26a75da327b19421619b0fcd54825b259d7a8d15/RustPilot-rustapps-1.0.4-windows-x64.zip",
+          "size": 11972266,
+          "digest": "sha256:2a5ab7e306ac330bf5d2c1884335be9d6570bcda47b2cc940789100c316223d8"
+        }
+      ]
+    }
+  ],
+  "luma": [
+    {
+      "tag_name": "windows-a94fb64420b41c283a123a3777bd48b5fca642aa",
+      "published_at": "2026-12-27T16:38:31Z",
+      "draft": false,
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "RustPilot-luma-0.4.10-windows-x64.zip",
+          "state": "uploaded",
+          "browser_download_url": "https://github.com/devnsanchez/luma-plex/releases/download/windows-a94fb64420b41c283a123a3777bd48b5fca642aa/RustPilot-luma-0.4.10-windows-x64.zip",
+          "size": 4378564,
+          "digest": "sha256:64ba0dbf270c0327bae328d8ad31002d48b2351a649e45b1ea6de4d2c885d319"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.3.2",
+      "published_at": "2026-12-27T11:30:50Z",
+      "draft": false,
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "Luma-Windows-x64.zip",
+          "state": "uploaded",
+          "browser_download_url": "https://github.com/devnsanchez/luma-plex/releases/download/v0.3.2/Luma-Windows-x64.zip",
+          "size": 59993860,
+          "digest": "sha256:0b772d685f01427218fb0f94cca680455e6e06f1a76b50501f29276d448b692f"
+        }
+      ]
+    }
+  ],
+  "aurora": [
+    {
+      "tag_name": "windows-ead638475675f313d2b23cf96c7ca554b9cd49fb",
+      "published_at": "2026-12-27T16:40:06Z",
+      "draft": false,
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "RustPilot-aurora-1.0.0-rc8-windows-x64.zip",
+          "state": "uploaded",
+          "browser_download_url": "https://github.com/devnsanchez/Aurora/releases/download/windows-ead638475675f313d2b23cf96c7ca554b9cd49fb/RustPilot-aurora-1.0.0-rc8-windows-x64.zip",
+          "size": 22224492,
+          "digest": "sha256:dfb68ec64cc50cc81742bedbd27a74f95a40a1088c85dd4e7d8569b254e8f330"
+        }
+      ]
+    },
+    {
+      "tag_name": "aurora-multi-2026-12-26-tray",
+      "published_at": "2026-12-27T11:32:55Z",
+      "draft": false,
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "Aurora-Multi-comptes-Windows-x64.zip",
+          "state": "uploaded",
+          "browser_download_url": "https://github.com/devnsanchez/Aurora/releases/download/aurora-multi-2026-12-26-tray/Aurora-Multi-comptes-Windows-x64.zip",
+          "size": 31858029,
+          "digest": "sha256:5d14940e46ce54a788b044d665c6c39e3d702bc62744784f107debdc3b48c425"
+        }
+      ]
+    }
+  ],
+  "sillage": [
+    {
+      "tag_name": "windows-66c8e28baf80e81afad7f9e07775298befda100c",
+      "published_at": "2026-12-27T16:32:58Z",
+      "draft": false,
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "RustPilot-sillage-0.4.3-windows-x64.zip",
+          "state": "uploaded",
+          "browser_download_url": "https://github.com/devnsanchez/Sillage/releases/download/windows-66c8e28baf80e81afad7f9e07775298befda100c/RustPilot-sillage-0.4.3-windows-x64.zip",
+          "size": 3164748,
+          "digest": "sha256:ae8529b9f2599f2f8bc7506ece6073dbf3098341252b65a48a776bf70e2da72c"
+        }
+      ]
+    }
+  ],
+  "dorion": [
+    {
+      "tag_name": "windows-805acd2f30b73274b69a61bcdd6cbe94556f0a41",
+      "published_at": "2026-12-27T16:31:22Z",
+      "draft": false,
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "RustPilot-dorion-1.1.0-windows-x64.zip",
+          "state": "uploaded",
+          "browser_download_url": "https://github.com/devnsanchez/Dorion-MenusFR/releases/download/windows-805acd2f30b73274b69a61bcdd6cbe94556f0a41/RustPilot-dorion-1.1.0-windows-x64.zip",
+          "size": 31050,
+          "digest": "sha256:fd67b0f0a5824b545f9ce73215156176b605689f0737bdef23c517658a4e4b93"
+        }
+      ]
+    }
+  ]
+}

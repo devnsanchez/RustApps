@@ -1,0 +1,190 @@
+.suite-batch {
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--fg);
+  background: var(--card);
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  padding: clamp(14px, 2vw, 22px);
+}
+.suite-batch.sb-compact {
+  margin-block: 18px 16px;
+  padding-block: 16px;
+  background:
+    radial-gradient(ellipse 20rem 13rem at 0 0, color-mix(in srgb, var(--accent) 8%, transparent), transparent),
+    var(--card);
+}
+.suite-batch .sb-head,
+.suite-batch .sb-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) max-content;
+  gap: 10px 14px;
+}
+.suite-batch .sb-emblem,
+.suite-batch .sb-icon {
+  width: 42px;
+  height: 42px;
+}
+.suite-batch .sb-emblem {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent);
+}
+.suite-batch .sb-emblem[data-glyph="clock"],
+.suite-batch .sb-emblem[data-glyph="circle-x"] {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, var(--card));
+}
+.suite-batch .sb-emblem .i { width: 24px; height: 24px }
+.suite-batch .sb-summary,
+.suite-batch .sb-app {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.suite-batch .sb-summary h2 {
+  font-size: 18px;
+  line-height: 23px;
+  letter-spacing: -.4px;
+  text-wrap: balance;
+}
+.suite-batch p,
+.suite-batch .sb-state {
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 18px;
+  text-wrap: pretty;
+}
+.suite-batch p { margin-top: 2px }
+.suite-batch .sb-note { max-width: 64ch }
+.suite-batch .sb-actions,
+.suite-batch .sb-state,
+.suite-batch summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.suite-batch .sb-actions { flex-wrap: wrap }
+.suite-batch button {
+  border-radius: 8px;
+  transition: background-color .18s, transform .18s, filter .18s;
+}
+.suite-batch button.secondary { border-color: var(--stroke) }
+.suite-batch button:active:not(:disabled) { transform: translateY(1px) }
+.suite-batch .sb-actions button { min-height: 38px }
+.suite-batch .sb-warning {
+  color: var(--warn);
+  overflow-wrap: anywhere;
+  margin-top: 10px;
+}
+.suite-batch summary {
+  color: var(--sub);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 550;
+  width: fit-content;
+  margin: 10px 0 0 56px;
+  gap: 5px;
+  list-style: none;
+  transition: color .18s;
+}
+.suite-batch summary:hover { color: var(--accent) }
+.suite-batch summary .i { width: 15px; height: 15px; transition: transform .18s }
+.suite-batch details[open] summary .i { transform: rotate(180deg) }
+.suite-batch .sb-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+.suite-batch .sb-row {
+  border-top: 1px solid var(--stroke);
+  padding-block: 12px;
+}
+.suite-batch .sb-row:last-child { padding-bottom: 0 }
+.suite-batch .sb-row .sb-icon { width: 34px; height: 34px }
+.suite-batch .sb-state { font-weight: 550; gap: 6px }
+.suite-batch .sb-state .i { width: 16px; height: 16px }
+.suite-batch :is([data-state="current"], [data-state="done"], [data-state="checking"],
+  [data-state="installing"], [data-state="downloading"]) .sb-state { color: var(--accent) }
+.suite-batch [data-state="waiting"] :is(.sb-state, .sb-note) { color: var(--warn) }
+.suite-batch [data-state="error"] :is(.sb-state, .sb-note) { color: var(--bad) }
+.suite-batch .sb-meter { margin-top: 8px }
+@container (max-width: 610px) {
+  .suite-batch:not(.sb-compact) .sb-head { grid-template-columns: auto minmax(0, 1fr) }
+  .suite-batch:not(.sb-compact) .sb-actions { grid-column: 2 }
+}
+@container (max-width: 460px) {
+  .suite-batch .sb-head,
+  .suite-batch .sb-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 12px;
+  }
+  .suite-batch .sb-state,
+  .suite-batch .sb-actions {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .suite-batch .sb-row button { grid-column: 2; justify-self: start }
+  .suite-batch summary { margin-left: 54px }
+}
+@container (max-width: 320px) {
+  .suite-batch .sb-actions,
+  .suite-batch:not(.sb-compact) .sb-actions {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+  }
+  .suite-batch .sb-actions button { flex: 1 }
+  .suite-batch summary { margin-left: 0 }
+}
+/* Native progress semantics. Only the download has a known denominator. */
+.sb-meter {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--sub);
+}
+.sb-meter progress {
+  appearance: none;
+  border: none;
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  color: var(--accent);
+  background: var(--stroke);
+}
+.sb-meter progress::-webkit-progress-bar { background: var(--stroke) }
+.sb-meter progress::-webkit-progress-value { background: var(--accent) }
+.sb-meter progress:indeterminate { background: var(--accent-bg) }
+.sb-meter progress:indeterminate::-webkit-progress-bar { background: var(--accent-bg) }
+.sb-meter:has(progress:indeterminate) { position: relative; overflow: hidden }
+.sb-meter:has(progress:indeterminate)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 35%;
+  height: 6px;
+  background: var(--accent);
+  border-radius: 3px;
+  animation: transfer 1.4s ease-in-out infinite alternate;
+}
+@keyframes transfer { to { transform: translateX(185.7%) } }
+.sb-meter b { font-weight: 600; color: var(--fg) }
+@media (prefers-reduced-motion: reduce) {
+  .sb-meter:has(progress:indeterminate)::before {
+    animation: none;
+    width: 100%;
+    background: repeating-linear-gradient(120deg, var(--accent) 0 3px, transparent 3px 8px);
+  }
+}

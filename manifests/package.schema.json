@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Manifeste portable RustApps v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "name", "publisher", "version", "package"],
+  "$defs": {
+    "labels": {"type": "array", "items": {"type": "string"}},
+    "link": {"type": "string", "pattern": "^https://[^@?# ]+$"}
+  },
+  "properties": {
+    "schema": {"const": 1},
+    "id": {"type": "string", "maxLength": 80, "pattern": "^[a-z0-9](?:[a-z0-9._-]*[a-z0-9_-])?$"},
+    "name": {"type": "string", "minLength": 1},
+    "publisher": {"type": "string", "minLength": 1},
+    "version": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"},
+    "repository": {"$ref": "#/$defs/link"},
+    "rust": {"type": "boolean"},
+    "detect": {"$ref": "#/$defs/labels"},
+    "replaces": {"$ref": "#/$defs/labels"},
+    "features": {"$ref": "#/$defs/labels"},
+    "connector": {"type": "string"},
+    "scenarios": {"$ref": "#/$defs/labels"},
+    "notes": {"type": "string"},
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["arch", "format", "source", "entry", "size", "sha256"],
+      "properties": {
+        "arch": {"enum": ["x86_64", "aarch64", "x86", "any"]},
+        "format": {"enum": ["exe", "zip"]},
+        "source": {"anyOf": [{"$ref": "#/$defs/link"}, {"type": "string", "pattern": "^[^:/\\\\][^:]*$"}]},
+        "entry": {"type": "string", "pattern": "^[^:/\\\\][^:]*\\.[Ee][Xx][Ee]$"},
+        "size": {"type": "integer", "minimum": 1, "maximum": 2147483648},
+        "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"}
+      }
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["publicKey", "value"],
+      "properties": {
+        "publicKey": {"type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$"},
+        "value": {"type": "string", "pattern": "^[A-Za-z0-9+/]{86}==$"}
+      }
+    }
+  }
+}

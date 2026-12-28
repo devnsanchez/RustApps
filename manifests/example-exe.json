@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "test-notes",
+  "name": "Exemple Notes",
+  "publisher": "Démonstration locale",
+  "version": "1.0.0",
+  "rust": true,
+  "detect": ["Notes.exe"],
+  "replaces": ["Éditeur de texte"],
+  "features": ["Édition de texte"],
+  "connector": "notes",
+  "scenarios": ["Ouvrir deux fichiers identiques de 1 Mio"],
+  "notes": "Gabarit de test. Renseigner la taille et l’empreinte réelles avant emploi.",
+  "package": {
+    "arch": "x86_64",
+    "format": "exe",
+    "source": "Notes.exe",
+    "entry": "Notes.exe",
+    "size": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

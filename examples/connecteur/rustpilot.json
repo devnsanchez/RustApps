@@ -1,0 +1,16 @@
+[
+  {
+    "name": "state",
+    "description": "Lit la version et la disponibilité.",
+    "write": false,
+    "args": {}
+  },
+  {
+    "name": "preferences.set",
+    "description": "Active ou désactive le retour à la ligne.",
+    "write": true,
+    "args": {
+      "wrap": "boolean"
+    }
+  }
+]

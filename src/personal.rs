@@ -1,0 +1,393 @@
+//! Read-only release metadata for PCs without RustPilot. Installation and
+//! upgrades belong to the native installer. Never extract a portable build.
+use crate::pilot;
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{io::Read, time::Duration};
+
+const OWNER: &str = "devnsanchez";
+const MAX_RESPONSE: u64 = 2 << 20;
+const MAX_PACKAGE: u64 = 1024 << 20;
+
+pub(crate) fn is_suite_repo(slug: &str) -> bool {
+    if slug.eq_ignore_ascii_case("devnsanchez/Aurora") {
+        return true;
+    }
+    slug.split_once('/').is_some_and(|(owner, name)| {
+        owner.eq_ignore_ascii_case(OWNER)
+            && crate::home::ids()
+                .any(|id| pilot::repository(id).is_ok_and(|repo| name.eq_ignore_ascii_case(repo)))
+    })
+}
+
+fn lowercase_hex(s: &str, len: usize) -> bool {
+    s.len() == len
+        && s.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+fn stable(r: &Value) -> bool {
+    r["draft"] == false && r["prerelease"] == false
+}
+
+fn asset(repo: &str, release: &Value, matches: impl Fn(&str) -> bool) -> Result<Value> {
+    let tag = release["tag_name"]
+        .as_str()
+        .context("Étiquette GitHub absente.")?;
+    let mut assets = release["assets"]
+        .as_array()
+        .context("Fichiers GitHub absents.")?
+        .iter()
+        .filter(|a| a["name"].as_str().is_some_and(&matches));
+    let file = assets.next().context("Paquet Windows introuvable.")?;
+    ensure!(
+        assets.next().is_none(),
+        "Plusieurs paquets Windows correspondent."
+    );
+    let name = file["name"].as_str().context("Fichier GitHub sans nom.")?;
+    let url = format!("https://github.com/{OWNER}/{repo}/releases/download/{tag}/{name}");
+    ensure!(
+        file["state"] == "uploaded" && file["browser_download_url"] == url,
+        "Origine du paquet GitHub invalide."
+    );
+    let size = file["size"]
+        .as_u64()
+        .filter(|n| (1..=MAX_PACKAGE).contains(n))
+        .context("Taille du paquet GitHub invalide.")?;
+    let sha256 = file["digest"]
+        .as_str()
+        .and_then(|s| s.strip_prefix("sha256:"))
+        .filter(|s| lowercase_hex(s, 64))
+        .context("Empreinte SHA-256 GitHub absente.")?;
+    Ok(json!({"asset":name, "url":url, "size":size, "sha256":sha256, "tag":tag}))
+}
+
+fn select(id: &str, publications: &[Value]) -> Result<Value> {
+    let repo = pilot::repository(id)?;
+    // GitHub orders releases by their commit time. A manual Luma v0.3.x
+    // publication may appear before the newer RustPilot windows-* builds.
+    let latest = publications
+        .iter()
+        .filter(|r| {
+            let tag = r["tag_name"].as_str().unwrap_or_default();
+            stable(r)
+                && r["published_at"].is_string()
+                && if matches!(id, "rustmeeter" | "rustify") {
+                    tag.strip_prefix('v')
+                        .is_some_and(|s| semver::Version::parse(s).is_ok())
+                } else {
+                    tag.strip_prefix("windows-")
+                        .is_some_and(|s| lowercase_hex(s, 40))
+                }
+        })
+        .max_by_key(|r| r["published_at"].as_str())
+        .context("Aucune publication Windows compatible.")?;
+    let prefix = format!("RustPilot-{id}-");
+    let patterns: &[(&str, &str)] = match id {
+        "rustify" => &[("RustIfy-v", "-x86_64-pc-windows-msvc.msi")],
+        "rustmeeter" => &[
+            ("RustMeeter-", "-windows-x64-setup.exe"),
+            ("RustMeeter-", "-windows-x64.zip"),
+        ],
+        "rustapps" => &[("RustApps-", "-x64.msi"), (&prefix, "-windows-x64.zip")],
+        "dorion" => &[
+            (&prefix, "-windows-x64-setup.exe"),
+            (&prefix, "-windows-x64.zip"),
+        ],
+        "sillage" => &[
+            ("RustChrome-Setup-", "-x64.exe"),
+            ("Sillage-Setup-", "-x64.exe"),
+            (&prefix, "-windows-x64.zip"),
+        ],
+        _ => &[(&prefix, "-windows-x64.msi"), (&prefix, "-windows-x64.zip")],
+    };
+    let (begin, end) = patterns
+        .iter()
+        .copied()
+        .find(|&(begin, end)| {
+            crate::rows(&latest["assets"]).iter().any(|file| {
+                file["name"]
+                    .as_str()
+                    .is_some_and(|name| name.starts_with(begin) && name.ends_with(end))
+            })
+        })
+        .context("Publication Windows introuvable.")?;
+    let mut info = asset(repo, latest, |name| {
+        name.starts_with(begin) && name.ends_with(end)
+    })?;
+    let version = info["asset"]
+        .as_str()
+        .and_then(|s| s.strip_prefix(begin))
+        .and_then(|s| s.strip_suffix(end))
+        .context("Nom de publication invalide.")?;
+    let number = semver::Version::parse(version).context("Version Windows incorrecte.")?;
+    ensure!(
+        number.build.is_empty()
+            && (number.pre.is_empty() || (id == "aurora" && version == "1.0.0-rc8")),
+        "Préversion non compatible."
+    );
+    if matches!(id, "rustmeeter" | "rustify") {
+        ensure!(
+            info["tag"] == format!("v{version}"),
+            "Version de publication incohérente."
+        );
+    }
+    if id == "rustify" {
+        let sums = asset(repo, latest, |name| name == "checksums.txt")?;
+        ensure!(
+            sums["size"].as_u64().is_some_and(|size| size <= 65_536),
+            "Liste des empreintes RustIfy trop longue."
+        );
+    }
+    info["version"] = json!(version);
+    info["published"] = latest["published_at"].clone();
+    Ok(info)
+}
+
+pub(crate) fn native_metadata(info: &Value) -> bool {
+    info["offline"] != true
+        && info["asset"]
+            .as_str()
+            .is_some_and(|s| s.ends_with(".msi") || s.ends_with(".exe"))
+        && info["sha256"]
+            .as_str()
+            .is_some_and(|s| lowercase_hex(s, 64))
+        && info["version"]
+            .as_str()
+            .is_some_and(|v| semver::Version::parse(v).is_ok_and(|v| v.pre.is_empty()))
+}
+
+fn check_pilot(id: &str, repo: &str) -> Result<Value> {
+    if id != "rustify" {
+        pilot::run(&["status", id], None)?;
+        pilot::run(&["list", id, "state"], None)?;
+    }
+    let checked = pilot::run(&["update", id, "--check"], None)?;
+    ensure!(
+        checked["app"] == id
+            && checked["repo"] == repo
+            && checked["native"] == true
+            && (id != "rustify" || rustify_msi(&checked))
+            && native_metadata(&checked),
+        "Publication Windows non vérifiée."
+    );
+    Ok(
+        json!({"asset":checked["asset"],"version":checked["version"],"sha256":checked["sha256"],
+        "tag":checked["tag"],"published":checked["published"],"size":checked["size"]}),
+    )
+}
+
+pub(crate) fn rustify_msi(info: &Value) -> bool {
+    let Some(version) = info["version"].as_str() else {
+        return false;
+    };
+    semver::Version::parse(version).is_ok_and(|v| v.pre.is_empty() && v.build.is_empty())
+        && info["native"] == true
+        && info["commit"] == format!("v{version}")
+        && info["asset"] == format!("RustIfy-v{version}-x86_64-pc-windows-msvc.msi")
+}
+
+pub(crate) fn release(id: &str) -> Result<Value> {
+    let repo = pilot::repository(id)?;
+    // RustPilot can still read public releases while GitHub limits its API.
+    // The historical ZIP catalogue never establishes the latest version.
+    if let Ok(checked) = check_pilot(id, repo) {
+        return Ok(checked);
+    }
+    let response = reqwest::blocking::Client::builder()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("RustApps/1")
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(12))
+        .build()?
+        .get(format!(
+            "https://api.github.com/repos/{OWNER}/{repo}/releases?per_page=30"
+        ))
+        .send();
+    let Ok(response) = response else {
+        return Ok(json!({"offline":true}));
+    };
+    let status = response.status();
+    if matches!(status.as_u16(), 403 | 429) || status.is_server_error() {
+        return Ok(json!({"offline":true}));
+    }
+    ensure!(
+        status.is_success(),
+        "GitHub est indisponible (HTTP {status})."
+    );
+    let mut bytes = vec![];
+    response.take(MAX_RESPONSE + 1).read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() <= MAX_RESPONSE as usize,
+        "Réponse GitHub trop volumineuse."
+    );
+    let result = select(id, &serde_json::from_slice::<Vec<Value>>(&bytes)?)?;
+    ensure!(
+        native_metadata(&result),
+        "Aucun installateur Windows vérifié."
+    );
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn publication(repo: &str, tag: &str, name: &str, digest: &str) -> Value {
+        json!({
+            "draft":false,"prerelease":false,"published_at":"2026-12-27T16:30:00Z",
+            "tag_name":tag, "assets":[{
+                "name":name, "state":"uploaded","size":100, "digest":format!("sha256:{digest}"),
+                "browser_download_url":format!("https://github.com/{OWNER}/{repo}/releases/download/{tag}/{name}")
+            }]
+        })
+    }
+
+    fn windows(id: &str, version: &str) -> Value {
+        publication(
+            pilot::repository(id).unwrap(),
+            &format!("windows-{}", "a".repeat(40)),
+            &format!("RustPilot-{id}-{version}-windows-x64.zip"),
+            &"f".repeat(64),
+        )
+    }
+
+    #[test]
+    fn strict_origin_digest_and_release_identity() {
+        assert!(is_suite_repo("DevNSanchez/LUMA-PLEX"));
+        assert!(is_suite_repo("devnsanchez/RustIfy"));
+        assert!(is_suite_repo("devnsanchez/RustSteam"));
+        assert!(is_suite_repo("devnsanchez/Aurora"));
+        assert!(!is_suite_repo("devnsanchez/Spotifast"));
+        assert!(!is_suite_repo("devnsanchez/another"));
+        assert!(!is_suite_repo("another/luma-plex"));
+        let valid = windows("chroma", "0.3.1");
+        let one = std::slice::from_ref(&valid);
+        assert_eq!(select("chroma", one).unwrap()["version"], "0.3.1");
+        assert!(select("../other", one).is_err());
+        assert!(select("rustsynapse", one).is_err());
+        for (field, invalid) in [
+            ("digest", json!("sha256:abc")),
+            ("size", json!(0)),
+            ("state", json!("new")),
+            (
+                "browser_download_url",
+                json!("https://github.com/other/project"),
+            ),
+        ] {
+            let mut changed = valid.clone();
+            changed["assets"][0][field] = invalid;
+            assert!(select("chroma", &[changed]).is_err());
+        }
+        let mut changed = valid.clone();
+        changed["prerelease"] = json!(true);
+        assert!(select("chroma", &[changed]).is_err());
+        let mut duplicate = valid.clone();
+        duplicate["assets"]
+            .as_array_mut()
+            .unwrap()
+            .push(valid["assets"][0].clone());
+        assert!(select("chroma", &[duplicate]).is_err());
+    }
+
+    #[test]
+    fn prefer_installer_metadata_and_never_promote_archives() -> Result<()> {
+        for (id, name) in [
+            ("luma", "RustPilot-luma-1.0.1-windows-x64.msi"),
+            ("dorion", "RustPilot-dorion-1.0.1-windows-x64-setup.exe"),
+            ("sillage", "Sillage-Setup-1.0.1-x64.exe"),
+            ("sillage", "RustChrome-Setup-1.0.1-x64.exe"),
+            ("rustapps", "RustApps-1.0.1-x64.msi"),
+            ("aurora", "RustPilot-aurora-1.0.1-windows-x64.msi"),
+            ("rustmeeter", "RustMeeter-1.0.1-windows-x64-setup.exe"),
+        ] {
+            let tag = if id == "rustmeeter" {
+                "v1.0.1".into()
+            } else {
+                format!("windows-{}", "a".repeat(40))
+            };
+            let source = publication(pilot::repository(id)?, &tag, name, &"1".repeat(64));
+            let info = select(id, &[source])?;
+            assert_eq!(info["version"], "1.0.1");
+            assert!(info.get("installable").is_none());
+        }
+        let mismatched = publication(
+            "RustMeeter",
+            "v1.0.2",
+            "RustMeeter-1.0.1-windows-x64-setup.exe",
+            &"1".repeat(64),
+        );
+        assert!(select("rustmeeter", &[mismatched]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn rustify_requires_its_own_stable_msi_and_matching_tag() -> Result<()> {
+        let name = "RustIfy-v0.19.2-x86_64-pc-windows-msvc.msi";
+        let release = |tag: &str, asset: &str| {
+            let mut item = publication("RustIfy", tag, asset, &"1".repeat(64));
+            let sums = publication("RustIfy", tag, "checksums.txt", &"2".repeat(64));
+            item["assets"]
+                .as_array_mut()
+                .unwrap()
+                .push(sums["assets"][0].clone());
+            item
+        };
+        let info = select("rustify", &[release("v0.19.2", name)])?;
+        assert_eq!(info["version"], "0.19.2");
+        assert!(native_metadata(&info));
+        for bad in [
+            release("v0.19.3", name),
+            release("v0.19.2", "RustIfy-v0.19.2-x86_64-pc-windows-msvc.zip"),
+            release("v0.19.2", "Spotifast-v0.19.2-x86_64-pc-windows-msvc.msi"),
+            release("v0.19.2", "RustIfy-v0.19.2-aarch64-pc-windows-msvc.msi"),
+        ] {
+            assert!(select("rustify", &[bad]).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rustify_needs_one_verified_checksum_file() {
+        let release = |name| publication("RustIfy", "v0.19.2", name, &"1".repeat(64));
+        let mut item = release("RustIfy-v0.19.2-x86_64-pc-windows-msvc.msi");
+        let check = |r: &Value| select("rustify", std::slice::from_ref(r)).is_err();
+        assert!(check(&item));
+        let sums = release("checksums.txt");
+        item["assets"]
+            .as_array_mut()
+            .unwrap()
+            .push(sums["assets"][0].clone());
+        assert!(!check(&item));
+        item["assets"][1]["size"] = json!(65_537);
+        assert!(check(&item));
+        item["assets"][1] = sums["assets"][0].clone();
+        item["assets"]
+            .as_array_mut()
+            .unwrap()
+            .push(sums["assets"][0].clone());
+        assert!(check(&item));
+    }
+
+    #[test]
+    fn legacy_zip_catalogue_and_offline_results_never_supply_a_version() -> Result<()> {
+        let catalog: Value =
+            serde_json::from_str(include_str!("../manifests/suite-releases.json"))?;
+        for id in crate::home::CONNECTORS {
+            if matches!(id, "aurora" | "dorion") {
+                // The old release belongs to a different repository.
+                assert!(select(id, crate::rows(&catalog[id])).is_err());
+                continue;
+            }
+            let item = select(id, crate::rows(&catalog[id]))?;
+            assert!(!native_metadata(&item));
+        }
+        let mut valid =
+            json!({"asset":"RustApps-1.0.9-x64.msi","version":"1.0.9","sha256":"a".repeat(64)});
+        assert!(native_metadata(&valid));
+        valid["offline"] = json!(true);
+        assert!(!native_metadata(&valid));
+        Ok(())
+    }
+}

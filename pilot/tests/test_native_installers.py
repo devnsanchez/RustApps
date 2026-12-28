@@ -1,0 +1,352 @@
+"""Essais sans interface, sans installation ni accès à une application ouverte."""
+import hashlib
+from dataclasses import replace
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import updater as u
+
+
+def publication(key, version="1.2.3"):
+    tag = "v" + version if key in ("rustmeeter", "rustify") else "windows-" + "c" * 40
+    name = {
+        "rustapps": f"RustApps-{version}-x64.msi",
+        "rustify": f"RustIfy-v{version}-x86_64-pc-windows-msvc.msi",
+        "sillage": f"RustChrome-Setup-{version}-x64.exe",
+        "rustmeeter": f"RustMeeter-{version}-windows-x64-setup.exe",
+        "dorion": f"RustPilot-dorion-{version}-windows-x64-setup.exe",
+    }.get(key, f"RustPilot-{key}-{version}-windows-x64.msi")
+    url = f"https://github.com/devnsanchez/{u.APPS[key].repo}/releases/download/{tag}/{name}"
+    sha = hashlib.sha256(b"abc").hexdigest()
+    assets = [dict(name=name, state="uploaded", browser_download_url=url, size=3, digest="sha256:" + sha)]
+    if key == "rustify":
+        sums = f"{sha}  {name}\n".encode()
+        assets.append(dict(name="checksums.txt", state="uploaded", browser_download_url=url.replace(name, "checksums.txt"),
+                           size=len(sums), digest="sha256:" + hashlib.sha256(sums).hexdigest()))
+    return dict(tag_name=tag, draft=False, prerelease=False, published_at="2026-12-27T14:00:00Z", assets=assets)
+
+
+class NativeInstallerTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(u, "CACHE", self.root))
+        self.run = self.enterContext(patch.object(u, "run", side_effect=AssertionError("Commande imprévue")))
+
+    def test_native_assets_for_every_project(self):
+        for key in u.APPS:
+            with self.subTest(key=key):
+                remote = u.release(key, publication(key))
+                self.assertTrue(remote["native"])
+                self.assertFalse(u.newer(key, remote, "1.2.3", {}, "local"))
+                self.assertFalse(u.newer(key, remote, "1.2.4", {}, "local"))
+                self.assertTrue(u.newer(key, remote, "1.2.2", {}, "local"))
+                duplicate = publication(key)
+                duplicate["assets"] *= 2
+                with self.assertRaises(RuntimeError):
+                    u.release(key, duplicate)
+
+    def test_renamed_programs_preserve_earlier_installations(self):
+        for key, name, previous in (("luma", "RustFlix", "Luma Plex/Luma.exe"),
+                                    ("rustmeeter", "RustMeeter", "Ondes/RustMeeter.exe")):
+            app = replace(u.APPS[key], target=self.root / name)
+            current, old = app.target / app.exe, self.root / previous
+            with patch.dict(u.APPS, {key: app}):
+                self.assertEqual(u.program_path(key), current)
+                old.parent.mkdir()
+                old.write_bytes(b"old")
+                self.assertEqual(u.program_path(key), old)
+                current.parent.mkdir()
+                current.write_bytes(b"new")
+                with self.assertRaisesRegex(RuntimeError, "Deux installations"):
+                    u.program_path(key)
+                old.unlink()
+                self.assertEqual(u.program_path(key), current)
+                if key == "luma":
+                    self.assertEqual(u.installer_target(key, "0.5.0"), old)
+                    self.assertEqual(u.installer_target(key, "0.5.1"), current)
+
+    def test_ruststeam_migration_and_legacy_release(self):
+        app = replace(u.APPS["aurora"], target=self.root / "RustSteam")
+        old = self.root / "Aurora Multi-comptes/aurora.exe"
+        new = app.target / "ruststeam.exe"
+        old.parent.mkdir()
+        old.write_bytes(b"MZprevious")
+        self.assertEqual(app.title, "RustSteam")
+        self.assertEqual(app.repo, "RustSteam")
+        self.assertEqual(app.folder, "Aurora")
+        self.assertEqual(u.installer_pattern("aurora"), r"RustPilot-aurora-(\d+\.\d+\.\d+)-windows-x64\.msi")
+        self.enterContext(patch.dict(u.APPS, aurora=app))
+        self.enterContext(patch.object(u, "status", return_value={"running": False}))
+        registered = self.enterContext(patch.object(u, "registration", return_value="1.0.1"))
+        latest = self.enterContext(patch.object(u, "latest", return_value=publication("aurora", "1.0.1")))
+
+        def command(path, *args, **kwargs):
+            if path == u.PILOT:
+                self.assertEqual(args, ("list", "aurora", "state"))
+            elif path.name == "powershell.exe":
+                return "1.0.2" if Path(kwargs["env"]["RUSTPILOT_UPDATE_FILE"]) == new else "1.0.1"
+            else:
+                self.assertEqual(path.name, "msiexec.exe")
+                registered.return_value = "1.0.2"
+                app.target.mkdir()
+                new.write_bytes(b"MZupdated")
+                for name in ("ruststeam-html-helper.exe", "SDL3.dll", "steamclient.dll", "steamclient32.dll", "steamhost.exe"):
+                    (app.target / name).write_bytes(b"MZ")
+
+        self.run.side_effect = command
+        self.assertEqual(u.program_path("aurora"), old)
+        for name in ("aurora-html-helper.exe", "SDL3.dll", "steamclient.dll", "steamclient32.dll", "steamhost.exe"):
+            (old.parent / name).write_bytes(b"MZ")
+        self.assertEqual(u.files("aurora", self.root, self.root), {old: self.root / "aurora.exe"})
+        self.assertTrue(u.fetch("aurora")["current"])
+        latest.return_value = publication("aurora", "1.0.2")
+        plan = u.fetch("aurora")
+        self.assertTrue(plan["migration"])
+        self.assertFalse(plan["current"])
+        self.assertEqual(plan["asset"], "RustPilot-aurora-1.0.2-windows-x64.msi")
+        u.install_native(plan, self.root / plan["asset"])
+        self.assertEqual(u.program_path("aurora"), new)
+        self.assertEqual(old.read_bytes(), b"MZprevious")
+        self.assertTrue(u.fetch("aurora")["current"])
+        latest.return_value = publication("aurora", "1.0.1")
+        self.assertTrue(u.fetch("aurora")["current"])
+
+    def test_rustcord_installs_the_full_client_on_an_empty_machine(self):
+        app = replace(u.APPS["dorion"], target=self.root / "Dorion")
+        self.assertEqual((app.repo, app.exe), ("RustCord", "RustCord.exe"))
+        plan = dict(app="dorion", before=None, version="7.1.1")
+        self.enterContext(patch.dict(u.APPS, dorion=app))
+        self.enterContext(patch.object(u, "status", return_value={"running": False}))
+        self.enterContext(patch.object(u, "registration", return_value=plan["version"]))
+        self.enterContext(patch.object(u, "disk_version", return_value=plan["version"]))
+        receipt = self.enterContext(patch.object(u, "remember"))
+        def setup(*args, **kwargs):
+            app.target.mkdir()
+            (app.target / app.exe).write_bytes(b"MZ")
+            (app.target / "Uninstall.exe").write_bytes(b"MZ")
+        self.run.side_effect = setup
+        u.install_native(plan, self.root / "setup.exe")
+        receipt.assert_called_once_with(plan)
+        self.assertFalse((self.root / "DorionBandeau").exists())
+
+    def test_browser_setup_and_legacy_publication(self):
+        release = publication("sillage", "0.4.6")
+        remote = u.release("sillage", release)
+        self.assertIn("/devnsanchez/Sillage/", remote["url"])
+        self.assertEqual(remote["asset"], "RustChrome-Setup-0.4.6-x64.exe")
+        for field in ("name", "browser_download_url"):
+            release["assets"][0][field] = release["assets"][0][field].replace("RustChrome", "Sillage")
+        self.assertIsNone(u.release("sillage", release))
+        with patch.object(u, "registration", return_value=str(self.root / "other")), \
+             self.assertRaisesRegex(RuntimeError, "non reconnu"):
+            u.program_path("sillage")
+
+    def test_browser_clean_install_and_upgrade_in_place(self):
+        for dirname, previous in [("RustChrome", None), ("Sillage", "Sillage.exe"), ("Sillage", "RustChrome.exe")]:
+            with self.subTest(previous=previous), tempfile.TemporaryDirectory(dir=self.root) as d:
+                root = Path(d)
+                base = root / dirname
+                app = replace(u.APPS["sillage"], target=root / "RustChrome")
+                base.mkdir()
+                if previous:
+                    (base / previous).write_bytes(b"MZold")
+                registry = {"InstallLocation": str(base), None: "0.4.5"} if previous else {}
+                def registered(key, field=None):
+                    self.assertEqual(key, "sillage")
+                    return registry.get(field)
+
+                def command(path, *args, **kwargs):
+                    if path == u.PILOT:
+                        self.assertEqual(args, ("list", "sillage", "state"))
+                    elif path.name == "powershell.exe":
+                        expected = previous if registry[None] == "0.4.5" else "RustChrome.exe"
+                        self.assertEqual(kwargs["env"]["RUSTPILOT_UPDATE_FILE"], str(base / expected))
+                        return registry[None]
+                    else:
+                        self.assertEqual(path, root / "RustChrome-Setup-0.4.6-x64.exe")
+                        self.assertEqual(args, ("/S",))
+                        registry.update({"InstallLocation": str(base), None: "0.4.6"})
+                        if previous:
+                            (base / previous).unlink()
+                        (base / "RustChrome.exe").write_bytes(b"MZnew")
+                        (base / "extension").mkdir()
+                        (base / "extension/manifest.json").write_text(json.dumps(
+                            dict(name="RustChrome", version_name="0.4.6")))
+                        (base / "engine/Chrome-bin").mkdir(parents=True)
+                        (base / "engine/Chrome-bin/RustChrome.exe").write_bytes(b"MZengine")
+
+                with patch.dict(u.APPS, sillage=app), patch.object(u, "CACHE", root / "cache"), \
+                     patch.object(u, "registration", side_effect=registered), patch.object(u, "run", side_effect=command), \
+                     patch.object(u, "latest", return_value=publication("sillage", "0.4.6")), \
+                     patch.object(u, "status", return_value={"running": False}):
+                    plan = u.fetch("sillage")
+                    self.assertEqual(plan["install"], previous is None)
+                    self.assertEqual(plan["migration"], previous == "Sillage.exe")
+                    self.assertEqual(plan["before"], hashlib.sha256(b"MZold").hexdigest() if previous else None)
+                    u.install_native(plan, root / plan["asset"])
+                    self.assertEqual(u.program_path("sillage"), base / "RustChrome.exe")
+                    self.assertTrue(u.fetch("sillage")["current"])
+                    receipt = json.loads((u.CACHE / "sillage/installed.json").read_bytes())
+                    self.assertEqual(receipt["sha256"], hashlib.sha256(b"MZnew").hexdigest())
+
+    def test_browser_partial_upgrade_cannot_keep_legacy_engine(self):
+        app = replace(u.APPS["sillage"], target=self.root / "RustChrome")
+        base = self.root / "Sillage"
+        engine = base / "engine/Chrome-bin"
+        (engine / "1.2.3.4").mkdir(parents=True)
+        (engine / "1.2.3.4/chrome.dll").write_bytes(b"MZ")
+        (engine / "chrome.exe").write_bytes(b"MZold")
+        (base / "RustChrome.exe").write_bytes(b"MZnew")
+        (self.root / "engine-release.json").write_text(json.dumps({"tag": "v1.2.3.4-r1"}))
+        (self.root / "extension").mkdir()
+        (self.root / "extension/manifest.json").write_text("{}")
+        with patch.dict(u.APPS, sillage=app), patch.object(u, "registration", return_value=str(base)), \
+             self.assertRaisesRegex(RuntimeError, "installateur complet"):
+            u.files("sillage", self.root, self.root)
+
+    def test_startup_offers_only_newer_versions_even_before_migration(self):
+        for key in u.APPS:
+            with self.subTest(key=key), patch.object(u, "window") as window, \
+                 patch.object(u, "status", return_value={"running": True}), \
+                 patch.object(u, "fetch") as fetch, patch.object(u.time, "sleep") as pause:
+                plan = dict(u.release(key, publication(key)), current=False, migration=True,
+                            pending=False, before="local")
+                for version in ("1.2.3", "1.2.4"):
+                    fetch.return_value = dict(plan, disk_version=version)
+                    u.startup(key)
+                window.assert_not_called()
+                fetch.return_value = dict(plan, disk_version="1.2.2")
+                u.startup(key)
+                window.assert_called_once_with(key, fetch.return_value)
+                pause.assert_not_called()
+
+    def test_only_exact_manifest_names(self):
+        for item in ("name", "browser_download_url", "digest", "state"):
+            meta = publication("chroma")
+            meta["assets"][0][item] = "unknown"
+            with self.assertRaises(RuntimeError):
+                u.release("chroma", meta)
+        meta = publication("rustmeeter")
+        meta["tag_name"] = "v1.2.4"
+        with self.assertRaises(RuntimeError):
+            u.release("rustmeeter", meta)
+
+    def test_verified_download_reports_exact_bytes(self):
+        data = b"x" * 530001
+        plan = dict(native=True, size=len(data), sha256=hashlib.sha256(data).hexdigest(), url="test")
+        events = []
+        path = self.root / "example.msi"
+        with patch.object(u, "request", return_value=io.BytesIO(data)):
+            u.download(plan, path, threading.Event(), lambda *args: events.append(args))
+        self.assertEqual([x[-2] for x in events], [262144, 524288, len(data)])
+        self.assertEqual(events[-1][-1], len(data))
+        with u.locked_installer(path, plan["sha256"]):
+            with self.assertRaises(PermissionError):
+                path.write_bytes(b"bad")
+        path.write_bytes(b"bad")
+        with self.assertRaises(RuntimeError), u.locked_installer(path, plan["sha256"]):
+            self.fail("Paquet modifié")
+
+    def test_no_forced_exit_and_no_commands_during_transfer(self):
+        cancel = threading.Event()
+        info = dict(online=True, running=True, pid=42)
+        self.assertFalse(u.request_exit("dorion", info, cancel))
+        self.assertFalse(u.request_exit("luma", dict(info, online=False), cancel))
+        state = dict(busy=False, playing=False, launching=False, has_transfers=True, active_downloads=0)
+        with patch.object(u, "call_pilot", side_effect=[state, {"items": [{}]}]) as api:
+            self.assertFalse(u.request_exit("aurora", info, cancel))
+            self.assertEqual([c.args[1] for c in api.call_args_list], ["state", "downloads.list"])
+        with patch.object(u, "call_pilot", side_effect=[{"tabs": 5}, [{"id": 1, "count": 3}]]):
+            self.assertFalse(u.request_exit("sillage", info, cancel))
+
+    def test_dorion_waits_for_companion_without_reopening_a_closed_client(self):
+        info = dict(app="dorion", installed=True, running=False, companion_running=True)
+        with patch.object(u, "run", return_value=json.dumps(info)):
+            state = u.status("dorion")
+            self.assertTrue(state["running"])
+            self.assertFalse(state["main_running"])
+
+    def test_per_process_close_requests(self):
+        cancel = threading.Event()
+        for key in ("chroma", "rustapps"):
+            (self.root / key).mkdir()
+            info = dict(online=True, running=True, pid=42)
+            with patch.object(u, "status", return_value=info):
+                self.assertFalse(u.request_exit(key, dict(info, pid=None), cancel))
+                self.assertFalse(u.request_exit(key, dict(info, online=False), cancel))
+                self.assertTrue(u.request_exit(key, info, cancel))
+            proof = json.loads((self.root / key / "close-42.json").read_bytes())
+            self.assertEqual((proof["pid"], proof["app"]), (42, key))
+
+    def test_installer_is_verified_before_exit_and_reopen(self):
+        for initial in (False, True):
+            with self.subTest(running=initial), tempfile.TemporaryDirectory(dir=self.root) as d:
+                events = []
+                plan = dict(u.release("luma", publication("luma")), app="luma", running=initial,
+                            close_pid=42 if initial else 0)
+                info = dict(running=initial, online=initial, pid=42 if initial else None)
+                cancel = threading.Event()
+
+                def report(*args):
+                    events.append(args[0])
+
+                def request_exit(*args):
+                    events.append("exit")
+                    return True
+
+                with patch.object(u, "request", return_value=io.BytesIO(b"abc")), \
+                     patch.object(u, "status", side_effect=[info, {"running": False}]), \
+                     patch.object(u, "validate_installer", side_effect=lambda *a: events.append("verified")), \
+                     patch.object(u, "request_exit", side_effect=request_exit) as close, \
+                     patch.object(u, "install_native", side_effect=lambda *a: events.append("installed")), \
+                     patch.object(u, "reopen", side_effect=lambda *a: events.append("open")), \
+                     patch.object(cancel, "wait", return_value=False):
+                    u.native_update(plan, Path(d), report, cancel, False)
+                self.assertEqual("open" in events, initial)
+                self.assertEqual("exit" in events, initial)
+                if initial:
+                    close.assert_called_once_with("luma", info, cancel)
+                    self.assertLess(events.index("verified"), events.index("exit"))
+                    self.assertLess(events.index("installed"), events.index("open"))
+                self.assertEqual(events[-1], "Mise à jour installée")
+
+    def test_cancel_during_wait_cannot_install_or_reopen(self):
+        plan = dict(u.release("chroma", publication("chroma")), app="chroma", running=True, close_pid=42)
+        marker = self.root / "chroma/close-42.json"
+        marker.parent.mkdir()
+        cancel = threading.Event()
+
+        def report(step, *args):
+            if step == "Installation à la fermeture":
+                self.assertTrue(marker.exists())
+                cancel.set()
+
+        with patch.object(u, "request", return_value=io.BytesIO(b"abc")), \
+             patch.object(u, "status", side_effect=[dict(running=True, online=True, pid=42), {"running": False}]), \
+             patch.object(u, "validate_installer"), patch.object(u, "install_native") as install, \
+             patch.object(u, "reopen") as start:
+            u.native_update(plan, self.root, report, cancel, False)
+        self.assertTrue(cancel.is_set())
+        self.assertFalse(marker.exists())
+        install.assert_not_called()
+        start.assert_not_called()
+
+    def test_invalid_installer_cannot_close_a_session(self):
+        plan = dict(u.release("chroma", publication("chroma")), app="chroma", running=True, close_pid=42)
+        with patch.object(u, "request", return_value=io.BytesIO(b"bad")), \
+             patch.object(u, "request_exit") as close, patch.object(u, "install_native") as install, \
+             self.assertRaises(RuntimeError):
+            u.native_update(plan, self.root, lambda *a: None, threading.Event(), False)
+        close.assert_not_called()
+        install.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

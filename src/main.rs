@@ -1,0 +1,413 @@
+#![windows_subsystem = "windows"]
+mod desktop;
+mod startup;
+
+use anyhow::Result;
+use serde_json::{Value, json};
+use std::io::Read;
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tao::{
+    dpi::LogicalSize,
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder},
+    window::{Icon, Window, WindowBuilder},
+};
+use wry::{WebContext, WebViewBuilder};
+fn main() {
+    if let Err(e) = run() {
+        rfd::MessageDialog::new()
+            .set_title("RustApps")
+            .set_description(format!(
+                "Impossible d’ouvrir RustApps. Vérifiez WebView2.\n{e:#}"
+            ))
+            .show();
+    }
+}
+// RustPilot writes a short-lived request for this specific process only after
+// approval. Never act on a marker from a different session or test profile.
+fn close_requested(path: &Path, pid: u32, started: u64, now: u64) -> bool {
+    let Some(value) = std::fs::File::open(path)
+        .ok()
+        .and_then(|f| serde_json::from_reader::<_, Value>(f.take(1024)).ok())
+    else {
+        return false;
+    };
+    value["app"] == "rustapps"
+        && value["pid"] == pid
+        && value["updated"]
+            .as_u64()
+            .is_some_and(|t| started <= t && t <= now && now - t <= 30)
+}
+
+fn update_requested(started: u64) -> bool {
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else {
+        return false;
+    };
+    let pid = std::process::id();
+    let path = Path::new(&local)
+        .join(r"RustPilot\Updates\rustapps")
+        .join(format!("close-{pid}.json"));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    close_requested(&path, pid, started, now)
+}
+
+// Match the card, divider and foreground in ui/style.css. Leave high contrast to Windows.
+fn frame_colors(theme: &str) -> Option<[u32; 3]> {
+    use windows_sys::Win32::Graphics::Dwm::DWMWA_COLOR_DEFAULT;
+    match theme {
+        "dark" => Some([0x1d1d1d, 0x373737, 0xf5f5f5]),
+        "light" => Some([0xffffff, 0xdadada, 0x222222]),
+        "contrast" => Some([DWMWA_COLOR_DEFAULT; 3]),
+        _ => None,
+    }
+}
+
+fn style_frame(window: &Window, theme: &str) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows_sys::Win32::Graphics::Dwm::*;
+    let Some([caption, border, text]) = frame_colors(theme) else {
+        return;
+    };
+    for (attribute, color) in [
+        (DWMWA_CAPTION_COLOR, caption),
+        (DWMWA_BORDER_COLOR, border),
+        (DWMWA_TEXT_COLOR, text),
+    ] {
+        // SAFETY: this is our live Tao window. DWM copies one COLORREF synchronously.
+        // Windows versions without per-window colors keep their default frame.
+        unsafe {
+            DwmSetWindowAttribute(
+                window.hwnd() as _,
+                attribute as u32,
+                std::ptr::from_ref(&color).cast(),
+                size_of_val(&color) as u32,
+            );
+        }
+    }
+}
+
+// Offline PNGs are shared by the library, details and updates.
+// The inventory never contributes a URL or selector.
+fn suite_icons() -> String {
+    use base64::{display::Base64Display, engine::general_purpose::STANDARD};
+    use std::fmt::Write;
+    let mut css = String::new();
+    macro_rules! icons {
+        ($($id:literal => $file:literal),* $(,)?) => {$({
+            let png = include_bytes!(concat!("../assets/suite/", $file, ".png"));
+            write!(css, "[data-suite-icon={}]{{background-image:url(data:image/png;base64,{})}}",
+                $id, Base64Display::new(png, &STANDARD)).unwrap();
+        })*};
+    }
+    // The local fallback and the public feed share one icon per product.
+    icons!(
+        "aurora" => "ruststeam",
+        "chroma" => "rustcorechroma",
+        "dorion" => "rustcord",
+        "luma" => "rustflix",
+        "rustapps" => "rustapps",
+        "rustify" => "rustify",
+        "rustmeeter" => "rustmeeter",
+        "rustsynapse" => "rustsynapse",
+        "sillage" => "rustchrome",
+    );
+    css
+}
+
+fn ensure_runtime() -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    if cfg!(test) || std::env::var_os("RUSTAPPS_DATA").is_some() || wry::webview_version().is_ok() {
+        return Ok(());
+    }
+    let local =
+        std::env::var_os("LOCALAPPDATA").ok_or_else(|| anyhow::anyhow!("Profil absent."))?;
+    let dir = Path::new(&local).join(r"Programs\RustApps");
+    let exe = std::env::current_exe()?;
+    anyhow::ensure!(
+        exe.as_os_str()
+            .eq_ignore_ascii_case(dir.join("RustApps.exe").as_os_str()),
+        "Installez le runtime Microsoft Edge WebView2."
+    );
+    let setup = dir.join(r"RustPilot\MicrosoftEdgeWebview2Setup.exe");
+    let result = std::process::Command::new(setup)
+        .args(["/silent", "/install"])
+        .creation_flags(0x08000000)
+        .status()?;
+    anyhow::ensure!(
+        result.success() && wry::webview_version().is_ok(),
+        "Installation de WebView2 non confirmée. Vérifiez votre connexion."
+    );
+    Ok(())
+}
+
+fn run() -> Result<()> {
+    let root = rustapps::root()?;
+    let diagnostic = std::env::args().nth(1).is_some_and(|s| s == "--diagnostic");
+    if !diagnostic {
+        ensure_runtime()?;
+    }
+    std::fs::create_dir_all(&root)?;
+    let event_loop = EventLoopBuilder::<String>::with_user_event().build();
+    let icon = Icon::from_rgba(include_bytes!("../assets/icon.rgba").to_vec(), 64, 64)?;
+    let window = WindowBuilder::new()
+        .with_title("RustApps")
+        .with_window_icon(Some(icon))
+        .with_visible(false)
+        .with_inner_size(LogicalSize::new(1340.0, 855.0))
+        .with_min_inner_size(LogicalSize::new(560.0, 420.0))
+        .build(&event_loop)?;
+    let window = Rc::new(window);
+    style_frame(&window, "dark");
+    let frame = Rc::clone(&window);
+    let proxy = event_loop.create_proxy();
+    let live = !diagnostic && std::env::var_os("RUSTAPPS_DATA").is_none();
+    // Closing must not wait on a long inventory transaction. Publish a new
+    // preference only after the IPC worker successfully commits it.
+    let close_to_tray = Arc::new(AtomicBool::new(
+        live && rustapps::close_to_tray(&root, None).unwrap_or_default(),
+    ));
+    let saved_tray_choice = close_to_tray.clone();
+    let mut tray = None;
+    let started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    if live {
+        desktop::connect(proxy.clone());
+        let signal = proxy.clone();
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(1));
+                if update_requested(started)
+                    && signal.send_event("requestUpdateExit()".into()).is_err()
+                {
+                    break;
+                }
+            }
+        });
+    }
+    let mut context = WebContext::new(Some(root.join("WebView")));
+    let mut html = include_str!("../ui/index.html")
+        .replace("/*CSS*/", include_str!("../ui/style.css"))
+        .replace("/*HOME_CSS*/", include_str!("../ui/home.css"))
+        .replace("/*SUITE_CSS*/", include_str!("../ui/suite-updates.css"))
+        .replace("/*ICONSET*/", include_str!("../ui/icons.js"))
+        .replace("/*APP*/", include_str!("../ui/app.js"))
+        .replace("/*SUITE_JS*/", include_str!("../ui/suite-updates.js"))
+        .replace("/*HOME_JS*/", include_str!("../ui/home.js"))
+        .replace("<!--BRAND-->", include_str!("../assets/brand.svg"))
+        .replace("/*SUITE_ICONS*/", &suite_icons());
+    if diagnostic {
+        html = html.replace(
+            "<body class=\"simple\">",
+            "<body class=\"simple\"><script>window.localDiagnostic=true;</script>",
+        );
+        html=html.replace("</body>",r#"<script>
+        (async()=>{
+          const end=Date.now()+90000;
+          while((!homeReady||!document.querySelector('.home-card'))&&Date.now()<end)await new Promise(r=>setTimeout(r,200));
+          const summary=()=>({loaded:homeReady,records:collection.length,rows:document.querySelectorAll('.home-card').length,icons:document.querySelectorAll('.home-mark').length,connectors:pilots.length,width:by('home').clientWidth,overflow:by('home').scrollWidth>by('home').clientWidth});
+          await call('diagnostic.idle',summary());
+          await new Promise(r=>setTimeout(r,12000));
+          await call('diagnostic.scanning',summary());
+          await loadHome();
+          await call('diagnostic.done',summary());
+        })().catch(e=>call('diagnostic.error',{error:e.message}));
+        </script></body>"#);
+    }
+    let view = WebViewBuilder::new_with_web_context(&mut context)
+        .with_background_color((20, 20, 20, 255))
+        .with_initialization_script(
+            "window.setFrameTheme = frame => window.ipc.postMessage(JSON.stringify({frame}));",
+        )
+        .with_navigation_handler(|s| s == "about:blank" || s.starts_with("data:text/html;"))
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+        .with_html(html)
+        .with_ipc_handler(move |req| {
+            let Ok(msg) = serde_json::from_str::<Value>(req.body()) else {
+                return;
+            };
+            if let Some(theme) = msg["frame"].as_str() {
+                style_frame(&frame, theme);
+                return;
+            }
+            let Some(id) = msg["n"].as_u64() else { return };
+            let proxy = proxy.clone();
+            let root = root.clone();
+            let saved_tray_choice = saved_tray_choice.clone();
+            std::thread::spawn(move || {
+                let action = msg["action"].as_str().unwrap_or_default();
+                if action == "suite.exit" && live && update_requested(started) {
+                    let _ = proxy.send_event("exit".into());
+                    return;
+                }
+                if diagnostic
+                    && matches!(
+                        action,
+                        "diagnostic.idle"
+                            | "diagnostic.scanning"
+                            | "diagnostic.done"
+                            | "diagnostic.error"
+                    )
+                {
+                    let _ = std::fs::write(
+                        root.join(format!("{action}.json")),
+                        msg["args"].to_string(),
+                    );
+                    let _ = proxy.send_event(
+                        if matches!(action, "diagnostic.done" | "diagnostic.error") {
+                            "exit".into()
+                        } else {
+                            format!("window.receive({id},null,true)")
+                        },
+                    );
+                    return;
+                }
+                let result = std::panic::catch_unwind(|| {
+                    if action.starts_with("desktop.") {
+                        return desktop::preferences(
+                            &root,
+                            live,
+                            &saved_tray_choice,
+                            action,
+                            &msg["args"],
+                        );
+                    }
+                    rustapps::dispatch(&root, action, &msg["args"], true)
+                });
+                let answer = match result {
+                    Ok(Ok(data)) => json!([id, null, data]),
+                    Ok(Err(e)) => json!([id, format!("{e:#}")]),
+                    Err(_) => json!([id, "Erreur interne. Consultez le journal."]),
+                };
+                let _ = proxy.send_event(format!("window.receive(...{answer})"));
+            });
+        })
+        .build(window.as_ref())?;
+    if !diagnostic {
+        window.set_visible(true);
+    }
+    event_loop.run(move |e, _, flow| {
+        *flow = ControlFlow::Wait;
+        match e {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                if !live || !close_to_tray.load(Ordering::Relaxed) {
+                    *flow = ControlFlow::Exit;
+                } else if tray.is_none() {
+                    match desktop::icon() {
+                        Ok(icon) => {
+                            tray = Some(icon);
+                            window.set_visible(false);
+                        }
+                        Err(_) => {
+                            let _ = view.evaluate_script(
+                                "fail('Icône Windows indisponible. Désactivez la fermeture dans la zone de notification pour quitter RustApps.')",
+                            );
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(js) if js == "tray.restore" => {
+                if tray.take().is_some() {
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                }
+            }
+            Event::UserEvent(js) if js == "tray.quit" => {
+                if tray.take().is_some() {
+                    *flow = ControlFlow::Exit;
+                }
+            }
+            Event::UserEvent(js) if js == "exit" => *flow = ControlFlow::Exit,
+            Event::UserEvent(js) => {
+                let _ = view.evaluate_script(&js);
+            }
+            _ => {}
+        }
+        let _ = &window;
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn suite_pngs_are_unique_and_bundled_offline() {
+        let css = suite_icons();
+        let mut images = std::collections::BTreeSet::new();
+        for id in [
+            "aurora",
+            "chroma",
+            "dorion",
+            "luma",
+            "rustapps",
+            "rustify",
+            "rustmeeter",
+            "rustsynapse",
+            "sillage",
+        ] {
+            let prefix =
+                format!("[data-suite-icon={id}]{{background-image:url(data:image/png;base64,");
+            let (_, data) = css.split_once(&prefix).unwrap();
+            let (png, _) = data.split_once(")}").unwrap();
+            assert!(png.starts_with("iVBORw0KGgo"));
+            assert!(images.insert(png));
+        }
+        assert_eq!(css.matches("background-image:").count(), images.len());
+        assert_eq!(
+            include_str!("../ui/index.html")
+                .matches("/*SUITE_ICONS*/")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn frame_matches_neutral_css_in_both_themes() {
+        let css = include_str!("../ui/style.css");
+        let (dark, light) = css.split_once(":root.light").unwrap();
+        for (theme, rules) in [("dark", dark), ("light", light)] {
+            let colors = frame_colors(theme).unwrap();
+            for (key, color) in ["card", "stroke", "fg"].into_iter().zip(colors) {
+                let [r, g, b, _] = color.to_le_bytes();
+                assert_eq!((r, g), (g, b));
+                let hex = if color == 0xffffff {
+                    "fff".into()
+                } else {
+                    format!("{color:06x}")
+                };
+                assert!(rules.contains(&format!("--{key}: #{hex};")));
+            }
+        }
+        assert_eq!(frame_colors("contrast"), Some([u32::MAX; 3]));
+        assert_eq!(frame_colors("invalid"), None);
+    }
+
+    #[test]
+    fn close_marker_needs_matching_process_and_recent_time() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("close-42.json");
+        assert!(!close_requested(&path, 42, 80, 100));
+        std::fs::write(&path, r#"{"app":"rustapps","pid":42,"updated":90}"#)?;
+        assert!(close_requested(&path, 42, 80, 100));
+        assert!(!close_requested(&path, 42, 95, 100));
+        assert!(!close_requested(&path, 38, 80, 100));
+        assert!(!close_requested(&path, 42, 80, 121));
+        assert!(!close_requested(&path, 42, 80, 89));
+        std::fs::write(&path, r#"{"app":"luma","pid":42,"updated":90}"#)?;
+        assert!(!close_requested(&path, 42, 80, 100));
+        std::fs::write(&path, "{")?;
+        assert!(!close_requested(&path, 42, 80, 100));
+        Ok(())
+    }
+}

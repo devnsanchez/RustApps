@@ -1,0 +1,249 @@
+[
+  {
+    "name": "state",
+    "write": false,
+    "description": "Version et dernière analyse.",
+    "args": {}
+  },
+  {
+    "name": "inventory.scan",
+    "write": true,
+    "description": "Relire les sources de Windows et actualiser la bibliothèque.",
+    "args": {
+      "fast?": "boolean"
+    }
+  },
+  {
+    "name": "apps.list",
+    "write": false,
+    "description": "Rechercher des applications locales. Utiliser rust pour les portages.",
+    "args": {
+      "query?": "string",
+      "rust?": "boolean"
+    }
+  },
+  {
+    "name": "apps.get",
+    "write": false,
+    "description": "Détails de l’installation.",
+    "args": {
+      "id": "string"
+    }
+  },
+  {
+    "name": "apps.inspect",
+    "write": false,
+    "description": "Examiner une source avant ajout.",
+    "args": {
+      "source": "string",
+      "package?": "boolean"
+    }
+  },
+  {
+    "name": "apps.add",
+    "write": true,
+    "description": "Rattacher un fichier ou la révision inspectée du manifeste.",
+    "args": {
+      "source": "string",
+      "revision?": "string",
+      "policy?": "string",
+      "package?": "boolean"
+    }
+  },
+  {
+    "name": "apps.detach",
+    "write": true,
+    "description": "Masquer une application sans la désinstaller.",
+    "args": {
+      "id": "string"
+    }
+  },
+  {
+    "name": "sources.link",
+    "write": true,
+    "description": "Confirmer un dépôt HTTPS. Une chaîne vide le dissocie.",
+    "args": {
+      "id": "string",
+      "repo": "string"
+    }
+  },
+  {
+    "name": "updates.check",
+    "write": true,
+    "description": "Vérifier les sources approuvées.",
+    "args": {
+      "id?": "string"
+    }
+  },
+  {
+    "name": "updates.policy",
+    "write": true,
+    "description": "Choisir notify, download, auto ou pin.",
+    "args": {
+      "id": "string",
+      "policy": "string"
+    }
+  },
+  {
+    "name": "updates.plan",
+    "write": false,
+    "description": "Préparer un plan sans appliquer. Sans id, liste les mises à jour disponibles et inactives.",
+    "args": {
+      "id?": "string",
+      "action?": "string"
+    }
+  },
+  {
+    "name": "updates.download",
+    "write": true,
+    "description": "Mettre en cache un paquet vérifié.",
+    "args": {
+      "id": "string"
+    }
+  },
+  {
+    "name": "apps.install",
+    "write": true,
+    "description": "Installer après accord sur le résultat exact de updates.plan.",
+    "args": {
+      "id": "string",
+      "confirm": "string"
+    }
+  },
+  {
+    "name": "apps.update",
+    "write": true,
+    "description": "Mettre à jour après accord sur le résultat exact de updates.plan.",
+    "args": {
+      "id": "string",
+      "confirm": "string"
+    }
+  },
+  {
+    "name": "apps.uninstall",
+    "write": true,
+    "description": "Désinstaller après accord sur le résultat exact de updates.plan.",
+    "args": {
+      "id": "string",
+      "confirm": "string"
+    }
+  },
+  {
+    "name": "apps.rollback",
+    "write": true,
+    "description": "Restaurer après accord sur le résultat exact de updates.plan.",
+    "args": {
+      "id": "string",
+      "confirm": "string"
+    }
+  },
+  {
+    "name": "alternatives.list",
+    "write": false,
+    "description": "Comparer les fonctions des alternatives compatibles.",
+    "args": {}
+  },
+  {
+    "name": "processes.list",
+    "write": false,
+    "description": "Choisir les PID pour une mesure.",
+    "args": {}
+  },
+  {
+    "name": "benchmarks.start",
+    "write": true,
+    "description": "Mesure guidée ou en direct. Les programmes doivent être déjà ouverts.",
+    "args": {
+      "leftPid": "integer",
+      "rightPid?": "integer",
+      "scenario": "string",
+      "mode": "string",
+      "seconds?": "integer",
+      "passes?": "integer",
+      "warmup?": "integer"
+    }
+  },
+  {
+    "name": "benchmarks.get",
+    "write": false,
+    "description": "Historique ou mesure par identifiant.",
+    "args": {
+      "id?": "string"
+    }
+  },
+  {
+    "name": "benchmarks.compare",
+    "write": false,
+    "description": "Mesures, courbes et différences.",
+    "args": {
+      "id": "string"
+    }
+  },
+  {
+    "name": "benchmarks.export",
+    "write": true,
+    "description": "Exporter en csv ou json.",
+    "args": {
+      "id": "string",
+      "format": "string"
+    }
+  },
+  {
+    "name": "jobs.get",
+    "write": false,
+    "description": "Suivre la mesure active.",
+    "args": {}
+  },
+  {
+    "name": "jobs.cancel",
+    "write": true,
+    "description": "Annuler la mesure.",
+    "args": {}
+  },
+  {
+    "name": "history.list",
+    "write": false,
+    "description": "Journal local.",
+    "args": {}
+  },
+  {
+    "name": "connectors.list",
+    "write": false,
+    "description": "Installations et canaux des applications RustPilot.",
+    "args": {}
+  },
+  {
+    "name": "connectors.status",
+    "write": false,
+    "description": "État des canaux RustPilot.",
+    "args": {}
+  },
+  {
+    "name": "capabilities.list",
+    "write": false,
+    "description": "Catalogue de commandes de l’application.",
+    "args": {
+      "app": "string"
+    }
+  },
+  {
+    "name": "connectors.read",
+    "write": false,
+    "description": "Lire via RustPilot. Commencer par connectors.status et capabilities.list.",
+    "args": {
+      "app": "string",
+      "command": "string",
+      "params?": "object"
+    }
+  },
+  {
+    "name": "connectors.write",
+    "write": true,
+    "description": "Modifier via RustPilot après vérification des permissions et des arguments. Relire l’état.",
+    "args": {
+      "app": "string",
+      "command": "string",
+      "params?": "object"
+    }
+  }
+]
