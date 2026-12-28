@@ -180,9 +180,23 @@ pub(crate) fn native_metadata(info: &Value) -> bool {
 }
 
 pub(crate) fn withdrawn(id: &str, info: &Value) -> bool {
+    const WITHDRAWN: [(&str, &str); 2] = [
+        (
+            "1.2.2",
+            "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
+        ),
+        (
+            "1.2.4",
+            "f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50",
+        ),
+    ];
     id == "rustapps"
-        && (info["version"] == "1.2.2"
-            || info["sha256"] == "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e")
+        && WITHDRAWN.iter().any(|&(version, digest)| {
+            info["version"] == version
+                || info["sha256"]
+                    .as_str()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(digest))
+        })
 }
 
 // A renamed repository may still expose historical packages. The fallback

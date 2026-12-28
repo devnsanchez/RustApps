@@ -14,7 +14,11 @@ $registry = 'HKCU:\Software\RustApps\Installer'
 if ((Test-Path -LiteralPath $installDir) -or (Test-Path -LiteralPath $profile) -or
     (Test-Path -LiteralPath $registry)) { throw 'Poste déjà utilisé.' }
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-if ($version -notmatch '^\d+\.\d+\.\d+$' -or [version]$version -le [version]'1.2.2') { throw 'Version non admissible.' }
+if ($version -notmatch '^\d+\.\d+\.\d+$' -or [version]$version -le [version]'1.2.2' -or
+    [version]$version -eq [version]'1.2.4' -or $env:EXPECTED -in @(
+        '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
+        'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50'
+    )) { throw 'Version ou empreinte non admissible.' }
 $msi = Join-Path $env:RUNNER_TEMP 'candidate.msi'
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
 $baselineHash = '22c7950a4deddf37a6208afe6d57dc08e891303400b01e271f559a83f164b843'

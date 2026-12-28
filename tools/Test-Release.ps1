@@ -208,14 +208,19 @@ function Assert-ReleaseEvents([long]$Bookmark, [string[]]$Paths) {
     throw "Preuves de fin d’analyse manquantes."
 }
 
-$stage = 'paramètres locaux'
+$stage = 'version ou empreinte retirée'
 try {
+    if (([version]$Version).ToString(3) -in '1.2.2','1.2.4' -or $Sha256 -in @(
+        '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
+        'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50'
+    )) { throw 'MSI retiré.' }
+    $stage = 'paramètres locaux'
     if (!$IsWindows -or [IO.Path]::GetExtension($Msi) -ne '.msi') { throw 'MSI Windows requis.' }
     $Msi = Get-ReleasePath $Msi $false
     $Extracted = Get-ReleasePath $Extracted $true
     $stage = 'état, signature, historique des détections ou journal de Microsoft Defender'
     $scanner = Get-ReleaseScanner
-    $null = Get-ReleaseProtection
+    $initial = Get-ReleaseProtection
     $log = 'Microsoft-Windows-Windows Defender/Operational'
     $bookmark = (Get-WinEvent -LogName $log -MaxEvents 1).RecordId
     $stage = 'empreinte initiale ou inventaire des sept fichiers'
@@ -236,10 +241,14 @@ try {
     $stage = 'alerte ou état final de Microsoft Defender non confirmé'
     $state = Get-ReleaseProtection
     Assert-ReleaseEvents $bookmark $paths
+    $stage = 'moteur ou signatures Defender modifiés pendant le contrôle'
+    if ($initial.AntivirusSignatureVersion -cne $state.AntivirusSignatureVersion -or
+        $initial.AMEngineVersion -cne $state.AMEngineVersion) { throw 'Nouvelle analyse requise.' }
     [pscustomobject]@{
         Product = 'RustApps'
         Version = $Version
         SHA256 = $after.Msi.ToLowerInvariant()
+        DesktopExeSHA256 = $after.DesktopExe.ToLowerInvariant()
         PayloadFiles = $payload.Count
         Defender = 'OK'
         EngineVersion = $state.AMEngineVersion

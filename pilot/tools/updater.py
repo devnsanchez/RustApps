@@ -458,12 +458,42 @@ def latest(key):
     return json.loads(data)
 
 
+WITHDRAWN_RUSTAPPS = {
+    "1.2.2": "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
+    "1.2.4": "f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50",
+}
+
+
 def check_rustapps_release(key, version, sha256):
     # Une ancienne offre peut subsister dans un cache après son retrait de GitHub.
     if key == "rustapps":
-        require(version != "1.2.2" and
-                sha256 != "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
+        require(version not in WITHDRAWN_RUSTAPPS and (sha256 or "").lower() not in WITHDRAWN_RUSTAPPS.values(),
                 "Publication RustApps retirée pour vérification de sécurité. Relancez la recherche.")
+        require(re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version),
+                "Numéro de version RustApps incorrect.")
+
+
+def rustapps_repair_version(plan):
+    """Seul le programme de bureau peut manquer sur une installation MSI du compte."""
+    require(plan["app"] == "rustapps" and plan["before"] is None and plan.get("native"),
+            "Une application installée et fermée est nécessaire.")
+    check_rustapps_release("rustapps", plan["version"], plan["sha256"])
+    app = APPS["rustapps"]
+    version = registration("rustapps")
+    require(isinstance(version, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+            and rustify_msi().installed_version(MSI["rustapps"]) == version,
+            "Installation MSI de RustApps non confirmée.")
+    require(tuple(map(int, plan["version"].split("."))) > tuple(map(int, version.split("."))),
+            "La réparation exige une version de RustApps strictement supérieure.")
+    require(digest(app.target / app.exe) is None, "L’installation de RustApps a changé.")
+    for name in ("rustapps-cli.exe", "self-update.ps1", "RustPilot/rustpilot.exe",
+                 "RustPilot/RustApps-Update.exe", "RustPilot/MicrosoftEdgeWebview2Setup.exe",
+                 "RustPilot/Python-Tcl-Tk.txt"):
+        path = app.target / name
+        plain(path)
+        require(path.is_file() and path.stat().st_size, "Autres composants RustApps absents ou vides.")
+    require(not original_busy("RustApps,rustapps-cli"), "Session RustApps ou CLI active.")
+    return version
 
 
 def release(key, data):
@@ -1203,6 +1233,11 @@ def install_native(plan, path):
     plain(program)
     require(not status(key)["running"], "L’application a été rouverte. Installation suspendue.")
     require(digest(program) == plan["before"], "L’installation a changé pendant le téléchargement.")
+    if "repair_version" in plan:
+        # Revérifier sous verrou après le téléchargement, avant de confier le MSI à Windows.
+        require(os.environ.get("RUSTPILOT_CLOSED_ONLY") == "1"
+                and rustapps_repair_version(plan) == plan["repair_version"],
+                "L’installation de RustApps a changé pendant le téléchargement.")
     if plan["before"]:
         require(disk_version(key) == plan["disk_version"], "La version installée a changé.")
     if key == "rustify":
@@ -1498,7 +1533,9 @@ def main():
                 not os.environ.get("RUSTPILOT_UPDATE_STARTUP"), "Mode de mise à jour incompatible.")
         with locked(args.app):
             plan = fetch(args.app)
-        require(not plan["running"] and not plan["install"], "Une application installée et fermée est nécessaire.")
+        require(not plan["running"], "Une application installée et fermée est nécessaire.")
+        if plan["install"]:
+            plan["repair_version"] = rustapps_repair_version(plan)
         os.environ["RUSTPILOT_CLOSED_ONLY"] = "1"
         apply(plan, lambda *args: None, threading.Event())
         with locked(args.app):

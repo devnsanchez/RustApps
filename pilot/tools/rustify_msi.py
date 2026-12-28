@@ -35,7 +35,7 @@ def installed_version(upgrade):
     size = w.DWORD(len(version))
     _check(info(product, "VersionString", version, ct.byref(size)))
     if related("{" + upgrade + "}", 0, 1, product) != 259:
-        raise RuntimeError("Plusieurs installations MSI de RustIfy détectées.")
+        raise RuntimeError("Plusieurs installations MSI du même produit détectées.")
     return version.value
 
 

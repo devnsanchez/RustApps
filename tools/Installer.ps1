@@ -1,11 +1,12 @@
 ﻿[CmdletBinding()]
 param(
     [ValidatePattern('^\d{1,3}\.\d{1,3}\.\d{1,5}$')]
-    [string]$Version = '1.2.4',
+    [string]$Version = '1.2.5',
     [string]$Dist = (Join-Path $PSScriptRoot '..\dist'),
     [string]$Wix = (Join-Path $PSScriptRoot '..\target\wix\tools\net6.0\any\wix.dll')
 )
 $ErrorActionPreference = 'Stop'
+if ([version]$Version -in [version]'1.2.2', [version]'1.2.4') { throw 'Version de RustApps retirée.' }
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $Dist = (Resolve-Path -LiteralPath $Dist).Path
 foreach ($file in 'RustApps.exe','rustapps-cli.exe','rustpilot.exe','RustApps-Update.exe','Python-Tcl-Tk.txt') {

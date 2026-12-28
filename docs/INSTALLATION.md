@@ -2,7 +2,7 @@
 
 ## Utiliser le paquet Windows
 
-Ouvrez **RustApps-1.2.4-x64.msi** sous votre session Windows 64 bits. Lancez ensuite **RustApps** depuis le menu Démarrer. Les deux exécutables sont placés dans `%LOCALAPPDATA%\Programs\RustApps`. L’interface utilise le runtime Microsoft Edge WebView2, installé à la première ouverture si nécessaire avec le programme Microsoft signé. Une connexion internet est requise. Le paquet ne contient aucun dépôt personnel, identifiant, profil ni configuration Codex.
+Ouvrez **RustApps-1.2.5-x64.msi** sous votre session Windows 64 bits. Lancez ensuite **RustApps** depuis le menu Démarrer. Les deux exécutables sont placés dans `%LOCALAPPDATA%\Programs\RustApps`. L’interface utilise le runtime Microsoft Edge WebView2, installé à la première ouverture si nécessaire avec le programme Microsoft signé. Une connexion internet est requise. Le paquet ne contient aucun dépôt personnel, identifiant, profil ni configuration Codex.
 
 La commande de l’interface en ligne de commande est `%LOCALAPPDATA%\Programs\RustApps\rustapps-cli.exe`. Le MSI ne modifie ni le PATH ni un pilote RustPilot existant.
 
@@ -18,7 +18,7 @@ Dans PowerShell, rendez-vous dans le dossier contenant le nouveau MSI. Remplacez
 
 ```powershell
 $outil = Join-Path $env:LOCALAPPDATA 'Programs\RustApps\self-update.ps1'
-$paquet = '.\RustApps-1.2.4-x64.msi'
+$paquet = '.\RustApps-1.2.5-x64.msi'
 $empreinte = Read-Host "Empreinte SHA-256 de référence"
 & $outil -Package $paquet -Sha256 $empreinte
 ```
@@ -35,22 +35,19 @@ L’utilitaire refuse de poursuivre si un processus RustApps ou rustapps-cli est
 
 ## Vérifier la distribution
 
-La fabrication Windows prépare un brouillon. Une compilation réussie ne suffit pas pour publier. La version 1.2.2 a été retirée. Ne réutilisez ni son paquet ni ses anciennes offres.
+La fabrication Windows prépare un brouillon. Une compilation réussie ne suffit pas pour publier. Les versions 1.2.2 et 1.2.4 ont été retirées après des détections Microsoft Defender. Ne restaurez pas leur exécutable et ne créez pas d’exclusion antivirus. Si Windows a conservé l’inscription MSI sans le programme, installez une version vérifiée strictement supérieure. Les profils et les applications gérées restent en place.
 
 1. Relevez l’empreinte SHA-256 de la fabrication, comparez-la à celle du brouillon et du MSI téléchargé. Extrayez le cabinet et ses sept fichiers avec 7-Zip, hors installation. Conservez les noms internes WiX et examinez les données de confidentialité, y compris les conteneurs imbriqués.
-2. Lancez `tools/Test-Release.ps1 -Msi $msi -Version $version -Sha256 $empreinte -Extracted $dossier` depuis PowerShell 7 sur un poste Windows protégé par Defender. Le dossier contient uniquement les sept fichiers extraits. Le script contrôle le MSI, la signature du programme Microsoft, les empreintes des fichiers et les événements de chaque analyse.
+2. Lancez `tools/Test-Release.ps1 -Msi $msi -Version $version -Sha256 $empreinte -Extracted $dossier` depuis PowerShell 7 sur un poste Windows protégé par Defender. Le dossier contient uniquement les sept fichiers extraits. Le script contrôle le MSI, la signature du programme Microsoft, les empreintes des fichiers et les événements de chaque analyse. Conservez les empreintes du MSI et de RustApps.exe avec la version des signatures Defender. Refaites le contrôle avant publication et après une mise à jour des signatures.
 3. En cas de succès, lancez le workflow **Paquet Windows** sur la même révision avec `verified_sha256` égal à l’empreinte vérifiée. Le poste jetable contrôle la mise à niveau depuis la 1.2.1, le maintien du profil, le chargement de l’accueil et la détection des trois dépôts renommés.
 4. Une alerte ou une vérification incomplète bloque la diffusion. Contrôlez de nouveau la révision, le contenu et l’empreinte du brouillon juste avant de publier le même MSI. Toute autre fabrication nécessite un nouveau contrôle.
 
 ## Recréer le MSI
 
-Utilisez PowerShell 7, Rust avec la cible Windows x64 MSVC et WiX Toolset 5. Depuis la racine du dépôt, compilez les deux exécutables dans un dossier de sortie distinct. Le script remplace les préfixes locaux à la compilation et refuse de livrer des exécutables contenant encore un chemin du profil Windows.
+Utilisez PowerShell 7, Rust avec la cible Windows x64 MSVC et WiX Toolset 5. Depuis la racine du dépôt, exécutez la fabrication complète dans un répertoire de sortie vide.
 
 ```powershell
-$binaires = @(& .\tools\Build-PrivateRelease.ps1)
-$dossier = [IO.Path]::GetDirectoryName($binaires[0])
-$paquet = & .\tools\Installer.ps1 -Version 1.2.4 -Dist $dossier
-Copy-Item -LiteralPath $paquet.Installer, "$($paquet.Installer).sha256" -Destination .\dist
+.\tools\Build-Update.ps1
 ```
 
-Le script recherche `target\wix\tools\net6.0\any\wix.dll`, puis `wix.exe` dans le PATH. On peut également préciser `-Wix` pour indiquer un autre chemin vers la bibliothèque de l’outil. Créez le dossier `dist` s’il est absent avant la copie. Incrémentez l’un des trois premiers champs de version MSI à chaque publication. Conservez l’UpgradeCode et les GUID des composants pour les mises à niveau.
+Le script vérifie la signature de l’installateur Microsoft WebView2 et intègre son SHA-256 dans RustApps. Si le runtime manque au premier démarrage, RustApps vérifie ce fichier et le verrouille en lecture pendant son utilisation. Une compilation de développement sans empreinte exige que WebView2 soit déjà installé. Le MSI se trouve dans `update-out`. Incrémentez l’un des trois premiers champs de version MSI à chaque publication. Conservez l’UpgradeCode et les GUID des composants pour les mises à niveau.

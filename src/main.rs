@@ -121,6 +121,25 @@ fn suite_icons() -> String {
     css
 }
 
+// Le MSI est installé dans le profil. Ne jamais démarrer un EXE remplacé après installation.
+fn verified_bootstrap(path: &Path, expected: Option<&str>) -> Result<std::fs::File> {
+    use sha2::{Digest, Sha256};
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+    let expected = expected.ok_or_else(|| anyhow::anyhow!("Installez Microsoft Edge WebView2."))?;
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)?;
+    let mut digest = Sha256::new();
+    std::io::copy(&mut file, &mut digest)?;
+    anyhow::ensure!(
+        hex::encode(digest.finalize()) == expected,
+        "Installateur WebView2 modifié. Réinstallez RustApps depuis le MSI vérifié."
+    );
+    Ok(file)
+}
+
 fn ensure_runtime() -> Result<()> {
     use std::os::windows::process::CommandExt;
     if cfg!(test) || std::env::var_os("RUSTAPPS_DATA").is_some() || wry::webview_version().is_ok() {
@@ -136,6 +155,7 @@ fn ensure_runtime() -> Result<()> {
         "Installez le runtime Microsoft Edge WebView2."
     );
     let setup = dir.join(r"RustPilot\MicrosoftEdgeWebview2Setup.exe");
+    let _guard = verified_bootstrap(&setup, option_env!("RUSTAPPS_WEBVIEW2_SHA256"))?;
     let result = std::process::Command::new(setup)
         .args(["/silent", "/install"])
         .creation_flags(0x08000000)
@@ -342,6 +362,22 @@ fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn webview_bootstrap_requires_a_build_digest_and_stays_locked() -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("bootstrap.bin");
+        let expected = hex::encode(Sha256::digest(b"original"));
+        std::fs::write(&path, b"original")?;
+        assert!(verified_bootstrap(&path, None).is_err());
+        let guard = verified_bootstrap(&path, Some(&expected))?;
+        assert!(std::fs::write(&path, b"modified").is_err());
+        drop(guard);
+        std::fs::write(&path, b"modified")?;
+        assert!(verified_bootstrap(&path, Some(&expected)).is_err());
+        Ok(())
+    }
+
     #[test]
     fn suite_pngs_are_unique_and_bundled_offline() {
         let css = suite_icons();

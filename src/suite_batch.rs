@@ -559,14 +559,30 @@ mod tests {
     fn withdrawn_rustapps_msi_cannot_be_offered_from_the_cache_or_pilot() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let db = Db::open(dir.path())?;
-        let mut p = plan("rustapps");
-        p["version"] = json!("1.2.2");
-        p["asset"] = json!("RustApps-1.2.2-x64.msi");
-        set_url(&mut p);
-        assert!(native("rustapps", &p).is_err());
-        p["state"] = json!("available");
-        db.set(KEY, &json!({"rustapps":p}))?;
-        assert!(snapshot(&db)?["rustapps"].is_null());
+        for (version, hash) in [
+            (
+                "1.2.2",
+                "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
+            ),
+            (
+                "1.2.4",
+                "f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50",
+            ),
+        ] {
+            for (offered, digest) in [(version, "a".repeat(64)), ("1.2.5", hash.to_owned())] {
+                let mut p = plan("rustapps");
+                p["version"] = json!(offered);
+                p["asset"] = json!(format!("RustApps-{offered}-x64.msi"));
+                p["sha256"] = json!(digest);
+                set_url(&mut p);
+                assert!(native("rustapps", &p).is_err());
+                assert!(!personal::release_metadata("rustapps", &p));
+                assert!(!personal::withdrawn("luma", &p));
+                p["state"] = json!("available");
+                db.set(KEY, &json!({"rustapps":p}))?;
+                assert!(snapshot(&db)?["rustapps"].is_null());
+            }
+        }
         Ok(())
     }
 

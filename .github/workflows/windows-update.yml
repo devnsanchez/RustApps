@@ -52,13 +52,16 @@ jobs:
           if ($LASTEXITCODE) { throw 'Échec des tests de la bibliothèque' }
           cargo test --release --locked --lib --target x86_64-pc-windows-msvc -- suite_identity::tests:: suite_batch::tests:: pilot::update_tests:: shelf::tests:: home::tests:: personal::tests:: launch::tests:: inventory::tests:: inventory::suite::tests::
           if ($LASTEXITCODE) { throw 'Échec des tests des mises à jour' }
+          cargo test --release --locked --bin RustApps --target x86_64-pc-windows-msvc -- tests::webview_bootstrap_requires_a_build_digest_and_stays_locked --exact
+          if ($LASTEXITCODE) { throw 'Échec du contrôle de l’installateur WebView2' }
       - name: Préparer les fichiers Windows x64
         run: |
           $ErrorActionPreference = 'Stop'
-          ./tools/Build-Update.ps1
-          if ($LASTEXITCODE) { throw 'Échec de la construction' }
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version invalide' }
+          if (([version]$version).ToString(3) -in '1.2.2','1.2.4') { throw 'Version retirée' }
+          ./tools/Build-Update.ps1
+          if ($LASTEXITCODE) { throw 'Échec de la construction' }
           $out = (Resolve-Path update-out).Path
           $files = @(Get-ChildItem -LiteralPath $out -File -Recurse -Force)
           $paths = @($files | ForEach-Object { [IO.Path]::GetRelativePath($out, $_.FullName).Replace('\','/') })
@@ -84,7 +87,10 @@ jobs:
           if ($LASTEXITCODE) { throw 'Vérification de la branche impossible' }
           if ($head -ne $env:GITHUB_SHA) { Write-Host 'Révision remplacée sur main.'; exit 0 }
           $notes = "Installez RustApps pour votre compte Windows x64. RustApps peut également vérifier et installer cette version."
-          if ($env:VERSION -eq '1.2.2') { throw 'Version retirée' }
+          if ((Get-FileHash -LiteralPath $env:ASSET -Algorithm SHA256).Hash -in @(
+            '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
+            'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50'
+          )) { throw 'MSI retiré' }
           gh release create $tag $env:ASSET --target $env:GITHUB_SHA --draft --title "RustApps $env:VERSION · Windows x64" --notes $notes
           if ($LASTEXITCODE) { throw 'Préparation du brouillon interrompue' }
   verify:

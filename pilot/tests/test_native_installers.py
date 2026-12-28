@@ -53,8 +53,10 @@ class NativeInstallerTests(unittest.TestCase):
                     u.release(key, duplicate)
 
     def test_withdrawn_rustapps_release_is_never_an_offer_or_installable(self):
-        flagged = "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e"
-        for version, sha in (("1.2.2", "b" * 64), ("1.2.3", flagged)):
+        withdrawn = ("86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
+                     "f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50")
+        for version, sha in (("1.2.2", "b" * 64), ("1.2.4", "b" * 64),
+                             ("1.2.5", withdrawn[0]), ("1.2.5", withdrawn[1])):
             data = publication("rustapps", version)
             data["assets"][0]["digest"] = "sha256:" + sha
             with self.subTest(version=version), self.assertRaisesRegex(RuntimeError, "retirée"):
@@ -64,6 +66,92 @@ class NativeInstallerTests(unittest.TestCase):
                                      self.root / data["assets"][0]["name"])
         self.run.assert_not_called()
         self.assertEqual(u.release("rustapps", publication("rustapps", "1.2.1"))["version"], "1.2.1")
+        with self.assertRaises(RuntimeError):
+            u.release("rustapps", publication("rustapps", "1.2.04"))
+
+    def prepare_missing_desktop(self):
+        app = replace(u.APPS["rustapps"], target=self.root / "Programs/RustApps")
+        self.enterContext(patch.dict(u.APPS, rustapps=app))
+        (app.target / "RustPilot").mkdir(parents=True)
+        for name in ("rustapps-cli.exe", "self-update.ps1", "RustPilot/rustpilot.exe",
+                     "RustPilot/RustApps-Update.exe", "RustPilot/MicrosoftEdgeWebview2Setup.exe",
+                     "RustPilot/Python-Tcl-Tk.txt"):
+            (app.target / name).write_bytes(b"fixture")
+        self.enterContext(patch.dict(u.os.environ))
+        self.enterContext(patch.object(sys, "argv", ["updater", "rustapps", "--install-closed"]))
+        self.output = self.enterContext(patch.object(sys, "stdout", io.StringIO()))
+        self.status = self.enterContext(patch.object(u, "status", return_value={"running": False}))
+        self.busy = self.enterContext(patch.object(u, "original_busy", return_value=False))
+        self.registration = self.enterContext(patch.object(u, "registration", return_value="1.2.4"))
+        self.msi = self.enterContext(patch.object(u, "rustify_msi")).return_value.installed_version
+        self.msi.return_value = "1.2.4"
+        self.enterContext(patch.object(u, "latest", return_value=publication("rustapps", "1.2.5")))
+        self.enterContext(patch.object(u, "disk_version", return_value="1.2.5"))
+        self.enterContext(patch.object(u, "request", return_value=io.BytesIO(b"abc")))
+        self.enterContext(patch.object(u, "reopen", side_effect=AssertionError("Réouverture imprévue")))
+        self.run.side_effect = None
+        return app.target
+
+    def test_closed_repair_upgrades_registered_rustapps_without_reopening(self):
+        base = self.prepare_missing_desktop()
+        def command(path, *args, **kwargs):
+            if path == u.PILOT:
+                self.assertEqual(args, ("list", "rustapps", "state"))
+            elif path.name == "powershell.exe":
+                self.assertNotIn("RP_MSI", kwargs["env"])
+                return "{" + u.MSI["rustapps"] + "}\n1.2.5"
+            else:
+                self.assertEqual(path.name, "msiexec.exe")
+                self.assertEqual(args[0], "/i")
+                self.assertIn("/qn", args)
+                self.assertIn("/norestart", args)
+                self.assertEqual(args[1].read_bytes(), b"abc")
+                self.registration.return_value = "1.2.5"
+                (base / "RustApps.exe").write_bytes(b"new")
+        self.run.side_effect = command
+        u.main()
+        self.assertEqual(json.loads(self.output.getvalue()),
+                         dict(app="rustapps", installed=True, version="1.2.5"))
+        self.assertEqual(self.msi.call_count, 2)
+        self.msi.assert_called_with(u.MSI["rustapps"])
+        self.assertEqual(self.busy.call_count, 2)
+        self.busy.assert_called_with("RustApps,rustapps-cli")
+
+    def test_closed_repair_rejects_new_install_downgrade_and_incomplete_components(self):
+        base = self.prepare_missing_desktop()
+        with patch.object(u, "apply") as apply:
+            for user, msi in ((None, None), ("1.2.4", None), ("1.2.4", "1.2.3"),
+                              ("1.2.5", "1.2.5"), ("1.2.6", "1.2.6"), ("?", "?")):
+                self.registration.return_value = user
+                self.msi.return_value = msi
+                with self.subTest(user=user, msi=msi), self.assertRaises(RuntimeError):
+                    u.main()
+            self.registration.return_value = self.msi.return_value = "1.2.4"
+            self.status.return_value = {"running": True}
+            with self.assertRaises(RuntimeError):
+                u.main()
+            self.status.return_value = {"running": False}
+            self.busy.return_value = True
+            with self.assertRaisesRegex(RuntimeError, "CLI active"):
+                u.main()
+            self.busy.return_value = False
+            (base / "rustapps-cli.exe").unlink()
+            with self.assertRaisesRegex(RuntimeError, "composants"):
+                u.main()
+            for key in u.APPS.keys() - {"rustapps"}:
+                with self.subTest(key=key), patch.object(sys, "argv", ["updater", key, "--install-closed"]), \
+                     patch.object(u, "fetch", return_value=dict(app=key, running=False, install=True)), \
+                     self.assertRaises(RuntimeError):
+                    u.main()
+            apply.assert_not_called()
+
+    def test_closed_repair_rechecks_msi_after_download(self):
+        self.prepare_missing_desktop()
+        self.msi.side_effect = ["1.2.4", None]
+        with patch.object(u, "validate_installer") as validate, self.assertRaisesRegex(RuntimeError, "MSI"):
+            u.main()
+        validate.assert_called_once()
+        self.run.assert_called_once_with(u.PILOT, "list", "rustapps", "state")
 
     def test_stale_receipt_after_restore_does_not_mask_a_verified_upgrade(self):
         for key in ("luma", "sillage", "chroma", "rustapps"):

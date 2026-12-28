@@ -1,6 +1,6 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param()
+param([ValidatePattern('\A[a-f0-9]{64}\z')][string]$WebViewHash)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -34,6 +34,8 @@ $info.Environment['CARGO_TARGET_DIR'] = $target
 $info.Environment['CARGO_ENCODED_RUSTFLAGS'] = $flags -join [char]31
 $info.Environment['RUSTC_WRAPPER'] = ''
 $info.Environment['RUSTC_WORKSPACE_WRAPPER'] = ''
+if ($WebViewHash) { $info.Environment['RUSTAPPS_WEBVIEW2_SHA256'] = $WebViewHash }
+else { [void]$info.Environment.Remove('RUSTAPPS_WEBVIEW2_SHA256') }
 foreach ($arg in 'build', '--locked', '--release', '--bins', '--target', $triple) { $info.ArgumentList.Add($arg) }
 $build = [Diagnostics.Process]::Start($info)
 try {

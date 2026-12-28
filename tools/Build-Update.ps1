@@ -16,19 +16,25 @@ try {
     $package = ($metadata | ConvertFrom-Json).packages | Where-Object { $_.name -eq 'rustapps' }
     $version = $package.version
     if ($version -notmatch '^\d{1,3}\.\d{1,3}\.\d{1,5}$') { throw 'Version MSI invalide.' }
-    $files = @(& (Join-Path $PSScriptRoot 'Build-PrivateRelease.ps1'))
-    if ($files.Count -ne 2) { throw 'Les deux exécutables vérifiés sont requis.' }
-    $bin = [IO.Path]::GetDirectoryName($files[0])
-
-    & (Join-Path $PSScriptRoot 'Build-Pilot.ps1') -Dist $bin
-
-    $bootstrap = Join-Path $bin 'MicrosoftEdgeWebview2Setup.exe'
+    # Lier le programme de démarrage au fichier Microsoft vérifié lors de cette fabrication.
+    $bootstrapDir = Join-Path $target ("webview-" + [guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($bootstrapDir)
+    $bootstrap = Join-Path $bootstrapDir 'MicrosoftEdgeWebview2Setup.exe'
     Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap -MaximumRetryCount 3
-    $signature = Get-AuthenticodeSignature -LiteralPath $bootstrap
-    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation, O=Microsoft Corporation,' -or
-        (Get-Item -LiteralPath $bootstrap).VersionInfo.FileDescription -ne 'Microsoft Edge Update Setup') {
-        throw 'Signature de Microsoft Edge WebView2 non vérifiée.'
-    }
+    $guard = [IO.File]::Open($bootstrap, 'Open', 'Read', 'Read')
+    try {
+        $signature = Get-AuthenticodeSignature -LiteralPath $bootstrap
+        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation, O=Microsoft Corporation,' -or
+            (Get-Item -LiteralPath $bootstrap).VersionInfo.FileDescription -ne 'Microsoft Edge Update Setup') {
+            throw 'Signature de Microsoft Edge WebView2 non vérifiée.'
+        }
+        $webviewHash = (Get-FileHash -InputStream $guard -Algorithm SHA256).Hash.ToLowerInvariant()
+        $files = @(& (Join-Path $PSScriptRoot 'Build-PrivateRelease.ps1') -WebViewHash $webviewHash)
+        if ($files.Count -ne 2) { throw 'Les deux exécutables vérifiés sont requis.' }
+        $bin = [IO.Path]::GetDirectoryName($files[0])
+        Copy-Item -LiteralPath $bootstrap -Destination $bin
+    } finally { $guard.Dispose() }
+    & (Join-Path $PSScriptRoot 'Build-Pilot.ps1') -Dist $bin
 
     # Utiliser la version validée de WiX sans modifier les outils globaux de la machine.
     $tools = Join-Path $target ("wix-ci-" + [guid]::NewGuid().ToString('N'))

@@ -7,6 +7,10 @@ param(
     [switch]$Silent
 )
 $ErrorActionPreference='Stop'
+if ($Sha256 -in @(
+    '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
+    'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50'
+)) { throw 'MSI RustApps retiré. Installation refusée.' }
 $upgradeCode='{D5659D19-E1EC-4407-B0E6-CF8A8CF8FB78}'
 $installed=Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\RustApps\Installer' -Name Version -ErrorAction SilentlyContinue
 if (!$installed) { $installed='0.0.0' }
@@ -37,6 +41,7 @@ try {
     $identity=Get-PackageIdentity $msi
     if ($identity.ProductName -ne 'RustApps' -or $identity.Manufacturer -ne 'RustApps' -or $identity.UpgradeCode -ne $upgradeCode) { throw 'Paquet étranger à RustApps.' }
     $next=[version]$identity.ProductVersion
+    if ($next.ToString(3) -in '1.2.2','1.2.4') { throw 'Version RustApps retirée. Installation refusée.' }
     if ($next -le [version]$installed) { throw 'La version proposée doit être plus récente que la version installée.' }
     $active=@(Get-Process -Name RustApps,rustapps-cli -ErrorAction SilentlyContinue)
     $result=[ordered]@{VersionActuelle=$installed; VersionProposee=$next.ToString(); ProcessusActifs=$active.Count; Applique=$false}
