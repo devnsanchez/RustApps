@@ -48,6 +48,13 @@ try {
     foreach ($name in 'RustApps.exe', 'rustapps-cli.exe', "RustApps-$version-x64.msi") {
         Copy-Item -LiteralPath (Join-Path $bin $name) -Destination $out
     }
+    # La sortie tabulaire de PowerShell peut tronquer l’empreinte sur le serveur.
+    # Comparer la copie à la sortie WiX et imprimer les 64 chiffres avant envoi.
+    $package = "RustApps-$version-x64.msi"
+    $digest = (Get-FileHash -LiteralPath (Join-Path $out $package) -Algorithm SHA256).Hash.ToLowerInvariant()
+    $expected = (Get-Content -LiteralPath (Join-Path $bin "$package.sha256") -Raw -Encoding ascii).TrimEnd()
+    if ($expected -cne "$digest  $package") { throw 'Copie du MSI non conforme.' }
+    Write-Host "MSI SHA256 $digest"
 } finally {
     Pop-Location
 }
