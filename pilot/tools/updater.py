@@ -460,6 +460,7 @@ def latest(key):
 
 WITHDRAWN_RUSTAPPS = {
     "1.2.2": "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
+    "1.2.3": "a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7",
     "1.2.4": "f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50",
 }
 

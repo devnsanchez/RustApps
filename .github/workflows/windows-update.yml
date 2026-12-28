@@ -53,13 +53,13 @@ jobs:
           cargo test --release --locked --lib --target x86_64-pc-windows-msvc -- suite_identity::tests:: suite_batch::tests:: pilot::update_tests:: shelf::tests:: home::tests:: personal::tests:: launch::tests:: inventory::tests:: inventory::suite::tests::
           if ($LASTEXITCODE) { throw 'Échec des tests des mises à jour' }
           cargo test --release --locked --bin RustApps --target x86_64-pc-windows-msvc -- tests::webview_bootstrap_requires_a_build_digest_and_stays_locked --exact
-          if ($LASTEXITCODE) { throw 'Échec du contrôle de l’installateur WebView2' }
+          if ($LASTEXITCODE) { throw 'Échec de la vérification WebView2' }
       - name: Préparer les fichiers Windows x64
         run: |
           $ErrorActionPreference = 'Stop'
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version invalide' }
-          if (([version]$version).ToString(3) -in '1.2.2','1.2.4') { throw 'Version retirée' }
+          if (([version]$version).ToString(3) -in '1.2.2','1.2.3','1.2.4') { throw 'Version retirée' }
           ./tools/Build-Update.ps1
           if ($LASTEXITCODE) { throw 'Échec de la construction' }
           $out = (Resolve-Path update-out).Path
@@ -89,6 +89,7 @@ jobs:
           $notes = "Installez RustApps pour votre compte Windows x64. RustApps peut également vérifier et installer cette version."
           if ((Get-FileHash -LiteralPath $env:ASSET -Algorithm SHA256).Hash -in @(
             '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
+            'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
             'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50'
           )) { throw 'MSI retiré' }
           gh release create $tag $env:ASSET --target $env:GITHUB_SHA --draft --title "RustApps $env:VERSION · Windows x64" --notes $notes

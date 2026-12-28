@@ -180,10 +180,14 @@ pub(crate) fn native_metadata(info: &Value) -> bool {
 }
 
 pub(crate) fn withdrawn(id: &str, info: &Value) -> bool {
-    const WITHDRAWN: [(&str, &str); 2] = [
+    const WITHDRAWN: [(&str, &str); 3] = [
         (
             "1.2.2",
             "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
+        ),
+        (
+            "1.2.3",
+            "a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7",
         ),
         (
             "1.2.4",

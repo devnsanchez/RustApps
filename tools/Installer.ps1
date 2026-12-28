@@ -6,7 +6,7 @@ param(
     [string]$Wix = (Join-Path $PSScriptRoot '..\target\wix\tools\net6.0\any\wix.dll')
 )
 $ErrorActionPreference = 'Stop'
-if ([version]$Version -in [version]'1.2.2', [version]'1.2.4') { throw 'Version de RustApps retirée.' }
+if ([version]$Version -in [version]'1.2.2', [version]'1.2.3', [version]'1.2.4') { throw 'Version de RustApps retirée.' }
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $Dist = (Resolve-Path -LiteralPath $Dist).Path
 foreach ($file in 'RustApps.exe','rustapps-cli.exe','rustpilot.exe','RustApps-Update.exe','Python-Tcl-Tk.txt') {

@@ -14,7 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import updater as u
 
 
-def publication(key, version="1.2.3"):
+def publication(key, version=None):
+    if version is None:
+        version = "1.2.5" if key == "rustapps" else "1.2.3"
     tag = "v" + version if key in ("rustmeeter", "rustify") else "windows-" + "c" * 40
     name = {
         "rustapps": f"RustApps-{version}-x64.msi",
@@ -44,8 +46,8 @@ class NativeInstallerTests(unittest.TestCase):
             with self.subTest(key=key):
                 remote = u.release(key, publication(key))
                 self.assertTrue(remote["native"])
-                self.assertFalse(u.newer(key, remote, "1.2.3", {}, "local"))
-                self.assertFalse(u.newer(key, remote, "1.2.4", {}, "local"))
+                self.assertFalse(u.newer(key, remote, remote["version"], {}, "local"))
+                self.assertFalse(u.newer(key, remote, "1.2.6", {}, "local"))
                 self.assertTrue(u.newer(key, remote, "1.2.2", {}, "local"))
                 duplicate = publication(key)
                 duplicate["assets"] *= 2
@@ -54,9 +56,10 @@ class NativeInstallerTests(unittest.TestCase):
 
     def test_withdrawn_rustapps_release_is_never_an_offer_or_installable(self):
         withdrawn = ("86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
+                     "a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7",
                      "f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50")
-        for version, sha in (("1.2.2", "b" * 64), ("1.2.4", "b" * 64),
-                             ("1.2.5", withdrawn[0]), ("1.2.5", withdrawn[1])):
+        for version, sha in (("1.2.2", "b" * 64), ("1.2.3", "b" * 64), ("1.2.4", "b" * 64),
+                             *(("1.2.5", digest) for digest in withdrawn)):
             data = publication("rustapps", version)
             data["assets"][0]["digest"] = "sha256:" + sha
             with self.subTest(version=version), self.assertRaisesRegex(RuntimeError, "retirée"):
@@ -161,7 +164,7 @@ class NativeInstallerTests(unittest.TestCase):
                 self.assertTrue(u.newer(key, remote, "1.2.1", last, "b" * 64))
                 self.assertTrue(u.newer(key, remote, "1.2.1.0", last, "b" * 64))
                 self.assertFalse(u.newer(key, remote, "1.2.1", last, "a" * 64))
-                for disk in (None, "?", "1.2.1-rc", "1.2.3", "1.2.4"):
+                for disk in (None, "?", "1.2.1-rc", remote["version"], "1.2.6"):
                     self.assertFalse(u.newer(key, remote, disk, last, "b" * 64))
 
     def test_renamed_programs_preserve_earlier_installations(self):
@@ -349,7 +352,7 @@ class NativeInstallerTests(unittest.TestCase):
                  patch.object(u, "fetch") as fetch, patch.object(u.time, "sleep") as pause:
                 plan = dict(u.release(key, publication(key)), current=False, migration=True,
                             pending=False, before="local")
-                for version in ("1.2.3", "1.2.4"):
+                for version in (plan["version"], "1.2.6"):
                     fetch.return_value = dict(plan, disk_version=version)
                     u.startup(key)
                 window.assert_not_called()
