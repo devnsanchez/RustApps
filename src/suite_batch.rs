@@ -98,6 +98,12 @@ fn merge_progress(row: &mut Value, receipt: &Value, time: u64) {
 fn snapshot(db: &Db) -> Result<Value> {
     let mut set = db.get(KEY)?;
     for &id in &IDS {
+        // Discard offers from an old repository, but continue following jobs in progress.
+        if matches!(set[id]["state"].as_str(), Some("current" | "available"))
+            && set[id]["repo"] != pilot::repository(id)?
+        {
+            set[id] = Value::Null;
+        }
         if active(&set[id]) {
             merge_progress(
                 &mut set[id],
@@ -195,7 +201,7 @@ fn native(id: &str, p: &Value) -> Result<Value> {
         p["app"] == id && p["repo"] == pilot::repository(id)?,
         "Réponse RustPilot inattendue."
     );
-    let mut row = json!({"id":id, "currentVersion":p["disk_version"], "version":p["version"],
+    let mut row = json!({"id":id, "repo":p["repo"], "currentVersion":p["disk_version"], "version":p["version"],
         "running":p["running"], "commit":p["commit"], "managed":false, "checked":now()});
     if p["install"] == true || p["migration"] == true {
         row["state"] = json!("missing");
@@ -214,6 +220,10 @@ fn native(id: &str, p: &Value) -> Result<Value> {
         row["state"] = json!("manual");
         row["message"] = json!("Utilisez l’assistant de cette version de RustPilot.");
     } else {
+        ensure!(
+            personal::pilot_origin(id, p),
+            "Origine de la mise à jour incorrecte."
+        );
         let sha = required(p, "sha256")?;
         let before = required(p, "before")?;
         let commit = required(p, "commit")?;
@@ -482,16 +492,46 @@ pub(crate) fn dispatch(root: &Path, db: &Db, cmd: &str, p: &Value) -> Result<Val
 mod tests {
     use super::*;
 
+    fn set_url(plan: &mut Value) {
+        let text = |field: &str| plan[field].as_str().unwrap();
+        plan["url"] = json!(format!(
+            "https://github.com/devnsanchez/{}/releases/download/{}/{}",
+            text("repo"),
+            text("tag"),
+            text("asset")
+        ));
+    }
+
     fn plan(id: &str) -> Value {
-        json!({"app":id,"repo":pilot::repository(id).unwrap(),"version":"1.0.4","disk_version":"1.0.4",
+        let mut p = json!({"app":id,"repo":pilot::repository(id).unwrap(),"version":"1.0.4","disk_version":"1.0.4",
                "current":false,"pending":false,"batch_protocol":1,"sha256":"a".repeat(64),
-               "before":"b".repeat(64),"commit":"c".repeat(40),"running":true,"size":12345})
+               "tag":format!("windows-{}", "c".repeat(40)), "asset":format!("RustPilot-{id}-1.0.4-windows-x64.msi"),
+               "before":"b".repeat(64),"commit":"c".repeat(40),"running":true,"size":12345});
+        set_url(&mut p);
+        p
+    }
+
+    #[test]
+    fn offers_from_previous_repository_are_not_reused() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(dir.path())?;
+        let mut row = native("luma", &plan("luma"))?;
+        for old in [Value::Null, json!("luma-plex")] {
+            row["repo"] = old;
+            db.set(KEY, &json!({"luma":row}))?;
+            assert!(snapshot(&db)?["luma"].is_null());
+        }
+        let mut p = plan("luma");
+        p["url"] = json!(p["url"].as_str().unwrap().replace("RustFlix", "luma-plex"));
+        assert!(native("luma", &p).is_err());
+        Ok(())
     }
 
     #[test]
     fn single_click_is_bound_to_an_empty_destination_and_an_exact_release() -> Result<()> {
         let mut p = plan("dorion");
         p["asset"] = json!("RustPilot-dorion-1.0.4-windows-x64-setup.exe");
+        set_url(&mut p);
         p["native"] = json!(true);
         p["install"] = json!(true);
         p["migration"] = json!(false);
@@ -528,6 +568,7 @@ mod tests {
         p["asset"] = json!(format!("RustApps-{next}-x64.msi"));
         p["tag"] = json!(format!("windows-{}", "c".repeat(40)));
         p["close_pid"] = json!(42);
+        set_url(&mut p);
         let row = native("rustapps", &p)?;
         assert!(automatic_job(&row, false, true, false).is_none());
         assert!(automatic_job(&row, true, false, false).is_none());
@@ -564,12 +605,14 @@ mod tests {
         ] {
             let mut changed = p.clone();
             changed[field] = value;
+            set_url(&mut changed);
             let row = native("rustapps", &changed)?;
             assert!(automatic_job(&row, true, true, false).is_none(), "{field}");
         }
         for version in [installed, "0.1.0", "99.0.0-alpha", "99.0.0+build", "bad"] {
             p["version"] = json!(version);
             p["asset"] = json!(format!("RustApps-{version}-x64.msi"));
+            set_url(&mut p);
             let row = native("rustapps", &p)?;
             assert!(
                 automatic_job(&row, true, true, false).is_none(),
@@ -638,6 +681,8 @@ mod tests {
         p["commit"] = json!("v0.19.2");
         p["native"] = json!(true);
         p["asset"] = json!("RustIfy-v0.19.2-x86_64-pc-windows-msvc.msi");
+        p["tag"] = p["commit"].clone();
+        set_url(&mut p);
         let row = native("rustify", &p)?;
         assert_eq!(row["state"], "available");
         assert_eq!(row["currentVersion"], "0.19.1");
@@ -668,6 +713,9 @@ mod tests {
     fn mixer_pins_both_files() -> Result<()> {
         let mut p = plan("rustmeeter");
         p["commit"] = json!("v1.0.4");
+        p["tag"] = p["commit"].clone();
+        p["asset"] = json!("RustMeeter-1.0.4-windows-x64-setup.exe");
+        set_url(&mut p);
         assert!(native("rustmeeter", &p).is_err());
         p["setup"] = json!({"sha256":"e".repeat(64),"size":42});
         let row = native("rustmeeter", &p)?;

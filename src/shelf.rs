@@ -23,10 +23,16 @@ fn compare(current: &str, published: &str) -> &'static str {
 }
 
 fn check(db: &Db, id: &str, p: &Value) -> Result<Value> {
+    let repo = pilot::repository(id)?;
     let mut info = db.get("suiteReleases")?[id].clone();
     let age = now().saturating_sub(info["checked"].as_u64().unwrap_or(0));
-    if p["refresh"] == true || age >= TTL || !personal::native_metadata(&info) {
+    if p["refresh"] == true
+        || age >= TTL
+        || info["repo"] != repo
+        || !personal::native_metadata(&info)
+    {
         info = personal::release(id)?;
+        info["repo"] = json!(repo);
         info["checked"] = json!(now());
         db.patch("suiteReleases", &json!({(id):info}))?;
     }
@@ -208,7 +214,7 @@ mod tests {
         let db = Db::open(dir.path())?;
         db.patch(
             "suiteReleases",
-            &json!({"luma":{"version":"1.0.0","asset":"RustPilot-luma-1.0.0-windows-x64.msi","checked":now(),"sha256":"a".repeat(64)}}),
+            &json!({"luma":{"repo":"RustFlix","version":"1.0.0","asset":"RustPilot-luma-1.0.0-windows-x64.msi","checked":now(),"sha256":"a".repeat(64)}}),
         )?;
         let info = check(&db, "luma", &json!({"version":"0.9.9"}))?;
         assert_eq!(info["comparison"], "new");

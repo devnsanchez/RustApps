@@ -136,13 +136,32 @@ class NativeInstallerTests(unittest.TestCase):
         receipt.assert_called_once_with(plan)
         self.assertFalse((self.root / "DorionBandeau").exists())
 
+    def test_renamed_repositories_require_canonical_download_urls(self):
+        for key, repo, old, folder in (
+            ("luma", "RustFlix", "luma-plex", "Plex RUST"),
+            ("sillage", "RustChrome", "Sillage", "Navigateur RUST"),
+            ("chroma", "RustCore-Chroma", "ChromaApps", "ChromaApps"),
+        ):
+            with self.subTest(key=key):
+                self.assertEqual(u.APPS[key].folder, folder)
+                response = io.BytesIO(json.dumps(publication(key)).encode())
+                with patch.object(u, "request", return_value=response) as request:
+                    data = u.latest(key)
+                request.assert_called_once_with(f"https://api.github.com/repos/devnsanchez/{repo}/releases/latest")
+                plan = u.release(key, data)
+                self.assertEqual(plan["url"], f"https://github.com/devnsanchez/{repo}/releases/download/"
+                                              f"{plan['tag']}/{plan['asset']}")
+                data["assets"][0]["browser_download_url"] = plan["url"].replace(f"/{repo}/", f"/{old}/")
+                with self.assertRaisesRegex(RuntimeError, "Origine"):
+                    u.release(key, data)
+
     def test_browser_setup_and_legacy_publication(self):
         release = publication("sillage", "0.4.6")
         remote = u.release("sillage", release)
-        self.assertIn("/devnsanchez/Sillage/", remote["url"])
+        self.assertIn("/devnsanchez/RustChrome/", remote["url"])
         self.assertEqual(remote["asset"], "RustChrome-Setup-0.4.6-x64.exe")
         for field in ("name", "browser_download_url"):
-            release["assets"][0][field] = release["assets"][0][field].replace("RustChrome", "Sillage")
+            release["assets"][0][field] = release["assets"][0][field].replace("RustChrome-Setup-", "Sillage-Setup-")
         self.assertIsNone(u.release("sillage", release))
         with patch.object(u, "registration", return_value=str(self.root / "other")), \
              self.assertRaisesRegex(RuntimeError, "non reconnu"):

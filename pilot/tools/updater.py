@@ -49,14 +49,14 @@ class App:
 
 
 APPS = {
-    "luma": App("RustFlix", "luma-plex", "Plex RUST", PROGRAMS / "RustFlix", "RustFlix.exe"),
+    "luma": App("RustFlix", "RustFlix", "Plex RUST", PROGRAMS / "RustFlix", "RustFlix.exe"),
     "rustmeeter": App("RustMeeter", "RustMeeter", "Voice meeter RUST", PROGRAMS / "RustMeeter", "RustMeeter.exe"),
-    "chroma": App("RustCore Chroma", "ChromaApps", "ChromaApps", PROGRAMS / "RustCore Chroma", "RustCoreChroma.exe"),
+    "chroma": App("RustCore Chroma", "RustCore-Chroma", "ChromaApps", PROGRAMS / "RustCore Chroma", "RustCoreChroma.exe"),
     "rustsynapse": App("RustSynapse", "RustSynapse", "RustSynapse", PROGRAMS / "RustSynapse", "RustSynapse.exe"),
     "rustapps": App("RustApps", "RustApps", "RustApps", PROGRAMS / "RustApps", "RustApps.exe"),
     "rustify": App("RustIfy", "RustIfy", "RustIfy", PROGRAMS / "RustIfy x64", "RustIfy.exe"),
     "aurora": App("RustSteam", "RustSteam", "Aurora", PROGRAMS / "RustSteam", "ruststeam.exe"),
-    "sillage": App("RustChrome", "Sillage", "Navigateur RUST", PROGRAMS / "RustChrome", "RustChrome.exe"),
+    "sillage": App("RustChrome", "RustChrome", "Navigateur RUST", PROGRAMS / "RustChrome", "RustChrome.exe"),
     "dorion": App("RustCord", "RustCord", "Dorion Client", LOCAL / "Dorion", "RustCord.exe"),
 }
 

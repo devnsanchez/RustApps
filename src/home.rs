@@ -153,6 +153,39 @@ mod tests {
     }
 
     #[test]
+    fn legacy_package_keeps_its_local_identity_and_opens_the_new_project() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        for (id, repo, old) in [
+            ("luma", "RustFlix", "luma-plex"),
+            ("sillage", "RustChrome", "Sillage"),
+            ("chroma", "RustCore-Chroma", "ChromaApps"),
+        ] {
+            let mut pkg = json!({
+                "id":format!("pkg-suite-{id}"),"installed":true,
+                "repo":format!("https://github.com/devnsanchez/{old}"),
+                "manifest":root.join(format!("packages/suite-{id}.json"))
+            });
+            let card = entry(root, id, &[], &pkg)?;
+            assert_eq!(card["managed"], true);
+            assert_eq!(card["migration"], true);
+            assert_eq!(
+                card["repo"],
+                format!("https://github.com/devnsanchez/{repo}")
+            );
+            for url in [
+                format!("https://github.com/devnsanchez/{old}/other"),
+                format!("https://github.com/other/{old}"),
+                format!("https://github.com/devnsanchez/{repo}?old=true"),
+            ] {
+                pkg["repo"] = json!(url);
+                assert_eq!(entry(root, id, &[], &pkg)?["managed"], false);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn old_zips_never_replace_a_windows_installation() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path();

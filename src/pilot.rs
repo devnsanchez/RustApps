@@ -126,12 +126,12 @@ pub fn status() -> Result<Value> {
 // L’interface ne peut transmettre ni commande libre ni URL au pilote ou au navigateur.
 pub(crate) fn repository(id: &str) -> Result<&'static str> {
     Ok(match id {
-        "chroma" => "ChromaApps",
+        "chroma" => "RustCore-Chroma",
         "rustapps" => "RustApps",
         "rustify" => "RustIfy",
         "rustsynapse" => "RustSynapse",
-        "sillage" => "Sillage",
-        "luma" => "luma-plex",
+        "sillage" => "RustChrome",
+        "luma" => "RustFlix",
         "rustmeeter" => "RustMeeter",
         "dorion" => "RustCord",
         "aurora" => "RustSteam",
@@ -141,11 +141,20 @@ pub(crate) fn repository(id: &str) -> Result<&'static str> {
 
 // A historical ZIP can still be managed locally. Its repository must never
 // supply updates or change the destination of the GitHub button.
+pub(crate) fn legacy_repository(id: &str) -> Option<&'static str> {
+    match id {
+        "chroma" => Some("ChromaApps"),
+        "sillage" => Some("Sillage"),
+        "luma" => Some("luma-plex"),
+        "dorion" => Some("Dorion-MenusFR"),
+        "aurora" => Some("Aurora"),
+        _ => None,
+    }
+}
+
 pub(crate) fn matches_saved_repo(id: &str, repo: &Value) -> Result<bool> {
-    let current = format!("https://github.com/devnsanchez/{}", repository(id)?);
-    Ok(repo == &current
-        || (id == "dorion" && repo == "https://github.com/devnsanchez/Dorion-MenusFR")
-        || (id == "aurora" && repo == "https://github.com/devnsanchez/Aurora"))
+    let matches = |name: &str| repo == &format!("https://github.com/devnsanchez/{name}");
+    Ok(matches(repository(id)?) || legacy_repository(id).is_some_and(matches))
 }
 
 fn opened(reply: Value) -> Result<Value> {

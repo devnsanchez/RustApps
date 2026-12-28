@@ -10,13 +10,13 @@ const MAX_RESPONSE: u64 = 2 << 20;
 const MAX_PACKAGE: u64 = 1024 << 20;
 
 pub(crate) fn is_suite_repo(slug: &str) -> bool {
-    if slug.eq_ignore_ascii_case("devnsanchez/Aurora") {
-        return true;
-    }
     slug.split_once('/').is_some_and(|(owner, name)| {
         owner.eq_ignore_ascii_case(OWNER)
-            && crate::home::ids()
-                .any(|id| pilot::repository(id).is_ok_and(|repo| name.eq_ignore_ascii_case(repo)))
+            && crate::home::ids().any(|id| {
+                pilot::repository(id).is_ok_and(|repo| name.eq_ignore_ascii_case(repo))
+                    || pilot::legacy_repository(id)
+                        .is_some_and(|repo| name.eq_ignore_ascii_case(repo))
+            })
     })
 }
 
@@ -28,6 +28,28 @@ fn lowercase_hex(s: &str, len: usize) -> bool {
 
 fn stable(r: &Value) -> bool {
     r["draft"] == false && r["prerelease"] == false
+}
+
+fn download_url(repo: &str, tag: &str, name: &str) -> String {
+    format!("https://github.com/{OWNER}/{repo}/releases/download/{tag}/{name}")
+}
+
+pub(crate) fn pilot_origin(id: &str, plan: &Value) -> bool {
+    let Ok(repo) = pilot::repository(id) else {
+        return false;
+    };
+    if plan["app"] != id || plan["repo"] != repo {
+        return false;
+    }
+    let (Some(tag), Some(asset)) = (plan["tag"].as_str(), plan["asset"].as_str()) else {
+        return false;
+    };
+    [tag, asset].iter().all(|part| {
+        !matches!(*part, "" | "." | "..")
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b))
+    }) && plan["url"] == download_url(repo, tag, asset)
 }
 
 fn asset(repo: &str, release: &Value, matches: impl Fn(&str) -> bool) -> Result<Value> {
@@ -45,7 +67,7 @@ fn asset(repo: &str, release: &Value, matches: impl Fn(&str) -> bool) -> Result<
         "Plusieurs paquets Windows correspondent."
     );
     let name = file["name"].as_str().context("Fichier GitHub sans nom.")?;
-    let url = format!("https://github.com/{OWNER}/{repo}/releases/download/{tag}/{name}");
+    let url = download_url(repo, tag, name);
     ensure!(
         file["state"] == "uploaded" && file["browser_download_url"] == url,
         "Origine du paquet GitHub invalide."
@@ -157,15 +179,14 @@ pub(crate) fn native_metadata(info: &Value) -> bool {
             .is_some_and(|v| semver::Version::parse(v).is_ok_and(|v| v.pre.is_empty()))
 }
 
-fn check_pilot(id: &str, repo: &str) -> Result<Value> {
+fn check_pilot(id: &str) -> Result<Value> {
     if id != "rustify" {
         pilot::run(&["status", id], None)?;
         pilot::run(&["list", id, "state"], None)?;
     }
     let checked = pilot::run(&["update", id, "--check"], None)?;
     ensure!(
-        checked["app"] == id
-            && checked["repo"] == repo
+        pilot_origin(id, &checked)
             && checked["native"] == true
             && (id != "rustify" || rustify_msi(&checked))
             && native_metadata(&checked),
@@ -191,7 +212,7 @@ pub(crate) fn release(id: &str) -> Result<Value> {
     let repo = pilot::repository(id)?;
     // RustPilot can still read public releases while GitHub limits its API.
     // The historical ZIP catalogue never establishes the latest version.
-    if let Ok(checked) = check_pilot(id, repo) {
+    if let Ok(checked) = check_pilot(id) {
         return Ok(checked);
     }
     let response = reqwest::blocking::Client::builder()
@@ -251,6 +272,51 @@ mod tests {
             &format!("RustPilot-{id}-{version}-windows-x64.zip"),
             &"f".repeat(64),
         )
+    }
+
+    #[test]
+    fn renamed_repositories_accept_only_current_download_urls() -> Result<()> {
+        for (id, repo, old, file) in [
+            (
+                "luma",
+                "RustFlix",
+                "luma-plex",
+                "RustPilot-luma-1.0.1-windows-x64.msi",
+            ),
+            (
+                "sillage",
+                "RustChrome",
+                "Sillage",
+                "RustChrome-Setup-1.0.1-x64.exe",
+            ),
+            (
+                "chroma",
+                "RustCore-Chroma",
+                "ChromaApps",
+                "RustPilot-chroma-1.0.1-windows-x64.msi",
+            ),
+        ] {
+            assert_eq!(pilot::repository(id)?, repo);
+            assert!(is_suite_repo(&format!("{OWNER}/{repo}")));
+            assert!(is_suite_repo(&format!("{OWNER}/{old}")));
+            assert!(!is_suite_repo(&format!("other/{repo}")));
+            let tag = format!("windows-{}", "a".repeat(40));
+            let release = |source| publication(source, &tag, file, &"1".repeat(64));
+            assert!(native_metadata(&select(id, &[release(repo)])?));
+            assert!(select(id, &[release(old)]).is_err());
+            let mut plan = json!({"app":id,"repo":repo,"tag":tag,"asset":file,
+                                  "url":download_url(repo,&tag,file)});
+            assert!(pilot_origin(id, &plan));
+            for url in [
+                download_url(old, &tag, file),
+                download_url(repo, &tag, file) + "?override=1",
+                download_url(repo, &tag, file).replace("github.com", "github.com.example"),
+            ] {
+                plan["url"] = json!(url);
+                assert!(!pilot_origin(id, &plan));
+            }
+        }
+        Ok(())
     }
 
     #[test]
@@ -375,7 +441,7 @@ mod tests {
         let catalog: Value =
             serde_json::from_str(include_str!("../manifests/suite-releases.json"))?;
         for id in crate::home::CONNECTORS {
-            if matches!(id, "aurora" | "dorion") {
+            if pilot::legacy_repository(id).is_some() {
                 // The old release belongs to a different repository.
                 assert!(select(id, crate::rows(&catalog[id])).is_err());
                 continue;

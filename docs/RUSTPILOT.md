@@ -8,7 +8,7 @@ Le script `tools\Build-RustPilot.ps1` est destiné à la version à cinq applica
 
 La variante locale facultative réside dans `dist\pilot\rustpilot.exe`. Elle fonctionne à côté de la CLI et du serveur existants. La construction ne remplace ni `%USERPROFILE%\.cargo\bin\rustpilot.exe` ni la configuration de Codex. Le serveur déjà chargé par Codex conserve son propre catalogue.
 
-Cette variante conserve six intégrations et utilise les exécutables RustApps du même paquet. Pour accéder aussi à Dorion et à ChromaApps, utilise le pilote commun à huit intégrations. Vérifie son catalogue avec `rustpilot status` puis `rustpilot list dorion` ou `rustpilot list chroma`.
+Cette variante conserve six intégrations et utilise les exécutables RustApps du même paquet. Pour accéder aussi à RustCord et à RustCore Chroma, utilise le pilote commun à huit intégrations. Vérifie son catalogue avec `rustpilot status` puis `rustpilot list dorion` ou `rustpilot list chroma`.
 
 ## Utiliser le pilote sans ouvrir la bibliothèque
 
@@ -29,7 +29,7 @@ Le résultat de `status rustapps` distingue la disponibilité de la CLI (`online
 Pour un filtre composé, envoie les arguments JSON par l’entrée standard. Les secrets ne doivent jamais figurer sur une ligne de commande.
 
 ```powershell
-'{"query":"Luma","rust":true}' | & $pilot rustapps apps.list -
+'{"query":"RustFlix","rust":true}' | & $pilot rustapps apps.list -
 ```
 
 Les actions acceptées et leurs types sont définis dans `manifests\rustpilot.json`. Le pilote refuse une action si la CLI locale annonce des paramètres ou une autorisation différents du catalogue embarqué. Une opération sur un paquet reste soumise au plan exact et à l’accord explicite de l’utilisateur. Le mode de compilation d’un dépôt est réservé à l’interface de RustApps.
@@ -44,7 +44,7 @@ Pour cette variante, commence par `rustpilot_status` puis `rustpilot_catalog` av
 {"action":"apps.list","args":{"rust":true}}
 ```
 
-RustMeeter, Luma Plex, Sillage, RustSynapse et RustSteam restent accessibles exclusivement par leurs interfaces RustPilot. Leur état et leurs lectures réutilisent le client natif d’origine avec ses chemins et sa vérification des sauvegardes. Les modifications passent par `connectors.write`, qui applique les verrouillages locaux de RustApps puis appelle la CLI RustPilot installée. Les réponses aux modifications peuvent contenir `response`, `state` et une indication de suivi. Après une opération asynchrone, relis l’état ou la file avant de conclure. Les verrouillages de RustApps ne modifient pas les autres clients qui appellent le pilote d’origine directement.
+RustMeeter, RustFlix, RustChrome, RustSynapse et RustSteam restent accessibles exclusivement par leurs interfaces RustPilot. Leur état et leurs lectures réutilisent le client natif d’origine avec ses chemins et sa vérification des sauvegardes. Les modifications passent par `connectors.write`, qui applique les verrouillages locaux de RustApps puis appelle la CLI RustPilot installée. Les réponses aux modifications peuvent contenir `response`, `state` et une indication de suivi. Après une opération asynchrone, relis l’état ou la file avant de conclure. Les verrouillages de RustApps ne modifient pas les autres clients qui appellent le pilote d’origine directement.
 
 ## Reconstruire et vérifier
 
