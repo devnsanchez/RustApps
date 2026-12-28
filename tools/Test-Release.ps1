@@ -1,0 +1,251 @@
+#requires -Version 7.0
+<#
+Contrôle du MSI final, sans installation ni exécution de son contenu.
+Fournir le SHA-256 de la fabrication et un répertoire neuf contenant les
+sept fichiers extraits du même MSI par 7-Zip, avec leurs identifiants WiX.
+Toute erreur ou preuve manquante interrompt le contrôle. Aucun réglage de
+Microsoft Defender n'est modifié. Ses mesures de protection restent actives.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Msi,
+    [Parameter(Mandatory)][ValidatePattern('\A[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,5}\z')][string]$Version,
+    [Parameter(Mandatory)][ValidatePattern('\A[0-9a-fA-F]{64}\z')][string]$Sha256,
+    [Parameter(Mandatory)][string]$Extracted
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$payload = [ordered]@{
+    DesktopExe       = 'RustApps.exe'
+    CliExe           = 'rustapps-cli.exe'
+    PilotWorker      = 'RustApps-Update.exe'
+    WebViewInstaller = 'MicrosoftEdgeWebview2Setup.exe'
+    PilotNotices     = 'Python-Tcl-Tk.txt'
+    PilotExe         = 'rustpilot.exe'
+    UpdateScript     = 'self-update.ps1'
+}
+
+function Get-ReleasePath([string]$Path, [bool]$Directory) {
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item.PSProvider.Name -ne 'FileSystem' -or $item.PSIsContainer -ne $Directory -or
+        $item.FullName -notmatch '^[A-Za-z]:\\[^:]+$') { throw 'Chemin incorrect.' }
+    $part = $item
+    while ($null -ne $part) {
+        if ($part.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Chemin redirigé.' }
+        $part = if ($part -is [IO.DirectoryInfo]) { $part.Parent } else { $part.Directory }
+    }
+    return $item.FullName
+}
+
+function Get-ReleaseHashes {
+    $package = Get-ReleasePath $Msi $false
+    $directory = Get-ReleasePath $Extracted $true
+    $entries = @(Get-ChildItem -LiteralPath $directory -Force)
+    if ($entries.Count -ne $payload.Count) { throw 'Inventaire incomplet.' }
+    $hashes = [ordered]@{ Msi = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash }
+    if ($hashes.Msi -ne $Sha256) { throw 'MSI différent.' }
+    foreach ($entry in $entries) {
+        if ($entry.PSIsContainer -or $entry.Name -cnotin $payload.Keys -or !$entry.Length) {
+            throw 'Contenu inattendu.'
+        }
+        $file = Get-ReleasePath $entry.FullName $false
+        $hashes[$entry.Name] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+    }
+    return $hashes
+}
+
+function Assert-ReleaseDatabase {
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $db = $null
+    try {
+        # Mode 0 = base en lecture seule. Ne jamais ouvrir de session MSI.
+        $db = $installer.OpenDatabase($Msi, 0)
+        $expected = @{
+            ProductName = 'RustApps'
+            Manufacturer = 'RustApps'
+            ProductVersion = $Version
+            UpgradeCode = '{D5659D19-E1EC-4407-B0E6-CF8A8CF8FB78}'
+        }
+        foreach ($key in $expected.Keys) {
+            $view = $db.OpenView("SELECT Value FROM Property WHERE Property='$key'")
+            try {
+                $view.Execute()
+                $row = $view.Fetch()
+                if (!$row -or $row.StringData(1) -cne $expected[$key]) { throw 'Identité incorrecte.' }
+            } finally { $view.Close() }
+        }
+        $view = $db.OpenView('SELECT `Name` FROM `_Tables` WHERE `Name`=''CustomAction''')
+        try {
+            $view.Execute()
+            if ($view.Fetch()) { throw 'Table CustomAction interdite.' }
+        } finally { $view.Close() }
+        $view = $db.OpenView('SELECT File, FileName, FileSize FROM File')
+        try {
+            $view.Execute()
+            $seen = @{}
+            while ($row = $view.Fetch()) {
+                $id = $row.StringData(1)
+                $name = ($row.StringData(2) -split '\|')[-1]
+                if ($id -cnotin $payload.Keys -or $seen.ContainsKey($id) -or $name -cne $payload[$id]) {
+                    throw 'Fichier MSI incorrect.'
+                }
+                $file = Get-Item -LiteralPath (Join-Path $Extracted $id)
+                if ($file.Length -ne $row.IntegerData(3)) { throw 'Taille incorrecte.' }
+                $seen[$id] = $true
+            }
+            if ($seen.Count -ne $payload.Count) { throw 'Table File incomplète.' }
+        } finally { $view.Close() }
+    } finally {
+        if ($null -ne $db) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db) }
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer)
+    }
+}
+
+function Assert-MicrosoftFile([string]$File, [string]$OriginalName) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $File
+    $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($File)
+    if ($signature.Status -ne 'Valid' -or
+        $signature.SignerCertificate.Subject -notmatch '(?:^|, )O=Microsoft Corporation(?:,|$)' -or
+        $info.OriginalFilename -ne $OriginalName) { throw 'Origine Microsoft non confirmée.' }
+}
+
+function Assert-ReleaseContent {
+    foreach ($id in 'DesktopExe', 'CliExe') {
+        $info = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $Extracted $id))
+        if ($info.FileVersion -notin @($Version, "$Version.0")) { throw 'Version EXE incorrecte.' }
+    }
+    Assert-MicrosoftFile (Join-Path $Extracted 'WebViewInstaller') 'MicrosoftEdgeUpdateSetup.exe'
+    $scriptFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\self-update.ps1'
+    $utf8 = [Text.UTF8Encoding]::new($false, $true)
+    $source = $utf8.GetString([IO.File]::ReadAllBytes($scriptFile)).Replace("`r`n", "`n")
+    $embedded = $utf8.GetString([IO.File]::ReadAllBytes((Join-Path $Extracted 'UpdateScript'))).Replace("`r`n", "`n")
+    if (![string]::Equals($source, $embedded, [StringComparison]::Ordinal)) { throw 'Script différent.' }
+}
+
+function Get-ReleaseScanner {
+    $platform = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Microsoft\Windows Defender\Platform'
+    $directory = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Windows Defender'
+    if (Test-Path -LiteralPath $platform -PathType Container) {
+        $latest = Get-ChildItem -LiteralPath $platform -Directory |
+            Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+(-\d+)?$' } |
+            Sort-Object { [version]($_.Name.Split('-')[0]) } -Descending | Select-Object -First 1
+        if ($latest) { $directory = $latest.FullName }
+    }
+    $file = Get-ReleasePath (Join-Path $directory 'MpCmdRun.exe') $false
+    Assert-MicrosoftFile $file 'MpCmdRun.exe'
+    return $file
+}
+
+function Get-ReleaseProtection {
+    $state = Get-CimInstance -Namespace 'root/Microsoft/Windows/Defender' -ClassName MSFT_MpComputerStatus
+    if (!$state.AMServiceEnabled -or !$state.AntivirusEnabled -or !$state.RealTimeProtectionEnabled -or
+        $state.AMRunningMode -ne 'Normal' -or $state.DefenderSignaturesOutOfDate -ne $false -or
+        !$state.AntivirusSignatureVersion -or !$state.AMEngineVersion) { throw 'Protection indisponible.' }
+    # Une alerte sur ces mêmes chemins peut précéder le début de l'analyse.
+    # Ne jamais reproduire les ressources ni les noms de menace dans le rapport.
+    $detections = Get-CimInstance -Namespace 'root/Microsoft/Windows/Defender' -ClassName MSFT_MpThreatDetection -Property Resources
+    foreach ($detection in $detections) {
+        foreach ($resource in $detection.Resources) {
+            if ($resource -and ($resource.Contains($Msi, [StringComparison]::OrdinalIgnoreCase) -or
+                $resource.Contains("$Extracted\", [StringComparison]::OrdinalIgnoreCase))) {
+                throw 'Alerte associée au candidat.'
+            }
+        }
+    }
+    return $state
+}
+
+function Invoke-ReleaseScanner([string]$File) {
+    # Les sorties natives peuvent contenir des chemins locaux.
+    $info = [Diagnostics.ProcessStartInfo]::new($scanner)
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.WorkingDirectory = [IO.Path]::GetDirectoryName($scanner)
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    foreach ($argument in '-Scan', '-ScanType', '3', '-File', $File) { $info.ArgumentList.Add($argument) }
+    $process = [Diagnostics.Process]::Start($info)
+    try {
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if (!$process.WaitForExit(900000)) { throw 'Délai dépassé.' }
+        [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout, $stderr))
+        if ($process.ExitCode -ne 0 -or $stderr.Result.Trim() -or
+            $stdout.Result -notmatch '(?im)found no threats\.\s*$|aucune menace (n.a été )?détectée') {
+            throw 'Analyse refusée ou incomplète.'
+        }
+    } finally { $process.Dispose() }
+}
+
+function Assert-ReleaseEvents([long]$Bookmark, [string[]]$Paths) {
+    # Un code retour nul est également possible après une remédiation.
+    for ($retry = 0; $retry -lt 30; $retry++) {
+        $events = @(Get-WinEvent -LogName $log -FilterXPath "*[System[EventRecordID >= $Bookmark]]")
+        if ($Bookmark -notin $events.RecordId) { throw 'Journal incomplet.' }
+        $done = @{}
+        $seen = @{}
+        foreach ($event in $events) {
+            if ($event.RecordId -le $Bookmark) { continue }
+            if ($event.Id -in @(
+                1002,1005,1006,1007,1008,1015,1116,1117,1118,1119,3002,5001,5010,5012
+            )) { throw 'Alerte ou interruption.' }
+            if ($event.Id -notin 1000,1001) { continue }
+            $fields = @{}
+            foreach ($field in ([xml]$event.ToXml()).Event.EventData.Data) {
+                $fields[$field.Name] = $field.'#text'
+            }
+            $id = $fields['Scan ID']
+            if (!$id) { throw "Identifiant d’analyse manquant." }
+            # Lecture du journal en ordre inverse. Chaque fin doit suivre
+            # le démarrage du même contrôle, sur le fichier exact.
+            if ($event.Id -eq 1001) { $done[$id] = $true }
+            elseif ($done[$id] -and $fields['Scan Resources']) { $seen[$fields['Scan Resources']] = $true }
+        }
+        if (!@($Paths | Where-Object { !$seen["file:_$_"] }).Count) { return }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "Preuves de fin d’analyse manquantes."
+}
+
+$stage = 'paramètres locaux'
+try {
+    if (!$IsWindows -or [IO.Path]::GetExtension($Msi) -ne '.msi') { throw 'MSI Windows requis.' }
+    $Msi = Get-ReleasePath $Msi $false
+    $Extracted = Get-ReleasePath $Extracted $true
+    $stage = 'état, signature, historique des détections ou journal de Microsoft Defender'
+    $scanner = Get-ReleaseScanner
+    $null = Get-ReleaseProtection
+    $log = 'Microsoft-Windows-Windows Defender/Operational'
+    $bookmark = (Get-WinEvent -LogName $log -MaxEvents 1).RecordId
+    $stage = 'empreinte initiale ou inventaire des sept fichiers'
+    $before = Get-ReleaseHashes
+    $stage = 'identité, version, actions ou table des fichiers du MSI'
+    Assert-ReleaseDatabase
+    $stage = 'versions des exécutables, signature WebView ou script embarqué'
+    Assert-ReleaseContent
+    $stage = 'analyse Microsoft Defender interrompue, incomplète ou en alerte'
+    $paths = @($Msi) + @($payload.Keys | ForEach-Object { Join-Path $Extracted $_ })
+    foreach ($path in $paths) { Invoke-ReleaseScanner $path }
+    Assert-ReleaseEvents $bookmark $paths
+    $stage = 'suppression ou modification pendant le contrôle'
+    $after = Get-ReleaseHashes
+    foreach ($key in $before.Keys) {
+        if ($before[$key] -ne $after[$key]) { throw 'Empreinte modifiée.' }
+    }
+    $stage = 'alerte ou état final de Microsoft Defender non confirmé'
+    $state = Get-ReleaseProtection
+    Assert-ReleaseEvents $bookmark $paths
+    [pscustomobject]@{
+        Product = 'RustApps'
+        Version = $Version
+        SHA256 = $after.Msi.ToLowerInvariant()
+        PayloadFiles = $payload.Count
+        Defender = 'OK'
+        EngineVersion = $state.AMEngineVersion
+        SignatureVersion = $state.AntivirusSignatureVersion
+        VerifiedUtc = [DateTime]::UtcNow.ToString('o')
+    }
+} catch {
+    throw "Publication RustApps bloquée ($stage)."
+}

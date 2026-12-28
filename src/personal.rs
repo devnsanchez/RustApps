@@ -179,6 +179,37 @@ pub(crate) fn native_metadata(info: &Value) -> bool {
             .is_some_and(|v| semver::Version::parse(v).is_ok_and(|v| v.pre.is_empty()))
 }
 
+pub(crate) fn withdrawn(id: &str, info: &Value) -> bool {
+    id == "rustapps"
+        && (info["version"] == "1.2.2"
+            || info["sha256"] == "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e")
+}
+
+// A renamed repository may still expose historical packages. The fallback
+// and its cache must agree with the installer's current naming rules.
+pub(crate) fn release_metadata(id: &str, info: &Value) -> bool {
+    if !native_metadata(info) || withdrawn(id, info) {
+        return false;
+    }
+    let version = info["version"].as_str().unwrap_or_default();
+    let expected = match id {
+        "chroma" | "luma" => format!("RustPilot-{id}-{version}-windows-x64.msi"),
+        "sillage" => format!("RustChrome-Setup-{version}-x64.exe"),
+        _ => return true,
+    };
+    let Some(tag) = info["tag"].as_str() else {
+        return false;
+    };
+    !version.contains('+')
+        && info["asset"] == expected
+        && tag
+            .strip_prefix("windows-")
+            .is_some_and(|s| lowercase_hex(s, 40))
+        && info.get("url").is_none_or(|url| {
+            pilot::repository(id).is_ok_and(|repo| url == &download_url(repo, tag, &expected))
+        })
+}
+
 fn check_pilot(id: &str) -> Result<Value> {
     if id != "rustify" {
         pilot::run(&["status", id], None)?;
@@ -189,7 +220,7 @@ fn check_pilot(id: &str) -> Result<Value> {
         pilot_origin(id, &checked)
             && checked["native"] == true
             && (id != "rustify" || rustify_msi(&checked))
-            && native_metadata(&checked),
+            && release_metadata(id, &checked),
         "Publication Windows non vérifiée."
     );
     Ok(
@@ -245,7 +276,7 @@ pub(crate) fn release(id: &str) -> Result<Value> {
     );
     let result = select(id, &serde_json::from_slice::<Vec<Value>>(&bytes)?)?;
     ensure!(
-        native_metadata(&result),
+        release_metadata(id, &result),
         "Aucun installateur Windows vérifié."
     );
     Ok(result)
@@ -302,7 +333,20 @@ mod tests {
             assert!(!is_suite_repo(&format!("other/{repo}")));
             let tag = format!("windows-{}", "a".repeat(40));
             let release = |source| publication(source, &tag, file, &"1".repeat(64));
-            assert!(native_metadata(&select(id, &[release(repo)])?));
+            let current = select(id, &[release(repo)])?;
+            assert!(release_metadata(id, &current));
+            for (field, invalid) in [
+                ("version", json!("1.0.2")),
+                ("asset", json!("Sillage-Setup-1.0.1-x64.exe")),
+                ("tag", json!("v1.0.1")),
+                ("url", json!(download_url(old, &tag, file))),
+            ] {
+                let mut stale = current.clone();
+                // Cached RustPilot metadata has no download URL.
+                stale.as_object_mut().unwrap().remove("url");
+                stale[field] = invalid;
+                assert!(!release_metadata(id, &stale));
+            }
             assert!(select(id, &[release(old)]).is_err());
             let mut plan = json!({"app":id,"repo":repo,"tag":tag,"asset":file,
                                   "url":download_url(repo,&tag,file)});

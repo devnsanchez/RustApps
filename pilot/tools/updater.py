@@ -458,6 +458,14 @@ def latest(key):
     return json.loads(data)
 
 
+def check_rustapps_release(key, version, sha256):
+    # Une ancienne offre peut subsister dans un cache après son retrait de GitHub.
+    if key == "rustapps":
+        require(version != "1.2.2" and
+                sha256 != "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
+                "Publication RustApps retirée pour vérification de sécurité. Relancez la recherche.")
+
+
 def release(key, data):
     if data is None:
         return None
@@ -489,6 +497,7 @@ def release(key, data):
         require(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", published), "Date GitHub absente.")
         base = f"https://github.com/devnsanchez/{app.repo}/releases/download/{tag}/"
         info = asset_info(base, native[0])
+        check_rustapps_release(key, version, info["sha256"])
         plan = dict(commit=revision, version=version, tag=tag, published=published, native=True, **info)
         if key == "rustmeeter":
             plan["setup"] = info  # compatibilité avec le protocole de lot 1
@@ -533,8 +542,7 @@ def newer(key, remote, disk, last, before):
     same = last.get("sha256") == before
     if same and last.get("commit") == remote["commit"]:
         return False
-    if last.get("published", "") >= remote["published"]:
-        return False
+    stale = last.get("published", "") >= remote["published"]
     if disk:
         local = re.match(r"^(\d+)\.(\d+)\.(\d+)", disk)
         offered = re.match(r"^(\d+)\.(\d+)\.(\d+)", remote["version"])
@@ -543,7 +551,15 @@ def newer(key, remote, disk, last, before):
             b = tuple(map(int, offered.groups()))
             if a >= b:
                 return False
-    return True
+            # Après restauration, le reçu peut désigner une autre installation.
+            # Exiger une progression de version prouvée avant d'ignorer sa date.
+            if (stale and key in ("luma", "sillage", "chroma", "rustapps") and not same
+                    and re.fullmatch(r"[a-f0-9]{64}", before or "")
+                    and re.fullmatch(r"[a-f0-9]{64}", last.get("sha256") or "")
+                    and re.fullmatch(r"\d+\.\d+\.\d+(?:\.0)?", disk)
+                    and re.fullmatch(r"\d+\.\d+\.\d+", remote["version"])):
+                return True
+    return not stale
 
 
 def fetch(key, *, owns_install_lock=False):
@@ -1106,6 +1122,7 @@ def locked_installer(path, expected):
 def validate_installer(plan, path):
     key = plan["app"]
     version = plan["version"]
+    check_rustapps_release(key, version, plan.get("sha256"))
     match = re.fullmatch(installer_pattern(key), path.name)
     require(match and match[1] == version, "Nom de l’installateur incohérent.")
     if key in MSI:

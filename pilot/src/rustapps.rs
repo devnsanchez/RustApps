@@ -95,6 +95,55 @@ pub fn call(gui: &Path, action: &str, args: &Value) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Réservé au contrôle du MSI sur le poste Windows jetable"]
+    fn isolated_msi_diagnostic() {
+        use std::os::windows::process::CommandExt;
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        assert_eq!(
+            std::env::var("RUNNER_ENVIRONMENT").as_deref(),
+            Ok("github-hosted")
+        );
+        assert!(std::env::var_os("RUSTAPPS_DATA").is_none());
+        let exe = crate::path("rustapps").unwrap();
+        let state = status(&exe).unwrap();
+        assert_eq!(state["installed"], true);
+        assert_eq!(state["running"], false);
+        assert_eq!(state["online"], true);
+        check_contract(&exe, "state").unwrap();
+        let root = PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+            .join(format!("rustapps-diagnostic-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let mut process = Command::new(&exe)
+            .arg("--diagnostic")
+            .env("RUSTAPPS_DATA", &root)
+            .current_dir(exe.parent().unwrap())
+            .creation_flags(0x08000000)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        loop {
+            if let Some(result) = process.try_wait().unwrap() {
+                assert!(result.success());
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(130));
+            thread::sleep(Duration::from_millis(250));
+        }
+        assert!(!root.join("diagnostic.error.json").exists());
+        for stage in ["idle", "scanning", "done"] {
+            let file = root.join(format!("diagnostic.{stage}.json"));
+            let result: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+            assert_eq!(result["loaded"], true);
+            assert_eq!(result["rows"], 9);
+            assert_eq!(result["overflow"], false);
+        }
+    }
+
     #[test]
     fn no_recursion_or_write_through_read_tool() {
         let args = json!({"app":"rustapps","command":"state"});

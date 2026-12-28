@@ -52,6 +52,30 @@ class NativeInstallerTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     u.release(key, duplicate)
 
+    def test_withdrawn_rustapps_release_is_never_an_offer_or_installable(self):
+        flagged = "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e"
+        for version, sha in (("1.2.2", "b" * 64), ("1.2.3", flagged)):
+            data = publication("rustapps", version)
+            data["assets"][0]["digest"] = "sha256:" + sha
+            with self.subTest(version=version), self.assertRaisesRegex(RuntimeError, "retirée"):
+                u.release("rustapps", data)
+            with self.assertRaisesRegex(RuntimeError, "retirée"):
+                u.validate_installer(dict(app="rustapps", version=version, sha256=sha),
+                                     self.root / data["assets"][0]["name"])
+        self.run.assert_not_called()
+        self.assertEqual(u.release("rustapps", publication("rustapps", "1.2.1"))["version"], "1.2.1")
+
+    def test_stale_receipt_after_restore_does_not_mask_a_verified_upgrade(self):
+        for key in ("luma", "sillage", "chroma", "rustapps"):
+            with self.subTest(key=key):
+                remote = u.release(key, publication(key))
+                last = dict(sha256="a" * 64, published="2027-01-02T00:00:00Z")
+                self.assertTrue(u.newer(key, remote, "1.2.1", last, "b" * 64))
+                self.assertTrue(u.newer(key, remote, "1.2.1.0", last, "b" * 64))
+                self.assertFalse(u.newer(key, remote, "1.2.1", last, "a" * 64))
+                for disk in (None, "?", "1.2.1-rc", "1.2.3", "1.2.4"):
+                    self.assertFalse(u.newer(key, remote, disk, last, "b" * 64))
+
     def test_renamed_programs_preserve_earlier_installations(self):
         for key, name, previous in (("luma", "RustFlix", "Luma Plex/Luma.exe"),
                                     ("rustmeeter", "RustMeeter", "Ondes/RustMeeter.exe")):

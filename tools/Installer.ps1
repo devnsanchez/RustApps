@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [ValidatePattern('^\d{1,3}\.\d{1,3}\.\d{1,5}$')]
-    [string]$Version = '1.2.2',
+    [string]$Version = '1.2.3',
     [string]$Dist = (Join-Path $PSScriptRoot '..\dist'),
     [string]$Wix = (Join-Path $PSScriptRoot '..\target\wix\tools\net6.0\any\wix.dll')
 )

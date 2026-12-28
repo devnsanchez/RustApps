@@ -23,7 +23,7 @@ const available = [
   },
   { id: "aurora", state: "locked" },
 ];
-function fixture() {
+function fixture(products = suite) {
   const calls = [],
     responses = [],
     changes = [],
@@ -47,7 +47,7 @@ function fixture() {
   runInNewContext(source, {
     window,
     D,
-    suite,
+    suite: products,
     suiteIcon: id => id,
     e: (v) => String(v).replaceAll("<", "&lt;"),
     I: () => "",
@@ -80,6 +80,27 @@ function fixture() {
   }
   return { api: window.suiteBatch, host, calls, responses, scheduled, changes, D, tick };
 }
+
+test("les trois dépôts renommés conservent leurs identifiants après actualisation", async () => {
+  const products = [["luma", "RustFlix"], ["sillage", "RustChrome"], ["chroma", "RustCore Chroma"]];
+  const { api, host, calls, responses } = fixture(products);
+  const panel = host();
+  const items = products.map(([id], index) => ({ id, commit: String(index + 1).repeat(40) }));
+  responses.push(
+    products.map(([id]) => ({ id, state: "error" })),
+    items.map(item => ({ ...item, state: "available", currentVersion: "1.0.0", version: "1.0.1" })),
+    items.map(item => ({ ...item, state: "done" })),
+  );
+  await api.mount(panel);
+  await api.refresh();
+  for (const [, title] of products) assert.ok(panel.innerHTML.includes(title));
+  await api.updateAll();
+  assert.deepEqual(calls, [
+    ["suite.scan", { refresh: false }],
+    ["suite.scan", { refresh: true }],
+    ["suite.batch", { items }],
+  ]);
+});
 
 test("une première installation ne transmet aucun chemin, paquet ou lien externe", async () => {
   const {api, host, calls, responses} = fixture();

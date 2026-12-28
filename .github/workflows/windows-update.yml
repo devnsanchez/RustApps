@@ -1,20 +1,27 @@
 name: Paquet Windows
 on:
   workflow_dispatch:
+    inputs:
+      verified_sha256:
+        description: Empreinte du MSI en brouillon déjà contrôlé avec Defender pour essai isolé
+        type: string
+        required: false
   push:
     branches: [main]
     paths-ignore:
       - '**.md'
       - 'docs/**'
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: windows-release
   cancel-in-progress: false
 
 jobs:
   package:
-    if: github.repository == 'devnsanchez/RustApps' && github.ref == 'refs/heads/main'
+    if: github.repository == 'devnsanchez/RustApps' && github.ref == 'refs/heads/main' && !inputs.verified_sha256
+    permissions:
+      contents: write
     runs-on: windows-2025
     timeout-minutes: 75
     defaults:
@@ -41,7 +48,7 @@ jobs:
           'RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-msvc' >> $env:GITHUB_ENV
       - name: Tester la sélection, la progression et les verrous des mises à jour
         run: |
-          node --test tests/suite-updates.mjs tests/suite-home.mjs tests/suite-identity.mjs tests/desktop.mjs
+          node --test tests/suite-updates.mjs tests/suite-home.mjs tests/suite-identity.mjs tests/desktop.mjs tests/package-plan.mjs
           if ($LASTEXITCODE) { throw 'Échec des tests de la bibliothèque' }
           cargo test --release --locked --lib --target x86_64-pc-windows-msvc -- suite_identity::tests:: suite_batch::tests:: pilot::update_tests:: shelf::tests:: home::tests:: personal::tests:: launch::tests:: inventory::tests:: inventory::suite::tests::
           if ($LASTEXITCODE) { throw 'Échec des tests des mises à jour' }
@@ -67,7 +74,7 @@ jobs:
           "ASSET=$asset" >> $env:GITHUB_ENV
           "VERSION=$version" >> $env:GITHUB_ENV
           Get-FileHash $asset
-      - name: Publier la mise à jour
+      - name: Préparer un brouillon privé pour le contrôle du MSI
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -77,5 +84,40 @@ jobs:
           if ($LASTEXITCODE) { throw 'Vérification de la branche impossible' }
           if ($head -ne $env:GITHUB_SHA) { Write-Host 'Révision remplacée sur main.'; exit 0 }
           $notes = "Installez RustApps pour votre compte Windows x64. RustApps peut également vérifier et installer cette version."
-          gh release create $tag $env:ASSET --target $env:GITHUB_SHA --latest --title "RustApps $env:VERSION · Windows x64" --notes $notes
-          if ($LASTEXITCODE) { throw 'Publication interrompue' }
+          if ($env:VERSION -eq '1.2.2') { throw 'Version retirée' }
+          gh release create $tag $env:ASSET --target $env:GITHUB_SHA --draft --title "RustApps $env:VERSION · Windows x64" --notes $notes
+          if ($LASTEXITCODE) { throw 'Préparation du brouillon interrompue' }
+  verify:
+    if: github.repository == 'devnsanchez/RustApps' && github.ref == 'refs/heads/main' && inputs.verified_sha256 != ''
+    # GitHub réserve la lecture des brouillons aux comptes ayant le droit de publier.
+    permissions:
+      contents: write
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Vérifier le brouillon de cette révision sans le reconstruire
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ inputs.verified_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EXPECTED -cnotmatch '^[a-f0-9]{64}$') { throw 'Empreinte invalide' }
+          $releases = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw 'Accès aux brouillons impossible' }
+          $matchesForHead = @($releases | Where-Object { $_.draft -and -not $_.prerelease -and $_.tag_name -ceq "windows-$env:GITHUB_SHA" -and $_.target_commitish -ceq $env:GITHUB_SHA })
+          if ($matchesForHead.Count -ne 1 -or $matchesForHead[0].assets.Count -ne 1) { throw 'Brouillon absent ou ambigu' }
+          $asset = $matchesForHead[0].assets[0]
+          if ($asset.digest -cne "sha256:$env:EXPECTED" -or $asset.id -notmatch '^\d+$') { throw 'Paquet non vérifié' }
+          $package = Join-Path $env:RUNNER_TEMP 'candidate.msi'
+          gh api -H 'Accept: application/octet-stream' "repos/$env:GITHUB_REPOSITORY/releases/assets/$($asset.id)" > $package
+          if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $package).Hash -ne $env:EXPECTED) { throw 'Transfert non vérifié' }
+      - name: Tester sur un poste jetable la mise à niveau du MSI et les trois dépôts
+        env:
+          EXPECTED: ${{ inputs.verified_sha256 }}
+        run: ./tools/Test-Upgrade.ps1

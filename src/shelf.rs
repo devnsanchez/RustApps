@@ -29,14 +29,14 @@ fn check(db: &Db, id: &str, p: &Value) -> Result<Value> {
     if p["refresh"] == true
         || age >= TTL
         || info["repo"] != repo
-        || !personal::native_metadata(&info)
+        || !personal::release_metadata(id, &info)
     {
         info = personal::release(id)?;
         info["repo"] = json!(repo);
         info["checked"] = json!(now());
         db.patch("suiteReleases", &json!({(id):info}))?;
     }
-    if !personal::native_metadata(&info) {
+    if !personal::release_metadata(id, &info) {
         return Ok(json!({"offline":true,"comparison":"unknown"}));
     }
     info["comparison"] = json!(compare(
@@ -212,12 +212,18 @@ mod tests {
     fn cached_checks_do_not_use_the_network() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let db = Db::open(dir.path())?;
-        db.patch(
-            "suiteReleases",
-            &json!({"luma":{"repo":"RustFlix","version":"1.0.0","asset":"RustPilot-luma-1.0.0-windows-x64.msi","checked":now(),"sha256":"a".repeat(64)}}),
-        )?;
-        let info = check(&db, "luma", &json!({"version":"0.9.9"}))?;
-        assert_eq!(info["comparison"], "new");
+        for (id, asset) in [
+            ("luma", "RustPilot-luma-1.0.0-windows-x64.msi"),
+            ("sillage", "RustChrome-Setup-1.0.0-x64.exe"),
+            ("chroma", "RustPilot-chroma-1.0.0-windows-x64.msi"),
+        ] {
+            let repo = pilot::repository(id)?;
+            let item = json!({"repo":repo,"version":"1.0.0","asset":asset,
+                "tag":format!("windows-{}", "c".repeat(40)),"checked":now(),"sha256":"a".repeat(64)});
+            db.patch("suiteReleases", &json!({(id):item}))?;
+            let info = check(&db, id, &json!({"version":"0.9.9"}))?;
+            assert_eq!(info["comparison"], "new");
+        }
         Ok(())
     }
 }

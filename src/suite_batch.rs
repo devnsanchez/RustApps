@@ -100,7 +100,7 @@ fn snapshot(db: &Db) -> Result<Value> {
     for &id in &IDS {
         // Discard offers from an old repository, but continue following jobs in progress.
         if matches!(set[id]["state"].as_str(), Some("current" | "available"))
-            && set[id]["repo"] != pilot::repository(id)?
+            && (set[id]["repo"] != pilot::repository(id)? || personal::withdrawn(id, &set[id]))
         {
             set[id] = Value::Null;
         }
@@ -198,6 +198,10 @@ fn automatic_job(row: &Value, enabled: bool, installed: bool, locked: bool) -> O
 
 fn native(id: &str, p: &Value) -> Result<Value> {
     ensure!(
+        !personal::withdrawn(id, p),
+        "Publication retirée pour vérification de sécurité."
+    );
+    ensure!(
         p["app"] == id && p["repo"] == pilot::repository(id)?,
         "Réponse RustPilot inattendue."
     );
@@ -228,6 +232,12 @@ fn native(id: &str, p: &Value) -> Result<Value> {
         let before = required(p, "before")?;
         let commit = required(p, "commit")?;
         let version = required(p, "version")?;
+        if matches!(id, "chroma" | "sillage" | "luma") {
+            ensure!(
+                personal::release_metadata(id, p) && p["tag"] == format!("windows-{commit}"),
+                "Installateur ou révision inattendu pour ce dépôt."
+            );
+        }
         let setup = if id == "rustmeeter" {
             let hash = required(&p["setup"], "sha256")?;
             ensure!(
@@ -285,7 +295,7 @@ fn first_install(id: &str, plan: &Value) -> Result<Value> {
             && plan["migration"] == false
             && plan["before"].is_null()
             && plan["native"] == true
-            && personal::native_metadata(plan),
+            && personal::release_metadata(id, plan),
         "Installation modifiée ou indisponible. Relancez la vérification."
     );
     // The existing batch protocol reserves the all-zero digest for a missing
@@ -507,8 +517,48 @@ mod tests {
                "current":false,"pending":false,"batch_protocol":1,"sha256":"a".repeat(64),
                "tag":format!("windows-{}", "c".repeat(40)), "asset":format!("RustPilot-{id}-1.0.4-windows-x64.msi"),
                "before":"b".repeat(64),"commit":"c".repeat(40),"running":true,"size":12345});
+        if id == "sillage" {
+            p["asset"] = json!("RustChrome-Setup-1.0.4-x64.exe");
+        }
         set_url(&mut p);
         p
+    }
+
+    #[test]
+    fn withdrawn_rustapps_msi_cannot_be_offered_from_the_cache_or_pilot() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(dir.path())?;
+        let mut p = plan("rustapps");
+        p["version"] = json!("1.2.2");
+        p["asset"] = json!("RustApps-1.2.2-x64.msi");
+        set_url(&mut p);
+        assert!(native("rustapps", &p).is_err());
+        p["state"] = json!("available");
+        db.set(KEY, &json!({"rustapps":p}))?;
+        assert!(snapshot(&db)?["rustapps"].is_null());
+        Ok(())
+    }
+
+    #[test]
+    fn renamed_installers_bind_the_offer_to_the_release_revision() -> Result<()> {
+        for id in ["luma", "sillage", "chroma"] {
+            let mut p = plan(id);
+            p["native"] = json!(true);
+            assert_eq!(native(id, &p)?["state"], "available");
+            let mut wrong = p.clone();
+            wrong["commit"] = json!("d".repeat(40));
+            assert!(native(id, &wrong).is_err());
+            wrong = p.clone();
+            wrong["asset"] = json!("Sillage-Setup-1.0.4-x64.exe");
+            set_url(&mut wrong);
+            assert!(native(id, &wrong).is_err());
+            p["install"] = json!(true);
+            p["migration"] = json!(false);
+            p["running"] = json!(false);
+            p["before"] = Value::Null;
+            assert_eq!(first_install(id, &p)?["state"], "available");
+        }
+        Ok(())
     }
 
     #[test]

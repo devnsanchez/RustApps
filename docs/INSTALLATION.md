@@ -2,7 +2,7 @@
 
 ## Utiliser le paquet Windows
 
-Ouvrez **RustApps-1.2.2-x64.msi** sous votre session Windows 64 bits. Lancez ensuite **RustApps** depuis le menu Démarrer. Les deux exécutables sont placés dans `%LOCALAPPDATA%\Programs\RustApps`. L’interface utilise le runtime Microsoft Edge WebView2, installé à la première ouverture si nécessaire avec le programme Microsoft signé. Une connexion internet est requise. Le paquet ne contient aucun dépôt personnel, identifiant, profil ni configuration Codex.
+Ouvrez **RustApps-1.2.3-x64.msi** sous votre session Windows 64 bits. Lancez ensuite **RustApps** depuis le menu Démarrer. Les deux exécutables sont placés dans `%LOCALAPPDATA%\Programs\RustApps`. L’interface utilise le runtime Microsoft Edge WebView2, installé à la première ouverture si nécessaire avec le programme Microsoft signé. Une connexion internet est requise. Le paquet ne contient aucun dépôt personnel, identifiant, profil ni configuration Codex.
 
 La commande de l’interface en ligne de commande est `%LOCALAPPDATA%\Programs\RustApps\rustapps-cli.exe`. Le MSI ne modifie ni le PATH ni un pilote RustPilot existant.
 
@@ -18,7 +18,7 @@ Dans PowerShell, rendez-vous dans le dossier contenant le nouveau MSI. Remplacez
 
 ```powershell
 $outil = Join-Path $env:LOCALAPPDATA 'Programs\RustApps\self-update.ps1'
-$paquet = '.\RustApps-1.2.2-x64.msi'
+$paquet = '.\RustApps-1.2.3-x64.msi'
 $empreinte = Read-Host "Empreinte SHA-256 de référence"
 & $outil -Package $paquet -Sha256 $empreinte
 ```
@@ -33,6 +33,15 @@ Fermez normalement la fenêtre de RustApps et les sessions CLI ou MCP RustApps. 
 
 L’utilitaire refuse de poursuivre si un processus RustApps ou rustapps-cli est actif. Il laisse Windows Installer remplacer l’ancienne version, sans redémarrage forcé, puis contrôle la version enregistrée. Un redémarrage éventuellement requis est indiqué dans le résultat. Ce mécanisme porte sur le MSI installé. Il ne remplace jamais une copie portable en cours d’exécution. Aucune adresse de distribution publique ni signature d’éditeur n’est incorporée à cette version. Si la politique PowerShell locale bloque le script, utilisez le MSI vérifié directement après fermeture de l’application.
 
+## Vérifier la distribution
+
+La fabrication Windows prépare un brouillon. Une compilation réussie ne suffit pas pour publier. La version 1.2.2 a été retirée. Ne réutilisez ni son paquet ni ses anciennes offres.
+
+1. Relevez l’empreinte SHA-256 de la fabrication, comparez-la à celle du brouillon et du MSI téléchargé. Extrayez le cabinet et ses sept fichiers avec 7-Zip, hors installation. Conservez les noms internes WiX et examinez les données de confidentialité, y compris les conteneurs imbriqués.
+2. Lancez `tools/Test-Release.ps1 -Msi $msi -Version $version -Sha256 $empreinte -Extracted $dossier` depuis PowerShell 7 sur un poste Windows protégé par Defender. Le dossier contient uniquement les sept fichiers extraits. Le script contrôle le MSI, la signature du programme Microsoft, les empreintes des fichiers et les événements de chaque analyse.
+3. En cas de succès, lancez le workflow **Paquet Windows** sur la même révision avec `verified_sha256` égal à l’empreinte vérifiée. Le poste jetable contrôle la mise à niveau depuis la 1.2.1, le maintien du profil, le chargement de l’accueil et la détection des trois dépôts renommés.
+4. Une alerte ou une vérification incomplète bloque la diffusion. Contrôlez de nouveau la révision, le contenu et l’empreinte du brouillon juste avant de publier le même MSI. Toute autre fabrication nécessite un nouveau contrôle.
+
 ## Recréer le MSI
 
 Utilisez PowerShell 7, Rust avec la cible Windows x64 MSVC et WiX Toolset 5. Depuis la racine du dépôt, compilez les deux exécutables dans un dossier de sortie distinct. Le script remplace les préfixes locaux à la compilation et refuse de livrer des exécutables contenant encore un chemin du profil Windows.
@@ -40,7 +49,7 @@ Utilisez PowerShell 7, Rust avec la cible Windows x64 MSVC et WiX Toolset 5. Dep
 ```powershell
 $binaires = @(& .\tools\Build-PrivateRelease.ps1)
 $dossier = [IO.Path]::GetDirectoryName($binaires[0])
-$paquet = & .\tools\Installer.ps1 -Version 1.2.2 -Dist $dossier
+$paquet = & .\tools\Installer.ps1 -Version 1.2.3 -Dist $dossier
 Copy-Item -LiteralPath $paquet.Installer, "$($paquet.Installer).sha256" -Destination .\dist
 ```
 

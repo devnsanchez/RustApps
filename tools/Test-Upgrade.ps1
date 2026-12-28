@@ -1,0 +1,65 @@
+#requires -Version 7.4
+# Uniquement sur un poste jetable GitHub. Aucun profil de l'utilisateur n'est utilisé.
+[CmdletBinding()]
+param()
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+    $env:GITHUB_REPOSITORY -cne 'devnsanchez/RustApps' -or $env:GITHUB_REF -cne 'refs/heads/main' -or
+    $env:EXPECTED -cnotmatch '^[a-f0-9]{64}$' -or $env:RUSTAPPS_DATA) { throw 'Poste de test GitHub requis.' }
+$installDir = Join-Path $env:LOCALAPPDATA 'Programs\RustApps'
+$pilot = Join-Path $installDir 'RustPilot\rustpilot.exe'
+$profile = Join-Path $env:LOCALAPPDATA 'RustApps'
+$registry = 'HKCU:\Software\RustApps\Installer'
+if ((Test-Path -LiteralPath $installDir) -or (Test-Path -LiteralPath $profile) -or
+    (Test-Path -LiteralPath $registry)) { throw 'Poste déjà utilisé.' }
+$version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+if ($version -notmatch '^\d+\.\d+\.\d+$' -or [version]$version -le [version]'1.2.2') { throw 'Version non admissible.' }
+$msi = Join-Path $env:RUNNER_TEMP 'candidate.msi'
+$baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
+$baselineHash = '22c7950a4deddf37a6208afe6d57dc08e891303400b01e271f559a83f164b843'
+Invoke-WebRequest -Uri 'https://github.com/devnsanchez/RustApps/releases/download/windows-c096a6a7ac490efa639cdc013005a09a4f1203be/RustApps-1.2.1-x64.msi' -OutFile $baseline
+function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVersion) {
+    $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
+    try {
+        if ((Get-FileHash -InputStream $stream).Hash -ne $Digest) { throw 'Empreinte MSI incohérente.' }
+        $argsMsi = @('/i', ('"' + $Path + '"'), '/qn', '/norestart', 'REBOOT=ReallySuppress', 'MSIRESTARTMANAGERCONTROL=Disable')
+        $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $argsMsi -WindowStyle Hidden -Wait -PassThru
+        if ($process.ExitCode -ne 0) { throw "Échec MSI $($process.ExitCode)" }
+    } finally { $stream.Dispose() }
+    if ((Get-ItemPropertyValue -LiteralPath $registry -Name Version) -ne $ExpectedVersion) { throw 'Registre MSI incohérent.' }
+    $status = & $pilot status rustapps | ConvertFrom-Json
+    if ($LASTEXITCODE -or !$status.installed -or $status.running -or !$status.online) { throw 'Installation incomplète.' }
+    $catalog = & $pilot list rustapps state | ConvertFrom-Json
+    if ($LASTEXITCODE -or $catalog.name -ne 'state') { throw 'Catalogue absent.' }
+    $state = & $pilot rustapps state | ConvertFrom-Json
+    if ($LASTEXITCODE -or $state.version -ne $ExpectedVersion) { throw 'CLI incohérente.' }
+    Write-Output "RustApps $ExpectedVersion OK"
+}
+Install-TestPackage $baseline $baselineHash '1.2.1'
+$marker = Join-Path $profile 'test-profil.txt'
+Set-Content -LiteralPath $marker -Value 'test' -NoNewline
+Install-TestPackage $msi $env:EXPECTED $version
+if ((Get-Content -LiteralPath $marker -Raw) -ne 'test') { throw 'Profil non conservé.' }
+$repos = @{ luma='RustFlix'; sillage='RustChrome'; chroma='RustCore-Chroma' }
+foreach ($id in $repos.Keys) {
+    $status = & $pilot status $id | ConvertFrom-Json
+    if ($LASTEXITCODE -or $status.app -ne $id -or $status.running) { throw "État incorrect pour $id" }
+    $null = & $pilot list $id state
+    if ($LASTEXITCODE) { throw "Catalogue absent pour $id" }
+    $p = & $pilot update $id --check | ConvertFrom-Json
+    if ($LASTEXITCODE) { throw "Contrôle impossible pour $id" }
+    $repo = $repos[$id]
+    $file = if ($id -eq 'sillage') { "RustChrome-Setup-$($p.version)-x64.exe" } else { "RustPilot-$id-$($p.version)-windows-x64.msi" }
+    if ($p.app -cne $id -or $p.repo -cne $repo -or !$p.native -or $p.pending -or !$p.install -or
+        $p.version -notmatch '^\d+\.\d+\.\d+$' -or $p.sha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        $p.commit -cnotmatch '^[a-f0-9]{40}$' -or $p.asset -cne $file -or
+        $p.url -cne "https://github.com/devnsanchez/$repo/releases/download/windows-$($p.commit)/$file") {
+        throw "Offre non conforme pour $id"
+    }
+    Write-Output "$repo $($p.version) $($p.sha256)"
+}
+cargo test --locked --release --manifest-path pilot/Cargo.toml --target-dir target/pilot-tests -- rustapps::tests::isolated_msi_diagnostic --ignored --exact
+if ($LASTEXITCODE) { throw 'Diagnostic de démarrage en échec.' }
+$final = & $pilot status rustapps | ConvertFrom-Json
+if ($LASTEXITCODE -or !$final.installed -or !$final.online -or $final.running) { throw 'État final non confirmé.' }

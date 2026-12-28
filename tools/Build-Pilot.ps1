@@ -37,11 +37,7 @@ try {
                 $text.Contains($root, [StringComparison]::OrdinalIgnoreCase)) {throw "Chemin privé dans $file"}
         }
     }
-    # Smoke checks are offline and never create a window or probe an active session.
-    $contract = & "$Dist\rustpilot.exe" list rustapps state | ConvertFrom-Json
-    if ($LASTEXITCODE -or $contract.name -ne 'state') {throw 'Catalogue embarqué incorrect.'}
-    $help = & "$Dist\RustApps-Update.exe" --help
-    if ($LASTEXITCODE -or ($help -join ' ') -notmatch 'rustify') {throw 'Assistant incomplet.'}
+    # Le pilote et son assistant sont testés depuis le MSI après contrôle de sécurité.
 } finally {
     Pop-Location
 }
