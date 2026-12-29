@@ -37,6 +37,11 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
     } finally { $stream.Dispose() }
     if ((Get-ItemPropertyValue -LiteralPath $registry -Name Version) -ne $ExpectedVersion) { throw 'Registre MSI incohérent.' }
     if ($Path -ne $baseline) {
+        $license = Join-Path $installDir 'RustPilot\LICENSE.txt'
+        if ((Get-FileHash -LiteralPath $license).Hash -ne (Get-FileHash -LiteralPath "$PSScriptRoot\..\LICENSE").Hash -or
+            (Test-Path -LiteralPath (Join-Path $installDir 'RustPilot\MicrosoftEdgeWebview2Setup.exe'))) {
+            throw 'Contenu de la mise à niveau non conforme.'
+        }
         foreach ($file in 'RustApps.exe','rustapps-cli.exe','RustPilot\rustpilot.exe','RustPilot\RustApps-Update.exe','self-update.ps1') {
             Assert-RustAppsSignature -Path (Join-Path $installDir $file)
         }

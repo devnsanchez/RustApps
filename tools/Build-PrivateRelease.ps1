@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('\A[a-f0-9]{64}\z')][string]$WebViewHash,
+    [ValidatePattern('\Ahttps://(?:[a-z0-9-]+\.)*dl\.delivery\.mp\.microsoft\.com/filestreamingservice/files/[a-f0-9-]{36}/MicrosoftEdgeWebview2Setup\.exe\z')][string]$WebViewUrl,
     [ValidatePattern('\A[a-f0-9]{64}\z')][string]$PilotHash,
     [ValidatePattern('\A[a-f0-9]{64}\z')][string]$WorkerHash
 )
@@ -38,8 +39,14 @@ $info.Environment['CARGO_TARGET_DIR'] = $target
 $info.Environment['CARGO_ENCODED_RUSTFLAGS'] = $flags -join [char]31
 $info.Environment['RUSTC_WRAPPER'] = ''
 $info.Environment['RUSTC_WORKSPACE_WRAPPER'] = ''
-if ($WebViewHash) { $info.Environment['RUSTAPPS_WEBVIEW2_SHA256'] = $WebViewHash }
-else { [void]$info.Environment.Remove('RUSTAPPS_WEBVIEW2_SHA256') }
+if ([bool]$WebViewHash -ne [bool]$WebViewUrl) { throw 'Adresse Microsoft et empreinte WebView2 requises ensemble.' }
+if ($WebViewHash) {
+    $info.Environment['RUSTAPPS_WEBVIEW2_SHA256'] = $WebViewHash
+    $info.Environment['RUSTAPPS_WEBVIEW2_URL'] = $WebViewUrl
+} else {
+    [void]$info.Environment.Remove('RUSTAPPS_WEBVIEW2_SHA256')
+    [void]$info.Environment.Remove('RUSTAPPS_WEBVIEW2_URL')
+}
 if ([bool]$PilotHash -ne [bool]$WorkerHash) { throw 'Les deux empreintes RustPilot sont requises.' }
 if ($PilotHash) {
     $info.Environment['RUSTAPPS_PILOT_SHA256'] = $PilotHash

@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import updater as u
+import rustify_msi as reader
 
 
 def publication(key, version=None):
@@ -92,7 +93,8 @@ class NativeInstallerTests(unittest.TestCase):
         self.status = self.enterContext(patch.object(u, "status", return_value={"running": False}))
         self.busy = self.enterContext(patch.object(u, "original_busy", return_value=False))
         self.registration = self.enterContext(patch.object(u, "registration", return_value="1.2.4"))
-        self.msi = self.enterContext(patch.object(u, "rustify_msi")).return_value.installed_version
+        self.enterContext(patch.object(u, "rustify_msi", return_value=reader))
+        self.msi = self.enterContext(patch.object(reader, "installed_version"))
         self.msi.return_value = "1.2.4"
         self.enterContext(patch.object(u, "latest", return_value=publication("rustapps", "1.2.5")))
         self.enterContext(patch.object(u, "disk_version", return_value="1.2.5"))
@@ -100,6 +102,22 @@ class NativeInstallerTests(unittest.TestCase):
         self.enterContext(patch.object(u, "reopen", side_effect=AssertionError("Réouverture imprévue")))
         self.run.side_effect = None
         return app.target
+
+    def test_repair_uses_registered_layout_even_when_upgrading_past_1_2_10(self):
+        base = self.prepare_missing_desktop()
+        plan = dict(app="rustapps", before=None, native=True, version="1.2.12", sha256="d" * 64)
+        self.registration.return_value = self.msi.return_value = "1.2.10"
+        self.assertEqual(u.rustapps_repair_version(plan), "1.2.10")
+        self.registration.return_value = self.msi.return_value = "1.2.11"
+        with self.assertRaisesRegex(RuntimeError, "composants"):
+            u.rustapps_repair_version(plan)
+        (base / "RustPilot/MicrosoftEdgeWebview2Setup.exe").unlink()
+        (base / "RustPilot/LICENSE.txt").write_bytes(b"fixture")
+        self.assertEqual(u.rustapps_repair_version(plan), "1.2.11")
+        self.registration.return_value = self.msi.return_value = "1.2.10"
+        with self.assertRaisesRegex(RuntimeError, "composants"):
+            u.rustapps_repair_version(plan)
+        self.run.assert_not_called()
 
     def test_closed_repair_upgrades_registered_rustapps_without_reopening(self):
         base = self.prepare_missing_desktop()

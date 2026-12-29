@@ -1,6 +1,7 @@
 [package]
 name = "rustapps"
 version = "1.2.11"
+license = "MIT"
 edition = "2024"
 publish = false
 default-run = "RustApps"

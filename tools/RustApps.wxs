@@ -16,7 +16,7 @@
             <Component Id="Pilot" Guid="CD054958-E7DB-42FA-A031-2C9B29AD440A">
               <File Id="PilotExe" Source="$(var.Dist)\rustpilot.exe" />
               <File Id="PilotWorker" Source="$(var.Dist)\RustApps-Update.exe" />
-              <File Id="WebViewInstaller" Source="$(var.Dist)\MicrosoftEdgeWebview2Setup.exe" />
+              <File Id="RustAppsLicense" Source="$(var.Root)\LICENSE" Name="LICENSE.txt" />
               <File Id="PilotNotices" Source="$(var.Dist)\Python-Tcl-Tk.txt" />
               <RegistryValue Root="HKCU" Key="Software\RustApps\Installer" Name="Pilot"
                              Type="string" Value="[#PilotExe]" KeyPath="yes" />

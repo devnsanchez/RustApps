@@ -21,7 +21,7 @@ if ($Stage -eq 'All') {
     $id = "$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
 }
 $bin = Join-Path $root "target\signed-$id"
-$bootstrap = Join-Path $bin 'MicrosoftEdgeWebview2Setup.exe'
+$bootstrap = Join-Path $bin 'prerequisite\MicrosoftEdgeWebview2Setup.exe'
 $pilot = Join-Path $bin 'rustpilot.exe'
 $worker = Join-Path $bin 'RustApps-Update.exe'
 $desktop = Join-Path $bin 'RustApps.exe'
@@ -52,7 +52,9 @@ try {
         Invoke-RustAppsBuild {
             if (Test-Path -LiteralPath $bin) { throw 'Dossier de fabrication déjà utilisé.' }
             [void][IO.Directory]::CreateDirectory($bin)
-            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap -MaximumRetryCount 3
+            [void][IO.Directory]::CreateDirectory((Split-Path -Parent $bootstrap))
+            $response = Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap -PassThru -MaximumRetryCount 3
+            $response.BaseResponse.RequestMessage.RequestUri.AbsoluteUri | Set-Content -LiteralPath "$bin\webview-url.txt" -Encoding ascii
             & (Join-Path $PSScriptRoot 'Build-Pilot.ps1') -Dist $bin
         }
     }
@@ -73,7 +75,8 @@ try {
                 $hashes[[IO.Path]::GetFileName($path)] = (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()
             }
             $hashes | ConvertTo-Json | Set-Content -LiteralPath "$bin\components.json"
-            $files = @(& (Join-Path $PSScriptRoot 'Build-PrivateRelease.ps1') -WebViewHash $hashes['MicrosoftEdgeWebview2Setup.exe'] -PilotHash $hashes['rustpilot.exe'] -WorkerHash $hashes['RustApps-Update.exe'])
+            $location = (Get-Content -LiteralPath "$bin\webview-url.txt" -Raw).Trim()
+            $files = @(& (Join-Path $PSScriptRoot 'Build-PrivateRelease.ps1') -WebViewHash $hashes['MicrosoftEdgeWebview2Setup.exe'] -WebViewUrl $location -PilotHash $hashes['rustpilot.exe'] -WorkerHash $hashes['RustApps-Update.exe'])
             if ($files.Count -ne 2) { throw 'Les deux exécutables vérifiés sont requis.' }
             Copy-Item -LiteralPath $files -Destination $bin
             Copy-Item -LiteralPath (Join-Path $root 'scripts\self-update.ps1') -Destination $scriptFile

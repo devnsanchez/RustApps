@@ -20,14 +20,19 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$requiresSignature = [version]$Version -ge [version]'1.2.11'
 $payload = [ordered]@{
     DesktopExe       = 'RustApps.exe'
     CliExe           = 'rustapps-cli.exe'
     PilotWorker      = 'RustApps-Update.exe'
-    WebViewInstaller = 'MicrosoftEdgeWebview2Setup.exe'
     PilotNotices     = 'Python-Tcl-Tk.txt'
     PilotExe         = 'rustpilot.exe'
     UpdateScript     = 'self-update.ps1'
+}
+if ($requiresSignature) {
+    $payload['RustAppsLicense'] = 'LICENSE.txt'
+} else {
+    $payload['WebViewInstaller'] = 'MicrosoftEdgeWebview2Setup.exe'
 }
 
 # La CI conserve les identifiants WiX. Le pilote extrait les noms finaux
@@ -213,12 +218,37 @@ function Get-RustAppsScriptSource([string]$SignedScript) {
     return $SignedScript -creplace $block, ''
 }
 
+function Assert-RustAppsLicense([string]$File) {
+    if ((Get-Item -LiteralPath $File).Length -gt 8192) { throw 'Licence RustApps trop volumineuse.' }
+    $utf8 = [Text.UTF8Encoding]::new($false, $true)
+    $text = $utf8.GetString([IO.File]::ReadAllBytes($File)).Replace("`r`n", "`n")
+    if ($text -cnotmatch '\AMIT License\n\nCopyright \(c\) [0-9]{4} devnsanchez[^\n]*\n\nPermission is hereby granted,' -or
+        $text -cnotmatch 'THE SOFTWARE IS PROVIDED "AS IS"' -or
+        $text -cnotmatch 'OTHER DEALINGS IN THE\s+SOFTWARE\.\n?\z' -or
+        $text -match '[\x00-\x08\x0B-\x1F]') { throw 'Licence MIT de RustApps incorrecte.' }
+    if (!$Update) {
+        $repo = Split-Path -Parent (Split-Path -Parent $ReferenceScript)
+        $source = Get-ReleasePath (Join-Path $repo 'LICENSE') $false
+        $expected = $utf8.GetString([IO.File]::ReadAllBytes($source)).Replace("`r`n", "`n")
+        if (![string]::Equals($expected, $text, [StringComparison]::Ordinal)) { throw 'Licence différente des sources.' }
+    }
+}
+
 function Assert-ReleaseContent {
-    foreach ($id in 'DesktopExe', 'CliExe') {
+    $programs = @('DesktopExe', 'CliExe')
+    if ($requiresSignature) { $programs += 'PilotExe','PilotWorker' }
+    foreach ($id in $programs) {
         $info = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $Extracted $names[$id]))
         if ($info.FileVersion -notin @($Version, "$Version.0")) { throw 'Version EXE incorrecte.' }
+        if ($requiresSignature -and ($info.ProductName -cne 'RustApps' -or $info.ProductVersion -cne $Version)) {
+            throw 'Identité de produit incorrecte.'
+        }
     }
-    Assert-MicrosoftFile (Join-Path $Extracted $names.WebViewInstaller) 'MicrosoftEdgeUpdateSetup.exe'
+    if ($requiresSignature) {
+        Assert-RustAppsLicense (Join-Path $Extracted $names.RustAppsLicense)
+    } else {
+        Assert-MicrosoftFile (Join-Path $Extracted $names.WebViewInstaller) 'MicrosoftEdgeUpdateSetup.exe'
+    }
     # Le script de la prochaine version peut différer de la copie installée.
     # Sa comparaison aux sources est réservée à la fabrication.
     if ($Update) { return }
@@ -350,14 +380,13 @@ try {
     }
     $stage = 'empreinte initiale ou inventaire des sept fichiers'
     $before = Get-ReleaseHashes
-    $requiresSignature = [version]$Version -gt [version]'1.2.10'
     if ($requiresSignature) {
         $stage = 'signature Authenticode, horodatage ou certificat de RustApps'
         $signer = Assert-RustAppsSignatures $before
     }
     $stage = 'identité, version, actions ou table des fichiers du MSI'
     Assert-ReleaseDatabase
-    $stage = 'versions des exécutables, signature WebView ou script embarqué'
+    $stage = 'versions des exécutables, licence, signature WebView ou script embarqué'
     Assert-ReleaseContent
     $stage = 'analyse Microsoft Defender interrompue, incomplète ou en alerte'
     $paths = @($Msi) + @($payload.Keys | ForEach-Object { Join-Path $Extracted $names[$_] })

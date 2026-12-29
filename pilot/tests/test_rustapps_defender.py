@@ -33,7 +33,11 @@ class DefenderTests(unittest.TestCase):
         self.run = self.enterContext(patch.object(u, "run", side_effect=AssertionError("Commande imprévue")))
         self.proof = dict(Defender="OK", Product="RustApps", Version="1.2.10", SHA256=self.plan["sha256"],
                           SignatureVersion="a", EngineVersion="b", FirstEvent=42, FirstTime=123, PayloadFiles=7,
-                          Hashes={n: hashlib.sha256(n.encode()).hexdigest() for n in reader.RUSTAPPS_FILES.values()})
+                          Hashes=self.expected_hashes("1.2.10"))
+
+    @staticmethod
+    def expected_hashes(version):
+        return {n: hashlib.sha256(n.encode()).hexdigest() for n in reader.rustapps_files(version).values()}
 
     def update(self):
         u.native_update(self.plan, self.root, lambda *args: None, self.cancel, True)
@@ -71,9 +75,10 @@ class DefenderTests(unittest.TestCase):
         self.install.assert_called_once()
         self.remember.assert_not_called()
 
-    def mock_extraction(self):
-        def extract(path, folder):
-            files = {name: folder / name for name in reader.RUSTAPPS_FILES.values()}
+    def mock_extraction(self, extracted_version=None):
+        def extract(path, folder, version):
+            self.assertEqual(version, self.plan["version"])
+            files = {name: folder / name for name in reader.rustapps_files(extracted_version or version).values()}
             for name, file in files.items():
                 file.write_bytes(name.encode())
             return files
@@ -95,6 +100,59 @@ class DefenderTests(unittest.TestCase):
         self.assertEqual(u.scan_rustapps(self.plan, msi), self.proof)
         self.install.assert_not_called()
 
+    def test_inventory_selection_refuses_mixed_or_malformed_versions(self):
+        legacy = reader.rustapps_files("1.2.10")
+        signed = reader.rustapps_files("1.2.11")
+        self.assertEqual(len(legacy), 7)
+        self.assertEqual(len(signed), 7)
+        self.assertEqual(legacy.pop("WebViewInstaller"), "MicrosoftEdgeWebview2Setup.exe")
+        self.assertEqual(signed.pop("RustAppsLicense"), "LICENSE.txt")
+        self.assertEqual(legacy, signed)
+        self.assertEqual(reader.rustapps_files("2.0.0"), reader.rustapps_files("1.2.11"))
+        for invalid in ("1.2.011", "1.2", "1.2.11.0", "1.2.11-beta", None):
+            with self.subTest(version=invalid), self.assertRaises(RuntimeError):
+                reader.rustapps_files(invalid)
+        for version, wrong in (("1.2.10", "1.2.11"), ("1.2.11", "1.2.10")):
+            self.plan.update(version=version, asset=f"RustApps-{version}-x64.msi")
+            msi = self.mock_extraction(wrong)
+            with self.subTest(version=version), self.assertRaisesRegex(RuntimeError, "Defender"):
+                u.scan_rustapps(self.plan, msi)
+        self.run.assert_not_called()
+        self.install.assert_not_called()
+
+    def test_msi_database_and_cabinet_must_match_the_planned_version(self):
+        def fake_api(dll, name, *args):
+            if name == "MsiRecordGetInteger":
+                return lambda row, column: row[column - 1]
+            self.assertEqual(name, "MsiRecordGetStringW")
+
+            def read(row, column, buf, size):
+                buf.value = row[column - 1]
+                return 0
+            return read
+
+        def rows(sql, limit):
+            if "ProductVersion" in sql:
+                return [(declared,)]
+            if "FROM `Media`" in sql:
+                return [(1, 7, "#cab1.cab")]
+            if "FROM `_Streams`" in sql:
+                return [("cab1.cab",), ("Icon.RustAppsIcon",), ("\x05SummaryInformation",)]
+            if "CustomAction" in sql:
+                return []
+            self.assertIn("FROM `File`", sql)
+            return [(key, name, 12, 0, i) for i, (key, name) in enumerate(layout.items(), 1)]
+
+        with patch.object(reader, "_function", side_effect=fake_api):
+            for declared, other in (("1.2.10", "1.2.11"), ("1.2.11", "1.2.10")):
+                layout = reader.rustapps_files(declared)
+                self.assertEqual(reader._rustapps_layout(None, rows, declared), dict.fromkeys(layout, 12))
+                with self.assertRaisesRegex(RuntimeError, "Version MSI"):
+                    reader._rustapps_layout(None, rows, other)
+                layout = reader.rustapps_files(other)
+                with self.assertRaisesRegex(RuntimeError, "Fichier MSI"):
+                    reader._rustapps_layout(None, rows, declared)
+
     def test_msi_signature_streams_are_not_extra_payloads(self):
         base = ["cab1.cab", "Icon.RustAppsIcon", "\x05SummaryInformation"]
         signature, extended = "\x05DigitalSignature", "\x05MsiDigitalSignatureEx"
@@ -108,9 +166,10 @@ class DefenderTests(unittest.TestCase):
     def test_new_releases_need_authenticode_and_the_same_signer_on_recheck(self):
         self.plan.update(version="1.2.11", asset="RustApps-1.2.11-x64.msi")
         msi = self.mock_extraction()
-        old = dict(self.proof, Version="1.2.11")
+        old = dict(self.proof, Version="1.2.11", Hashes=self.expected_hashes("1.2.11"))
         signed = dict(old, Authenticode="OK", SignerSHA256="a" * 64)
-        for proof in (old, dict(signed, Authenticode="invalid"), dict(signed, SignerSHA256="z" * 64),
+        for proof in (old, dict(signed, Hashes=self.proof["Hashes"]),
+                      dict(signed, Authenticode="invalid"), dict(signed, SignerSHA256="z" * 64),
                       dict(signed, SignerSHA256="f" * 40), dict(signed, SignerSHA256=None)):
             self.run.return_value = json.dumps(proof)
             with self.subTest(proof=proof), self.assertRaisesRegex(RuntimeError, "Authenticode"):
@@ -138,7 +197,8 @@ $ast = [Management.Automation.Language.Parser]::ParseFile($env:RP_SOURCE, [ref]$
 if ($parseErrors) { throw $parseErrors[0] }
 foreach ($node in $ast.EndBlock.Statements) {
     if ($node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in
-        'Get-RustAppsSigner','Get-ExpectedRustAppsSigner','Assert-RustAppsSignatures','Get-RustAppsScriptSource') {
+        'Get-RustAppsSigner','Get-ExpectedRustAppsSigner','Assert-RustAppsSignatures','Get-RustAppsScriptSource',
+        'Assert-RustAppsLicense') {
         . ([scriptblock]::Create($node.Extent.Text))
     }
 }
@@ -196,7 +256,22 @@ $bad = ''
 $env:RUSTAPPS_SIGNER_SHA256 = 'f' * 64
 Assert-Rejected { Assert-RustAppsSignatures $hashes }
 if ((Get-ChildItem -File).Count -ne 6) { throw 'Copie temporaire non retiree.' }
+function Get-ReleasePath([string]$Path) { return $Path }
+$ReferenceScript = Join-Path $Extracted 'scripts\self-update.ps1'
+$reference = Join-Path $Extracted 'LICENSE'
+$licenseFile = Join-Path $Extracted 'RustAppsLicense'
+$license = @('MIT License','','Copyright (c) 2026 devnsanchez','','Permission is hereby granted,',
+             'THE SOFTWARE IS PROVIDED "AS IS"','OTHER DEALINGS IN THE SOFTWARE.') -join [char]10
+[IO.File]::WriteAllText($reference, $license)
+[IO.File]::WriteAllText($licenseFile, $license.Replace([string][char]10, [Environment]::NewLine))
+Assert-RustAppsLicense $licenseFile
+[IO.File]::WriteAllText($licenseFile, $license.Replace('is hereby granted,','is hereby granted, extra'))
+Assert-Rejected { Assert-RustAppsLicense $licenseFile }
 $Update = $true
+[IO.File]::WriteAllText($licenseFile, $license)
+Assert-RustAppsLicense $licenseFile
+[IO.File]::WriteAllText($licenseFile, 'MZ')
+Assert-Rejected { Assert-RustAppsLicense $licenseFile }
 function Test-Path([string]$LiteralPath) { return $present }
 function Get-ReleasePath { return $scriptFile }
 function Get-ItemPropertyValue([string]$LiteralPath, [string]$Name) { return $registered }

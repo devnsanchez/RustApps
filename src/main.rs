@@ -128,13 +128,42 @@ fn suite_icons() -> String {
     css
 }
 
-// Le MSI est installé dans le profil. Ne jamais démarrer un EXE remplacé après installation.
+// L'installateur Microsoft reste distinct du MSI. Sa signature est vérifiée
+// à la fabrication et seuls ces mêmes octets peuvent être exécutés.
 fn verified_bootstrap(path: &Path, expected: Option<&str>) -> Result<std::fs::File> {
     let expected = expected.ok_or_else(|| anyhow::anyhow!("Installez Microsoft Edge WebView2."))?;
     rustapps::verified_component(path, expected)
 }
 
+fn webview_location(value: &str) -> Result<url::Url> {
+    let location = url::Url::parse(value)?;
+    let domain = location.domain().unwrap_or_default();
+    anyhow::ensure!(
+        location.scheme() == "https"
+            && (domain == "dl.delivery.mp.microsoft.com"
+                || domain.ends_with(".dl.delivery.mp.microsoft.com"))
+            && location.port().is_none()
+            && location.username().is_empty()
+            && location.password().is_none()
+            && location.query().is_none()
+            && location.fragment().is_none()
+            && location.path().starts_with("/filestreamingservice/files/")
+            && location.path().ends_with("/MicrosoftEdgeWebview2Setup.exe"),
+        "Adresse Microsoft WebView2 non reconnue."
+    );
+    Ok(location)
+}
+
+fn save_bootstrap(body: impl Read, path: &Path) -> Result<()> {
+    const LIMIT: u64 = 8 * 1024 * 1024;
+    let mut file = std::fs::File::create_new(path)?;
+    let count = std::io::copy(&mut body.take(LIMIT + 1), &mut file)?;
+    anyhow::ensure!((1..=LIMIT).contains(&count), "Taille WebView2 incorrecte.");
+    Ok(())
+}
+
 fn ensure_runtime() -> Result<()> {
+    use anyhow::Context;
     use std::os::windows::process::CommandExt;
     if cfg!(test) || std::env::var_os("RUSTAPPS_DATA").is_some() || wry::webview_version().is_ok() {
         return Ok(());
@@ -148,9 +177,32 @@ fn ensure_runtime() -> Result<()> {
             .eq_ignore_ascii_case(dir.join("RustApps.exe").as_os_str()),
         "Installez le runtime Microsoft Edge WebView2."
     );
-    let setup = dir.join(r"RustPilot\MicrosoftEdgeWebview2Setup.exe");
-    let _guard = verified_bootstrap(&setup, option_env!("RUSTAPPS_WEBVIEW2_SHA256"))?;
-    let result = std::process::Command::new(setup)
+    let message = "Installez WebView2 depuis https://developer.microsoft.com/microsoft-edge/webview2/ puis relancez RustApps.";
+    let location = webview_location(option_env!("RUSTAPPS_WEBVIEW2_URL").context(message)?)?;
+    let digest = option_env!("RUSTAPPS_WEBVIEW2_SHA256").context(message)?;
+    let choice = rfd::MessageDialog::new()
+        .set_title("WebView2 requis pour RustApps")
+        .set_description("Le moteur WebView2 manque sur ce PC. Télécharger son installateur depuis Microsoft et installer ce composant Windows ?")
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .show();
+    if choice != rfd::MessageDialogResult::Yes {
+        anyhow::bail!(message);
+    }
+    let temp = tempfile::tempdir()?;
+    let setup = temp.path().join("MicrosoftEdgeWebview2Setup.exe");
+    let response = reqwest::blocking::Client::builder()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(60))
+        .build()?
+        .get(location)
+        .send()
+        .context(message)?;
+    anyhow::ensure!(response.status() == reqwest::StatusCode::OK, message);
+    save_bootstrap(response, &setup).context(message)?;
+    let _guard = verified_bootstrap(&setup, Some(digest)).context(message)?;
+    let result = std::process::Command::new(&setup)
+        .current_dir(temp.path())
         .args(["/silent", "/install"])
         .creation_flags(0x08000000)
         .status()?;
@@ -381,6 +433,28 @@ mod tests {
                 assert!(!allow(url.to_owned()));
             }
         }
+    }
+
+    #[test]
+    fn webview_source_and_response_are_restricted() -> Result<()> {
+        let url = "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/example/MicrosoftEdgeWebview2Setup.exe";
+        assert!(webview_location(url).is_ok());
+        for invalid in [
+            url.replace("https:", "http:"),
+            url.replace(".com/", ".com.example/"),
+            format!("{url}?redirect=1"),
+            url.replace("MicrosoftEdgeWebview2Setup", "other"),
+        ] {
+            assert!(webview_location(&invalid).is_err());
+        }
+        let dir = tempfile::tempdir()?;
+        assert!(save_bootstrap(std::io::empty(), &dir.path().join("empty")).is_err());
+        assert!(save_bootstrap(std::io::repeat(0), &dir.path().join("oversize")).is_err());
+        let path = dir.path().join("first");
+        save_bootstrap(&b"data"[..], &path)?;
+        assert!(save_bootstrap(&b"overwrite"[..], &path).is_err());
+        assert_eq!(std::fs::read(path)?, b"data");
+        Ok(())
     }
 
     #[test]

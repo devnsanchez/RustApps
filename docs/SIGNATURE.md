@@ -1,5 +1,7 @@
 # Signature publique des mises à jour Windows
 
+Consultez la [Code signing policy](../CODE_SIGNING.md) pour connaître le statut de la candidature à SignPath Foundation. L’accès à son certificat dépend d’une admission, de la vérification de l’origine des fichiers et d’une approbation manuelle pour chaque version. Le workflow actuel prend en charge eSigner. Les accès et le mode de signature SignPath seront configurés uniquement après admission. La candidature gratuite ne nécessite aucun achat eSigner.
+
 À partir de la version 1.2.11, chaque MSI de distribution doit être signé et horodaté. Le certificat de signature de code doit être reconnu par Windows. Son identité est publique et peut comporter le nom civil du développeur. La compilation de développement et les tests restent accessibles sans certificat.
 
 ## Activer la signature
@@ -36,7 +38,7 @@ Pour utiliser le même service que GitHub, rendez Java 21 disponible dans le pro
 .\tools\Build-Update.ps1
 ```
 
-Le script signe les deux composants RustPilot avant de compiler RustApps avec leurs empreintes. Il signe ensuite les copies de RustApps, de sa CLI et du script de mise à jour. WiX regroupe ces fichiers et le programme WebView2 signé par Microsoft. La signature et l’horodatage du MSI précèdent son empreinte finale. Seuls les fichiers vérifiés sont copiés dans `update-out`. Le code source et les sorties du cache Cargo restent inchangés.
+Le script signe les deux composants RustPilot avant de compiler RustApps avec leurs empreintes. Il signe ensuite les copies de RustApps, de sa CLI et du script de mise à jour. WiX regroupe ces fichiers avec la licence et les notices. La signature et l’horodatage du MSI précèdent son empreinte finale. Seuls les fichiers vérifiés sont copiés dans `update-out`. Le code source et les sorties du cache Cargo restent inchangés.
 
 ## Vérification et renouvellement
 

@@ -3,21 +3,30 @@ import ctypes as ct
 import hashlib
 import contextlib
 import os
+import re
 import stat
 from ctypes import wintypes as w
 
 LIMIT = 160 * 1024**2
 FILES = ("projectM-4.dll", "RustIfy.exe")
 SUMS = "SHA256SUMS.txt"
-RUSTAPPS_FILES = {
+_RUSTAPPS_COMMON = {
     "DesktopExe": "RustApps.exe",
     "CliExe": "rustapps-cli.exe",
     "UpdateScript": "self-update.ps1",
     "PilotExe": "rustpilot.exe",
     "PilotWorker": "RustApps-Update.exe",
-    "WebViewInstaller": "MicrosoftEdgeWebview2Setup.exe",
     "PilotNotices": "Python-Tcl-Tk.txt",
 }
+
+
+def rustapps_files(version):
+    """Inventaire WiX déterminé par la version vérifiée, jamais par les noms du cabinet."""
+    if not isinstance(version, str) or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
+        raise RuntimeError("Version MSI RustApps incorrecte.")
+    if tuple(map(int, version.split("."))) >= (1, 2, 11):
+        return dict(_RUSTAPPS_COMMON, RustAppsLicense="LICENSE.txt")
+    return dict(_RUSTAPPS_COMMON, WebViewInstaller="MicrosoftEdgeWebview2Setup.exe")
 
 
 def _function(dll, name, *types):
@@ -62,7 +71,7 @@ def _rustapps_streams(names):
         raise RuntimeError("Flux MSI RustApps inattendu.")
 
 
-def _rustapps_layout(msi, rows):
+def _rustapps_layout(msi, rows, version):
     """Refuser les fichiers externes et toute divergence entre le MSI et le cabinet."""
     get_text = _function(msi, "MsiRecordGetStringW", w.UINT, w.UINT, w.LPWSTR, w.LPDWORD)
     number = _function(msi, "MsiRecordGetInteger", w.UINT, w.UINT)
@@ -73,9 +82,13 @@ def _rustapps_layout(msi, rows):
         _check(get_text(row, column, buf, ct.byref(length)))
         return buf.value
 
+    files = rustapps_files(version)
+    declared = [text(row, 1) for row in rows("SELECT `Value` FROM `Property` WHERE `Property`='ProductVersion'", 1)]
+    if declared != [version]:
+        raise RuntimeError("Version MSI RustApps différente du plan.")
     media = [(number(r, 1), number(r, 2), text(r, 3)) for r in
              rows("SELECT `DiskId`, `LastSequence`, `Cabinet` FROM `Media`", 1)]
-    if media != [(1, len(RUSTAPPS_FILES), "#cab1.cab")]:
+    if media != [(1, len(files), "#cab1.cab")]:
         raise RuntimeError("Support MSI RustApps inattendu.")
     _rustapps_streams([text(row, 1) for row in rows("SELECT `Name` FROM `_Streams`", 5)])
     if list(rows("SELECT `Name` FROM `_Tables` WHERE `Name`='CustomAction'", 1)):
@@ -83,19 +96,19 @@ def _rustapps_layout(msi, rows):
     sizes = {}
     sequences = set()
     sql = "SELECT `File`, `FileName`, `FileSize`, `Attributes`, `Sequence` FROM `File`"
-    for row in rows(sql, len(RUSTAPPS_FILES)):
+    for row in rows(sql, len(files)):
         name, size = text(row, 1), number(row, 3)
-        if (name in sizes or RUSTAPPS_FILES.get(name) != text(row, 2).split("|")[-1]
+        if (name in sizes or files.get(name) != text(row, 2).split("|")[-1]
                 or not 0 < size <= LIMIT or number(row, 4) & 0x2000):  # msidbFileAttributesNoncompressed
             raise RuntimeError("Fichier MSI RustApps inattendu.")
         sizes[name] = size
         sequences.add(number(row, 5))
-    if sequences != set(range(1, len(RUSTAPPS_FILES) + 1)) or sum(sizes.values()) > LIMIT:
+    if sequences != set(range(1, len(files) + 1)) or sum(sizes.values()) > LIMIT:
         raise RuntimeError("Inventaire MSI RustApps incomplet ou trop volumineux.")
     return sizes
 
 
-def _cabinet(path, target, *, rustapps=False):
+def _cabinet(path, target, *, rustapps_version=None):
     msi = ct.WinDLL("msi.dll", winmode=0x800)
     close = _function(msi, "MsiCloseHandle", w.UINT)
     open_db = _function(msi, "MsiOpenDatabaseW", w.LPCWSTR, w.LPCWSTR, w.LPDWORD)
@@ -126,9 +139,9 @@ def _cabinet(path, target, *, rustapps=False):
                     raise RuntimeError("Table MSI plus longue que prévu.")
                 yield record.value
 
-        sizes = _rustapps_layout(msi, rows) if rustapps else None
+        sizes = _rustapps_layout(msi, rows, rustapps_version) if rustapps_version is not None else None
         sql = "SELECT `Data` FROM `_Streams`"
-        where = " WHERE Name='cab1.cab'" if rustapps else " WHERE Name='rustify.cab' OR Name='cab1.cab'"
+        where = " WHERE Name='cab1.cab'" if sizes is not None else " WHERE Name='rustify.cab' OR Name='cab1.cab'"
         view = handle(query, db, sql + where)
         _check(execute(view, 0))
         record = handle(fetch, view)
@@ -145,7 +158,7 @@ def _cabinet(path, target, *, rustapps=False):
         return sizes
 
 
-def _extract(cabinet, *, sizes=None):
+def _extract(cabinet, *, sizes=None, names=None):
     """Les chemins de destination sont tous prédéfinis, jamais dérivés de l'archive."""
     class Entry(ct.Structure):
         _fields_ = [("name", w.LPCWSTR), ("size", w.DWORD), ("error", w.DWORD),
@@ -154,11 +167,12 @@ def _extract(cabinet, *, sizes=None):
     callback = ct.WINFUNCTYPE(w.UINT, ct.c_void_p, w.UINT, ct.c_void_p, ct.c_void_p)
     iterate = _function(ct.WinDLL("setupapi.dll", winmode=0x800), "SetupIterateCabinetW",
                         w.LPCWSTR, w.DWORD, callback, ct.c_void_p)
-    names = RUSTAPPS_FILES
-    if sizes is None:
+    if names is None and sizes is None:
         names = {"RustIfyExe": "RustIfy.exe"}
         for name in ("projectM-4.dll", SUMS):
             names["F_" + hashlib.sha256(name.encode()).hexdigest()[:24]] = name
+    elif not names or not sizes or names.keys() != sizes.keys():
+        raise RuntimeError("Inventaire du cabinet RustApps incohérent.")
     seen = set()
     errors = []
 
@@ -206,7 +220,7 @@ def _plain(path, *, folder=False):
     return info
 
 
-def extract_rustapps(path, directory):
+def extract_rustapps(path, directory, version):
     """Le MSI reste verrouillé par l'appelant, qui fournit un dossier temporaire vide."""
     directory = directory.absolute()
     _plain(path)
@@ -214,16 +228,17 @@ def extract_rustapps(path, directory):
     if any(directory.iterdir()):
         raise RuntimeError("Le dossier d’extraction doit être vide.")
     cabinet = directory / "cab1.cab"
-    sizes = _cabinet(path, cabinet, rustapps=True)
+    files = rustapps_files(version)
+    sizes = _cabinet(path, cabinet, rustapps_version=version)
     original = _plain(cabinet)
-    _extract(cabinet, sizes=sizes)
+    _extract(cabinet, sizes=sizes, names=files)
     if not os.path.samestat(original, _plain(cabinet)):
         raise RuntimeError("Le cabinet MSI a changé.")
     cabinet.unlink()
-    paths = {name: directory / name for name in RUSTAPPS_FILES.values()}
+    paths = {name: directory / name for name in files.values()}
     if {p.name for p in directory.iterdir()} != paths.keys():
         raise RuntimeError("Inventaire extrait de RustApps incorrect.")
-    for key, name in RUSTAPPS_FILES.items():
+    for key, name in files.items():
         if _plain(paths[name]).st_size != sizes[key]:
             raise RuntimeError("Taille du fichier extrait incorrecte.")
     return paths

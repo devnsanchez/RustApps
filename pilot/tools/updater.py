@@ -536,6 +536,12 @@ def check_rustapps_release(key, version, sha256):
                 "Numéro de version RustApps incorrect.")
 
 
+def rustapps_component(root, name):
+    if name in ("RustApps.exe", "rustapps-cli.exe", "self-update.ps1"):
+        return root / name
+    return root / "RustPilot" / name
+
+
 def rustapps_repair_version(plan):
     """Seul le programme de bureau peut manquer sur une installation MSI du compte."""
     require(plan["app"] == "rustapps" and plan["before"] is None and plan.get("native"),
@@ -543,16 +549,18 @@ def rustapps_repair_version(plan):
     check_rustapps_release("rustapps", plan["version"], plan["sha256"])
     app = APPS["rustapps"]
     version = registration("rustapps")
+    reader = rustify_msi()
     require(isinstance(version, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
-            and rustify_msi().installed_version(MSI["rustapps"]) == version,
+            and reader.installed_version(MSI["rustapps"]) == version,
             "Installation MSI de RustApps non confirmée.")
     require(tuple(map(int, plan["version"].split("."))) > tuple(map(int, version.split("."))),
             "La réparation exige une version de RustApps strictement supérieure.")
     require(digest(app.target / app.exe) is None, "L’installation de RustApps a changé.")
-    for name in ("rustapps-cli.exe", "self-update.ps1", "RustPilot/rustpilot.exe",
-                 "RustPilot/RustApps-Update.exe", "RustPilot/MicrosoftEdgeWebview2Setup.exe",
-                 "RustPilot/Python-Tcl-Tk.txt"):
-        path = app.target / name
+    # L'installation à réparer peut encore utiliser le format antérieur à la 1.2.11.
+    for key, name in reader.rustapps_files(version).items():
+        if key == "DesktopExe":
+            continue
+        path = rustapps_component(app.target, name)
         plain(path)
         require(path.is_file() and path.stat().st_size, "Autres composants RustApps absents ou vides.")
     require(not original_busy("RustApps,rustapps-cli"), "Session RustApps ou CLI active.")
@@ -914,9 +922,9 @@ def scan_rustapps(plan, path, previous=None):
         plain(script)
         # Chemins et noms locaux fixés par le pilote. Aucun code du MSI n'est exécuté.
         with tempfile.TemporaryDirectory(prefix="RustApps-Defender-") as temp:
-            files = reader.extract_rustapps(path, Path(temp))
+            files = reader.extract_rustapps(path, Path(temp), plan["version"])
             expected = {name: digest(file) for name, file in files.items()}
-            require(len(expected) == 7 and set(expected) == set(reader.RUSTAPPS_FILES.values())
+            require(len(expected) == 7 and set(expected) == set(reader.rustapps_files(plan["version"]).values())
                     and all(expected.values()), "Extraction incomplète.")
             shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
             history = ("-PreviousEvent", str(previous["FirstEvent"]),
@@ -946,9 +954,10 @@ def scan_rustapps(plan, path, previous=None):
 
 def match_rustapps_installation(proof):
     root = APPS["rustapps"].target
+    require(proof["Hashes"].keys() == set(rustify_msi().rustapps_files(proof["Version"]).values()),
+            "Inventaire de la preuve RustApps incohérent. Réouverture annulée.")
     for name, sha in proof["Hashes"].items():
-        folder = root if name in ("RustApps.exe", "rustapps-cli.exe", "self-update.ps1") else root / "RustPilot"
-        require(digest(folder / name) == sha,
+        require(digest(rustapps_component(root, name)) == sha,
                 "Fichier installé absent ou différent du contrôle Defender. Réouverture annulée.")
 
 

@@ -31,7 +31,7 @@ try {
     Assert-RustAppsRefusal { Assert-RustAppsSignature -Path $sdk } 'Signature Authenticode'
     $env:RUSTAPPS_SIGNER_SHA256 = '0' * 64
     Assert-RustAppsRefusal { Get-RustAppsSignerHash } 'Certificat public requis'
-    foreach ($name in 'Signing','Installer','Build-Update','Test-Upgrade','Test-Release') {
+    foreach ($name in 'Signing','Installer','Build-Update','Build-Pilot','Build-PrivateRelease','Test-Upgrade','Test-Release') {
         $tokens = $null
         $errors = $null
         [void][Management.Automation.Language.Parser]::ParseFile("$PSScriptRoot\$name.ps1",[ref]$tokens,[ref]$errors)

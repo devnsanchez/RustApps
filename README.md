@@ -1,8 +1,12 @@
 # RustApps pour Windows
 
+[Licence MIT](LICENSE) · [Code signing policy](CODE_SIGNING.md) · [Confidentialité](PRIVACY.md) · [Composants tiers](THIRD_PARTY.md)
+
 [**Télécharger RustApps pour Windows x64**](https://github.com/devnsanchez/RustApps/releases/latest) · Choisissez le fichier MSI puis ouvrez RustApps dans Démarrer. Une connexion internet suffit pour récupérer les applications de la bibliothèque.
 
-RustApps rassemble neuf applications de [devnsanchez](https://github.com/devnsanchez). L’accueil **Mes applications** présente les installations et leurs mises à jour. Les applications dotées d’un connecteur RustPilot proposent aussi le lancement et le suivi de la session. La détection locale et les [icônes intégrées](assets/suite/README.md) fonctionnent hors ligne. Les données restent dans `%LOCALAPPDATA%\RustApps`.
+RustApps rassemble neuf applications de [devnsanchez](https://github.com/devnsanchez). L’accueil **Mes applications** présente les installations et leurs mises à jour. Les applications dotées d’un connecteur RustPilot proposent aussi le lancement et le suivi de la session. La détection locale et les [icônes intégrées](assets/suite/README.md) fonctionnent hors ligne. La bibliothèque est enregistrée dans `%LOCALAPPDATA%\RustApps`.
+
+Le code original est publié sous [licence MIT](LICENSE). RustApps prépare sa candidature à [SignPath Foundation](https://signpath.org/) pour les prochaines versions Windows. Aucune version actuelle ne porte sa signature. Consultez la [Code signing policy](CODE_SIGNING.md) avant de télécharger un MSI.
 
 ### Noms et icônes
 

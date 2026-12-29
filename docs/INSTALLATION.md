@@ -1,8 +1,14 @@
 # Installer et mettre à niveau RustApps
 
+[Code signing policy](../CODE_SIGNING.md) · [Licence MIT](../LICENSE) · [Confidentialité](../PRIVACY.md)
+
 ## Utiliser le paquet Windows
 
-Ouvrez le MSI x64 de la dernière version publiée sous votre session Windows 64 bits. Lancez ensuite **RustApps** depuis le menu Démarrer. Les deux exécutables sont placés dans `%LOCALAPPDATA%\Programs\RustApps`. L’interface utilise le runtime Microsoft Edge WebView2, installé à la première ouverture si nécessaire avec le programme Microsoft signé. Une connexion internet est requise. Le paquet ne contient aucun dépôt personnel, identifiant, profil ni configuration Codex.
+RustApps réunit neuf applications dans une bibliothèque Windows et permet d’en vérifier les versions, de les installer et de les mettre à jour. La candidature à [SignPath Foundation](https://signpath.org/) concerne les futures versions. Aucun MSI existant ne porte de signature de cette fondation.
+
+Ouvrez le MSI x64 de la [dernière version publiée](https://github.com/devnsanchez/RustApps/releases/latest) sous votre session Windows 64 bits. Lancez ensuite **RustApps** depuis le menu Démarrer. Les deux exécutables principaux sont placés dans `%LOCALAPPDATA%\Programs\RustApps`. Le paquet ne contient aucun dépôt personnel, identifiant, profil ni configuration Codex.
+
+L’interface utilise le runtime Microsoft Edge WebView2. À partir de la 1.2.11, si ce composant manque, RustApps propose de télécharger et d’installer le programme vérifié de Microsoft à la première ouverture. Une connexion internet est alors requise. Si le téléchargement n’est plus disponible, installez le [runtime Evergreen officiel](https://developer.microsoft.com/microsoft-edge/webview2/) avant de relancer RustApps.
 
 La commande de l’interface en ligne de commande est `%LOCALAPPDATA%\Programs\RustApps\rustapps-cli.exe`. Le MSI ne modifie ni le PATH ni un pilote RustPilot existant.
 
@@ -44,7 +50,7 @@ L’utilitaire refuse de poursuivre si un processus RustApps ou rustapps-cli est
 Pour fabriquer une version à partir de la 1.2.11, configurez la [signature publique](SIGNATURE.md) et son empreinte de référence avant de lancer les contrôles. La fabrication Windows prépare un brouillon. Une compilation réussie ne suffit pas pour publier. Les versions 1.2.2, 1.2.3 et 1.2.4 ont été retirées après des détections Microsoft Defender. La version 1.2.7 et son MSI sont également bloqués par les nouveaux contrôles après une mise en quarantaine de RustApps.exe. Ne restaurez pas leur exécutable et ne créez pas d’exclusion antivirus. Si Windows a conservé l’inscription MSI sans le programme, installez une version vérifiée strictement supérieure. Les profils et les applications gérées restent en place.
 
 1. Relevez l’empreinte SHA-256 de la fabrication, comparez-la à celle du brouillon et du MSI téléchargé. Extrayez le cabinet et ses sept fichiers avec 7-Zip, hors installation. Conservez les noms internes WiX et examinez les données de confidentialité, y compris les conteneurs imbriqués.
-2. Lancez `tools/Test-Release.ps1 -Msi $msi -Version $version -Sha256 $empreinte -Extracted $dossier` depuis PowerShell 7 sur un poste Windows protégé par Defender. Le dossier contient uniquement les sept fichiers extraits. Le script contrôle les signatures du MSI et de ses composants, la signature du programme Microsoft, les empreintes des fichiers et les événements de chaque analyse. Conservez les empreintes du MSI et de RustApps.exe avec la version des signatures Defender. Refaites le contrôle avant publication et après une mise à jour des signatures.
+2. Lancez `tools/Test-Release.ps1 -Msi $msi -Version $version -Sha256 $empreinte -Extracted $dossier` depuis PowerShell 7 sur un poste Windows protégé par Defender. Le dossier contient uniquement les sept fichiers extraits. Le script contrôle les signatures du MSI et de ses composants, le texte de la licence, les empreintes des fichiers et les événements de chaque analyse. Conservez les empreintes du MSI et de RustApps.exe avec la version des signatures Defender. Refaites le contrôle avant publication et après une mise à jour des signatures.
 3. En cas de succès, lancez le workflow **Paquet Windows** sur la même révision avec `verified_sha256` égal à l’empreinte vérifiée. Le poste jetable contrôle la mise à niveau depuis la 1.2.1, le maintien du profil, le chargement de l’accueil et la détection des trois dépôts renommés.
 4. Une alerte ou une vérification incomplète bloque la diffusion. Contrôlez de nouveau la révision, le contenu et l’empreinte du brouillon juste avant de publier le même MSI. Toute autre fabrication nécessite un nouveau contrôle.
 
@@ -56,4 +62,4 @@ Utilisez PowerShell 7, Rust avec la cible Windows x64 MSVC et WiX Toolset 5. Dep
 .\tools\Build-Update.ps1
 ```
 
-Le script vérifie la signature de l’installateur Microsoft WebView2 et intègre son SHA-256 dans RustApps. Si le runtime manque au premier démarrage, RustApps vérifie ce fichier et le verrouille en lecture pendant son utilisation. Une compilation de développement sans empreinte exige que WebView2 soit déjà installé. Le MSI se trouve dans `update-out`. Incrémentez l’un des trois premiers champs de version MSI à chaque publication. Conservez l’UpgradeCode et les GUID des composants pour les mises à niveau.
+Le script vérifie la signature de l’installateur Microsoft WebView2 puis intègre son URL HTTPS Microsoft et son SHA-256 dans RustApps. Seuls les octets vérifiés à la fabrication peuvent être exécutés. Le fichier est verrouillé en lecture pendant son utilisation. Une compilation de développement sans empreinte exige que WebView2 soit déjà installé. Le MSI se trouve dans `update-out`. Incrémentez l’un des trois premiers champs de version MSI à chaque publication. Conservez l’UpgradeCode et les GUID des composants pour les mises à niveau.

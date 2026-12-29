@@ -12,7 +12,7 @@ if ([version]$Version -le [version]'1.2.10') { throw 'Utiliser un nouveau numér
 Assert-RustAppsSigningConfig
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $Dist = (Resolve-Path -LiteralPath $Dist).Path
-foreach ($file in 'RustApps.exe','rustapps-cli.exe','rustpilot.exe','RustApps-Update.exe','Python-Tcl-Tk.txt','self-update.ps1','MicrosoftEdgeWebview2Setup.exe') {
+foreach ($file in 'RustApps.exe','rustapps-cli.exe','rustpilot.exe','RustApps-Update.exe','Python-Tcl-Tk.txt','self-update.ps1') {
     if (!(Test-Path -LiteralPath (Join-Path $Dist $file) -PathType Leaf)) { throw "$file est introuvable dans $Dist" }
 }
 $msi = Join-Path $Dist "RustApps-$Version-x64.msi"
@@ -26,16 +26,16 @@ $locks = [Collections.Generic.List[IO.FileStream]]::new()
 try {
     foreach ($file in $signed) { $locks.Add([IO.File]::Open($file, 'Open', 'Read', 'Read')) }
     Assert-RustAppsSignature -Path $signed
-    $bootstrap = Join-Path $Dist 'MicrosoftEdgeWebview2Setup.exe'
-    $locks.Add([IO.File]::Open($bootstrap, 'Open', 'Read', 'Read'))
-    $microsoft = Get-AuthenticodeSignature -LiteralPath $bootstrap
-    if ($microsoft.Status -ne 'Valid' -or $microsoft.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)' -or
-        (Get-Item -LiteralPath $bootstrap).VersionInfo.OriginalFilename -ne 'MicrosoftEdgeUpdateSetup.exe') {
-        throw 'Installateur Microsoft non vérifié.'
+    $license = Join-Path $root 'LICENSE'
+    $notices = Join-Path $Dist 'Python-Tcl-Tk.txt'
+    foreach ($path in $license,$notices) { $locks.Add([IO.File]::Open($path, 'Open', 'Read', 'Read')) }
+    if (!(Get-Content -LiteralPath $notices -Raw -Encoding utf8).Contains([IO.File]::ReadAllText($license).Trim())) {
+        throw 'Licence RustApps absente des notices.'
     }
-    foreach ($app in 'RustApps.exe','rustapps-cli.exe') {
-        if ((Get-Item -LiteralPath (Join-Path $Dist $app)).VersionInfo.FileVersion -notin $Version,"$Version.0") {
-            throw 'Version de compilation incorrecte.'
+    foreach ($app in 'RustApps.exe','rustapps-cli.exe','rustpilot.exe','RustApps-Update.exe') {
+        $metadata = (Get-Item -LiteralPath (Join-Path $Dist $app)).VersionInfo
+        if ($metadata.ProductName -cne 'RustApps' -or $metadata.ProductVersion -cne $Version -or $metadata.FileVersion -cne $Version) {
+            throw "Nom de produit ou version incorrecte pour $app."
         }
     }
     if (!(Test-Path -LiteralPath $Wix -PathType Leaf)) { throw 'WiX Toolset 5 introuvable.' }
