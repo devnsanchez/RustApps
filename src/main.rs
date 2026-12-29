@@ -19,11 +19,18 @@ use tao::{
 use wry::{WebContext, WebViewBuilder};
 fn main() {
     if let Err(e) = run() {
+        if std::env::args().nth(1).as_deref() == Some("--diagnostic") {
+            if let Ok(root) = rustapps::root() {
+                let _ = std::fs::write(
+                    root.join("diagnostic.error.json"),
+                    json!({"error": format!("{e:#}")}).to_string(),
+                );
+            }
+            std::process::exit(1);
+        }
         rfd::MessageDialog::new()
             .set_title("RustApps")
-            .set_description(format!(
-                "Impossible d’ouvrir RustApps. Vérifiez WebView2.\n{e:#}"
-            ))
+            .set_description(format!("Impossible d’ouvrir RustApps.\n{e:#}"))
             .show();
     }
 }
@@ -123,21 +130,8 @@ fn suite_icons() -> String {
 
 // Le MSI est installé dans le profil. Ne jamais démarrer un EXE remplacé après installation.
 fn verified_bootstrap(path: &Path, expected: Option<&str>) -> Result<std::fs::File> {
-    use sha2::{Digest, Sha256};
-    use std::os::windows::fs::OpenOptionsExt;
-    use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
     let expected = expected.ok_or_else(|| anyhow::anyhow!("Installez Microsoft Edge WebView2."))?;
-    let mut file = std::fs::OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .open(path)?;
-    let mut digest = Sha256::new();
-    std::io::copy(&mut file, &mut digest)?;
-    anyhow::ensure!(
-        hex::encode(digest.finalize()) == expected,
-        "Installateur WebView2 modifié. Réinstallez RustApps depuis le MSI vérifié."
-    );
-    Ok(file)
+    rustapps::verified_component(path, expected)
 }
 
 fn ensure_runtime() -> Result<()> {
@@ -165,6 +159,16 @@ fn ensure_runtime() -> Result<()> {
         "Installation de WebView2 non confirmée. Vérifiez votre connexion."
     );
     Ok(())
+}
+
+// WebView2 can expose the first NavigateToString request as a data URI.
+// Only the embedded document gets to use that route, never a later page.
+fn embedded_navigation() -> impl Fn(String) -> bool {
+    let first = AtomicBool::new(true);
+    move |url| {
+        let initial = first.swap(false, Ordering::Relaxed);
+        url == "about:blank" || (initial && url.starts_with("data:text/html;"))
+    }
 }
 
 fn run() -> Result<()> {
@@ -244,11 +248,12 @@ fn run() -> Result<()> {
         </script></body>"#);
     }
     let view = WebViewBuilder::new_with_web_context(&mut context)
+        .with_focused(!diagnostic)
         .with_background_color((17, 20, 25, 255))
         .with_initialization_script(
             "window.setFrameTheme = frame => window.ipc.postMessage(JSON.stringify({frame}));",
         )
-        .with_navigation_handler(|s| s == "about:blank" || s.starts_with("data:text/html;"))
+        .with_navigation_handler(embedded_navigation())
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_html(html)
         .with_ipc_handler(move |req| {
@@ -363,6 +368,21 @@ fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_first_navigation_can_load_embedded_html() {
+        for start in ["about:blank", "data:text/html;charset=utf-8,home"] {
+            let allow = embedded_navigation();
+            assert!(allow(start.to_owned()));
+            for url in [
+                "data:text/html;base64,IA==",
+                "file:///C:/Documents",
+                "https://example.org",
+            ] {
+                assert!(!allow(url.to_owned()));
+            }
+        }
+    }
+
     #[test]
     fn webview_bootstrap_requires_a_build_digest_and_stays_locked() -> Result<()> {
         use sha2::{Digest, Sha256};

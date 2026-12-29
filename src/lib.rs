@@ -23,6 +23,24 @@ mod suite_identity;
 pub use suite_batch::watch_release;
 mod yard;
 use db::{Db, now};
+
+/// Keep the checked file open without write or delete sharing during startup.
+pub fn verified_component(path: &Path, expected: &str) -> Result<std::fs::File> {
+    use sha2::{Digest, Sha256};
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)?;
+    let mut digest = Sha256::new();
+    std::io::copy(&mut file, &mut digest)?;
+    ensure!(
+        hex::encode(digest.finalize()) == expected,
+        "Composant RustApps modifié. Utilisez un MSI vérifié plus récent."
+    );
+    Ok(file)
+}
 use inventory::winrust;
 
 /// Read or persist just the library window's close behavior.

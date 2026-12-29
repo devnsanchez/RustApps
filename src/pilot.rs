@@ -75,10 +75,48 @@ pub(crate) fn executable() -> Option<PathBuf> {
     packaged
         .filter(|p| p.is_absolute() && p.is_file())
         .or_else(|| {
+            if option_env!("RUSTAPPS_PILOT_SHA256").is_some() {
+                return None;
+            }
             std::env::var_os("USERPROFILE")
                 .map(|p| PathBuf::from(p).join(r".cargo\bin\rustpilot.exe"))
                 .filter(|p| p.is_absolute() && p.is_file())
         })
+}
+
+// Packaged builds bind both executables to the MSI. An incomplete update
+// must not silently switch to a different copy of the development pilot.
+fn check_components(
+    path: &Path,
+    update: bool,
+    pilot: Option<&str>,
+    worker: Option<&str>,
+) -> Result<Vec<std::fs::File>> {
+    let mut guards = Vec::new();
+    if let Some(hash) = pilot {
+        guards.push(verified_component(path, hash).context("RustPilot non vérifié.")?);
+        if update {
+            guards.push(
+                verified_component(
+                    &path.with_file_name("RustApps-Update.exe"),
+                    worker.context("Empreinte de l’assistant absente.")?,
+                )
+                .context("Assistant de mise à jour absent ou modifié.")?,
+            );
+        }
+    }
+    Ok(guards)
+}
+
+fn verified_pilot(update: bool) -> Result<(PathBuf, Vec<std::fs::File>)> {
+    let path = executable().context("RustPilot absent. Réinstallez RustApps.")?;
+    let guards = check_components(
+        &path,
+        update,
+        option_env!("RUSTAPPS_PILOT_SHA256"),
+        option_env!("RUSTAPPS_WORKER_SHA256"),
+    )?;
+    Ok((path, guards))
 }
 
 fn run_with_job(
@@ -87,7 +125,7 @@ fn run_with_job(
     job: Option<&Value>,
     timeout: Option<u32>,
 ) -> Result<Value> {
-    let path = executable().context("Assistant absent. Réinstallez RustApps.")?;
+    let (path, _guards) = verified_pilot(words.first() == Some(&"update"))?;
     let mut cmd = hidden(&path);
     cmd.env_remove("RUSTPILOT_UPDATE_STARTUP")
         .env_remove("RUSTPILOT_BATCH_V1");
@@ -171,7 +209,7 @@ pub(crate) fn offer_self_update() {
     if cfg!(test) || std::env::var_os("RUSTAPPS_DATA").is_some() {
         return;
     }
-    if let Some(path) = executable() {
+    if let Ok((path, _guards)) = verified_pilot(true) {
         let _ = hidden(&path)
             .env_remove("RUSTPILOT_BATCH_V1")
             .env("RUSTPILOT_UPDATE_STARTUP", "1")
@@ -280,6 +318,30 @@ pub fn invoke(db: &Db, args: &Value, write: bool) -> Result<Value> {
 #[cfg(test)]
 mod update_tests {
     use super::*;
+
+    #[test]
+    fn packaged_updates_require_both_original_components() -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir()?;
+        let pilot = dir.path().join("rustpilot.exe");
+        let worker = dir.path().join("RustApps-Update.exe");
+        let hash = hex::encode(Sha256::digest(b"original"));
+        let verify = |update| check_components(&pilot, update, Some(&hash), Some(&hash));
+        assert!(verify(false).is_err());
+        std::fs::write(&pilot, b"original")?;
+        assert!(verify(false).is_ok());
+        assert!(verify(true).is_err());
+        std::fs::write(&worker, b"modified")?;
+        assert!(verify(true).is_err());
+        std::fs::write(&worker, b"original")?;
+        let guards = verify(true)?;
+        assert!(std::fs::write(&worker, b"modified").is_err());
+        assert!(std::fs::write(&pilot, b"modified").is_err());
+        drop(guards);
+        std::fs::write(&pilot, b"modified")?;
+        assert!(verify(false).is_err());
+        Ok(())
+    }
 
     #[test]
     fn ruststeam_only_uses_its_legacy_repo_for_saved_manifests() -> Result<()> {

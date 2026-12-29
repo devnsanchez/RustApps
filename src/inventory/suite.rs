@@ -427,7 +427,9 @@ fn discover_with(
                 continue;
             }
             if !path.is_file() {
-                if id == "chroma" {
+                // A surviving CLI must not make an older build in Documents
+                // look like a working installation after a quarantine.
+                if id == "chroma" || (id == "rustapps" && dir.join("rustapps-cli.exe").is_file()) {
                     break;
                 }
                 continue;
@@ -456,7 +458,7 @@ fn discover_with(
                 "rustapps" => {
                     let cli = dir.join("rustapps-cli.exe");
                     if !cli.is_file() {
-                        continue;
+                        break;
                     }
                     let peer = inspect(&cli);
                     if !product(name)
@@ -781,6 +783,13 @@ mod tests {
         assert_eq!(apps[0]["windowsUninstall"], false);
         let installed = local.join(r"Programs\RustApps");
         fs::create_dir_all(&installed)?;
+        fs::copy(&exe, installed.join("rustapps-cli.exe"))?;
+        for home in [true, false] {
+            assert!(discover_in(home, &local, &projects).is_empty());
+        }
+        fs::remove_file(installed.join("rustapps-cli.exe"))?;
+        fs::copy(&exe, installed.join("RustApps.exe"))?;
+        assert!(inspect().is_empty());
         fs::write(installed.join("RustApps.exe"), b"invalid")?;
         fs::write(installed.join("rustapps-cli.exe"), b"invalid")?;
         assert!(inspect().is_empty());

@@ -1,6 +1,10 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param([ValidatePattern('\A[a-f0-9]{64}\z')][string]$WebViewHash)
+param(
+    [ValidatePattern('\A[a-f0-9]{64}\z')][string]$WebViewHash,
+    [ValidatePattern('\A[a-f0-9]{64}\z')][string]$PilotHash,
+    [ValidatePattern('\A[a-f0-9]{64}\z')][string]$WorkerHash
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -36,6 +40,14 @@ $info.Environment['RUSTC_WRAPPER'] = ''
 $info.Environment['RUSTC_WORKSPACE_WRAPPER'] = ''
 if ($WebViewHash) { $info.Environment['RUSTAPPS_WEBVIEW2_SHA256'] = $WebViewHash }
 else { [void]$info.Environment.Remove('RUSTAPPS_WEBVIEW2_SHA256') }
+if ([bool]$PilotHash -ne [bool]$WorkerHash) { throw 'Les deux empreintes RustPilot sont requises.' }
+if ($PilotHash) {
+    $info.Environment['RUSTAPPS_PILOT_SHA256'] = $PilotHash
+    $info.Environment['RUSTAPPS_WORKER_SHA256'] = $WorkerHash
+} else {
+    [void]$info.Environment.Remove('RUSTAPPS_PILOT_SHA256')
+    [void]$info.Environment.Remove('RUSTAPPS_WORKER_SHA256')
+}
 foreach ($arg in 'build', '--locked', '--release', '--bins', '--target', $triple) { $info.ArgumentList.Add($arg) }
 $build = [Diagnostics.Process]::Start($info)
 try {

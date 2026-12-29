@@ -180,7 +180,18 @@ pub(crate) fn native_metadata(info: &Value) -> bool {
 }
 
 pub(crate) fn withdrawn(id: &str, info: &Value) -> bool {
-    const WITHDRAWN: [(&str, &str); 3] = [
+    if id == "dorion" {
+        return matches!(info["version"].as_str(), Some("7.1.5" | "7.1.6"))
+            || info["sha256"].as_str().is_some_and(|sha| {
+                [
+                    "ed37569dbac1e8cac4dbdb7a0e90169a13cfce057fadbbe2eafc543ced17955d",
+                    "85556fa147008310ed797da28c3f6d02810428e2b7886c11dab9767640adf79b",
+                ]
+                .iter()
+                .any(|hash| sha.eq_ignore_ascii_case(hash))
+            });
+    }
+    const WITHDRAWN: [(&str, &str); 4] = [
         (
             "1.2.2",
             "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
@@ -192,6 +203,10 @@ pub(crate) fn withdrawn(id: &str, info: &Value) -> bool {
         (
             "1.2.4",
             "f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50",
+        ),
+        (
+            "1.2.7",
+            "4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9",
         ),
     ];
     id == "rustapps"

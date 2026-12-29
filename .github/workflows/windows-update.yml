@@ -59,7 +59,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version invalide' }
-          if (([version]$version).ToString(3) -in '1.2.2','1.2.3','1.2.4') { throw 'Version retirée' }
+          if (([version]$version).ToString(3) -in '1.2.2','1.2.3','1.2.4','1.2.7') { throw 'Version retirée' }
           ./tools/Build-Update.ps1
           if ($LASTEXITCODE) { throw 'Échec de la construction' }
           $out = (Resolve-Path update-out).Path
@@ -91,7 +91,8 @@ jobs:
           if ((Get-FileHash -LiteralPath $env:ASSET -Algorithm SHA256).Hash -in @(
             '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
             'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
-            'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50'
+            'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
+            '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
           )) { throw 'MSI retiré' }
           gh release create $tag $env:ASSET --target $env:GITHUB_SHA --draft --title "RustApps $env:VERSION · Windows x64" --notes $notes
           if ($LASTEXITCODE) { throw 'Préparation du brouillon interrompue' }

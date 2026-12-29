@@ -1,6 +1,10 @@
-"""Vues de l’assistant sur données synthétiques, sans créer de fenêtre Tk."""
+"""Vues et diagnostics de l’assistant sur données synthétiques, sans fenêtre Tk."""
+from dataclasses import replace
+import json
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -8,6 +12,109 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import updater
 
 ui = updater.local_tool("update_window")
+
+
+class InstallerRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(updater, "CACHE", self.root))
+        (self.root / "rustsynapse").mkdir()
+        self.package = self.root / "test.msi"
+        self.package.write_bytes(b"installer")
+        self.app = replace(updater.APPS["rustsynapse"], target=self.root)
+        self.enterContext(patch.dict(updater.APPS, rustsynapse=self.app))
+        self.program = self.root / self.app.exe
+        self.plan = dict(app="rustsynapse", before=None, version="1.2.8",
+                         sha256=updater.digest(self.package), published="", commit="f" * 40)
+        self.status = self.enterContext(patch.object(updater, "status", return_value={"running": False}))
+        self.enterContext(patch.object(updater, "registration", return_value="1.2.8"))
+        self.enterContext(patch.object(updater, "disk_version", return_value="1.2.8"))
+        self.sleep = self.enterContext(patch.object(updater.time, "sleep"))
+        self.process = self.enterContext(patch.object(updater.subprocess, "run"))
+
+    def test_silent_error_or_private_output_for_every_product(self):
+        for key, app in updater.APPS.items():
+            for output in (b"", b"private installer output"):
+                with self.subTest(key=key, output=output):
+                    self.process.return_value = subprocess.CompletedProcess([], 1, output, output)
+                    with self.assertRaises(updater.InstallerError) as err:
+                        updater.run(self.package, installer=key)
+                    note = ui.failure(err.exception).note
+                    self.assertIn(app.title, note)
+                    self.assertIn("code 1)", note)
+                    self.assertNotIn("private", note)
+                    self.assertNotIn(str(self.root), note)
+                    self.assertFalse(note.endswith("—"))
+                    self.assertLessEqual(len(note), 180)
+
+    def test_reject_known_broken_rustcord_before_launch(self):
+        sha = "85556fa147008310ed797da28c3f6d02810428e2b7886c11dab9767640adf79b"
+        with self.assertRaisesRegex(RuntimeError, r"System\.dll.*7\.1\.7"):
+            updater.validate_installer(dict(app="dorion", version="7.1.6", sha256=sha),
+                                       self.root / "RustPilot-dorion-7.1.6-windows-x64-setup.exe")
+        updater.check_installer_release("dorion", "7.1.7", "a" * 64)
+        self.process.assert_not_called()
+
+    def test_msi_busy_retries_and_checks_actual_installation(self):
+        def finish(*args, **kwargs):
+            if self.process.call_count == 1:
+                return subprocess.CompletedProcess([], 1618, b"", b"")
+            self.program.write_bytes(b"new")
+            return subprocess.CompletedProcess([], 3010, b"", b"")
+        self.process.side_effect = finish
+        self.assertTrue(updater.install_native(self.plan, self.package))
+        self.sleep.assert_called_once_with(2)
+        self.assertEqual(self.status.call_count, 2)
+        receipt = json.loads((self.root / "rustsynapse/installed.json").read_bytes())
+        self.assertEqual(receipt["sha256"], updater.digest(self.program))
+
+    def test_no_retry_after_reopening_or_package_change(self):
+        self.process.return_value = subprocess.CompletedProcess([], 1618, b"", b"")
+        self.status.side_effect = [{"running": False}, {"running": True}, {"running": False}]
+        with self.assertRaisesRegex(RuntimeError, "rouverte"):
+            updater.install_native(self.plan, self.package)
+        self.sleep.side_effect = lambda _: self.package.write_bytes(b"different")
+        with self.assertRaisesRegex(RuntimeError, "modifié"):
+            updater.install_native(self.plan, self.package)
+        self.assertEqual(self.process.call_count, 2)
+        self.assertFalse((self.root / "rustsynapse/installed.json").exists())
+
+    def test_retry_refuses_registration_change(self):
+        self.process.return_value = subprocess.CompletedProcess([], 1618, b"", b"")
+        with patch.object(updater, "registration", side_effect=["1.2.6", None]), \
+                self.assertRaisesRegex(RuntimeError, "inscription Windows"):
+            updater.install_native(self.plan, self.package)
+        self.process.assert_called_once()
+
+    def test_bounded_retries_and_no_success_on_exit_code_alone(self):
+        for code, attempts in ((1618, 4), (1603, 1), (3010, 1), (1, 1)):
+            with self.subTest(code=code):
+                self.process.reset_mock()
+                self.process.return_value = subprocess.CompletedProcess([], code, b"", b"")
+                with self.assertRaises(RuntimeError):
+                    updater.install_native(self.plan, self.package)
+                self.assertEqual(self.process.call_count, attempts)
+                self.assertFalse((self.root / "rustsynapse/installed.json").exists())
+
+    def test_exe_code_is_never_an_msi_retry_or_success(self):
+        for code in (1, 32, 1618, 3010):
+            self.process.reset_mock()
+            self.process.return_value = subprocess.CompletedProcess([], code, b"", b"")
+            app = replace(updater.APPS["dorion"], target=self.root)
+            with patch.dict(updater.APPS, dorion=app), self.assertRaisesRegex(updater.InstallerError, f"code {code}"):
+                updater.install_native(dict(self.plan, app="dorion"), self.root / "setup.exe")
+            self.process.assert_called_once()
+            self.sleep.assert_not_called()
+
+    def test_batch_keeps_the_same_actionable_message(self):
+        intent = dict(self.plan, job="1" * 32)
+        error = updater.InstallerError("rustsynapse", 1618)
+        with patch.object(updater, "batch_request", return_value=intent), patch.object(updater, "apply", side_effect=error):
+            updater.batch_update("rustsynapse", "")
+        record = json.loads((self.root / "rustsynapse/batch.json").read_bytes())
+        self.assertEqual(record["state"], "error")
+        self.assertEqual(record["message"], ui.failure(error).note)
+        self.assertIn("1618", record["message"])
 
 
 class UpdateWindowTests(unittest.TestCase):

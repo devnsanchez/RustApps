@@ -228,10 +228,12 @@ fn automatic_job(row: &Value, enabled: bool, installed: bool, locked: bool) -> O
 }
 
 fn native(id: &str, p: &Value) -> Result<Value> {
-    ensure!(
-        !personal::withdrawn(id, p),
-        "Publication retirée pour vérification de sécurité."
-    );
+    if personal::withdrawn(id, p) {
+        if id == "dorion" {
+            bail!("Conflit System.dll dans l’installateur RustCord. Recherchez la version 7.1.7 ou une version plus récente.");
+        }
+        bail!("Publication retirée pour vérification de sécurité.");
+    }
     ensure!(
         p["app"] == id && p["repo"] == pilot::repository(id)?,
         "Réponse RustPilot inattendue."
@@ -595,6 +597,28 @@ mod tests {
     }
 
     #[test]
+    fn broken_rustcord_installer_is_not_offered_even_from_cache() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(dir.path())?;
+        let mut p = plan("dorion");
+        p["state"] = json!("available");
+        for version in ["7.1.5", "7.1.6", "7.1.7"] {
+            p["version"] = json!(version);
+            p["asset"] = json!(format!("RustPilot-dorion-{version}-windows-x64-setup.exe"));
+            set_url(&mut p);
+            db.set(KEY, &json!({"dorion":p}))?;
+            let blocked = version != "7.1.7";
+            assert_eq!(native("dorion", &p).is_err(), blocked);
+            assert_eq!(snapshot(&db)?["dorion"].is_null(), blocked);
+            assert_eq!(personal::release_metadata("dorion", &p), !blocked);
+        }
+        p["sha256"] = json!("85556fa147008310ed797da28c3f6d02810428e2b7886c11dab9767640adf79b");
+        assert!(personal::withdrawn("dorion", &p));
+        assert!(!personal::withdrawn("luma", &p));
+        Ok(())
+    }
+
+    #[test]
     fn withdrawn_rustapps_msi_cannot_be_offered_from_the_cache_or_pilot() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let db = Db::open(dir.path())?;
@@ -610,6 +634,10 @@ mod tests {
             (
                 "1.2.4",
                 "f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50",
+            ),
+            (
+                "1.2.7",
+                "4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9",
             ),
         ] {
             for (offered, digest) in [(version, "a".repeat(64)), ("1.2.5", hash.to_owned())] {

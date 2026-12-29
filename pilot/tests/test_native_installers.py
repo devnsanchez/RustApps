@@ -57,8 +57,10 @@ class NativeInstallerTests(unittest.TestCase):
     def test_withdrawn_rustapps_release_is_never_an_offer_or_installable(self):
         withdrawn = ("86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
                      "a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7",
-                     "f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50")
+                     "f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50",
+                     "4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9")
         for version, sha in (("1.2.2", "b" * 64), ("1.2.3", "b" * 64), ("1.2.4", "b" * 64),
+                             ("1.2.7", "b" * 64),
                              *(("1.2.5", digest) for digest in withdrawn)):
             data = publication("rustapps", version)
             data["assets"][0]["digest"] = "sha256:" + sha

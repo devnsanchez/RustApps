@@ -70,19 +70,30 @@ function Assert-ReleaseDatabase {
         foreach ($key in $expected.Keys) {
             $view = $db.OpenView("SELECT Value FROM Property WHERE Property='$key'")
             try {
-                $view.Execute()
+                [void]$view.Execute()
                 $row = $view.Fetch()
                 if (!$row -or $row.StringData(1) -cne $expected[$key]) { throw 'Identité incorrecte.' }
-            } finally { $view.Close() }
+            } finally { [void]$view.Close() }
         }
         $view = $db.OpenView('SELECT `Name` FROM `_Tables` WHERE `Name`=''CustomAction''')
         try {
-            $view.Execute()
+            [void]$view.Execute()
             if ($view.Fetch()) { throw 'Table CustomAction interdite.' }
-        } finally { $view.Close() }
+        } finally { [void]$view.Close() }
+        $view = $db.OpenView('SELECT `Shortcut`, `Directory_`, `Name`, `Target`, `Arguments`, `WkDir` FROM `Shortcut`')
+        try {
+            [void]$view.Execute()
+            $row = $view.Fetch()
+            if (!$row -or $row.StringData(1) -cne 'StartApp' -or
+                $row.StringData(2) -cne 'ProgramMenuFolder' -or $row.StringData(3) -cne 'RustApps' -or
+                $row.StringData(4) -cne '[#DesktopExe]' -or $row.StringData(5) -or
+                $row.StringData(6) -cne 'INSTALLFOLDER' -or $view.Fetch()) {
+                throw 'Raccourci du menu Démarrer incorrect.'
+            }
+        } finally { [void]$view.Close() }
         $view = $db.OpenView('SELECT File, FileName, FileSize FROM File')
         try {
-            $view.Execute()
+            [void]$view.Execute()
             $seen = @{}
             while ($row = $view.Fetch()) {
                 $id = $row.StringData(1)
@@ -95,7 +106,7 @@ function Assert-ReleaseDatabase {
                 $seen[$id] = $true
             }
             if ($seen.Count -ne $payload.Count) { throw 'Table File incomplète.' }
-        } finally { $view.Close() }
+        } finally { [void]$view.Close() }
     } finally {
         if ($null -ne $db) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db) }
         [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer)
@@ -210,10 +221,11 @@ function Assert-ReleaseEvents([long]$Bookmark, [string[]]$Paths) {
 
 $stage = 'version ou empreinte retirée'
 try {
-    if (([version]$Version).ToString(3) -in '1.2.2','1.2.3','1.2.4' -or $Sha256 -in @(
+    if (([version]$Version).ToString(3) -in '1.2.2','1.2.3','1.2.4','1.2.7' -or $Sha256 -in @(
         '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
         'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
-        'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50'
+        'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
+        '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
     )) { throw 'MSI retiré.' }
     $stage = 'paramètres locaux'
     if (!$IsWindows -or [IO.Path]::GetExtension($Msi) -ne '.msi') { throw 'MSI Windows requis.' }

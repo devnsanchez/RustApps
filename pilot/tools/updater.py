@@ -219,19 +219,69 @@ def obsolete_setup(key, name):
     return key == "sillage" and re.fullmatch(r"Sillage-Setup-\d+\.\d+\.\d+-x64\.exe", name)
 
 
-def run(*args, cwd=LOCAL if FROZEN else ROOT, timeout=90, env=None):
+class InstallerError(RuntimeError):
+    """Diagnostic partageable. La sortie de l'installateur reste privée."""
+
+    def __init__(self, key, code, *, windows=False):
+        self.code = code
+        self.windows = windows
+        self.msi = not windows and key in MSI
+        if windows:
+            hints = {
+                2: "Fichier introuvable. Vérifiez l’historique de protection et relancez la recherche.",
+                5: "Accès refusé. Vérifiez les droits du compte et l’historique de protection.",
+                32: "Un fichier est utilisé. Fermez l’application puis réessayez.",
+                112: "Libérez de l’espace sur le disque puis réessayez.",
+                225: "La protection Windows a bloqué un fichier. Consultez l’historique de protection.",
+                226: "La protection Windows a retiré un fichier. Consultez l’historique de protection.",
+            }
+        elif self.msi:
+            hints = {
+                1603: "Échec de l’installation. Consultez les événements MsiInstaller du journal Application.",
+                1618: "Une autre installation est en cours. Attendez la fin de celle-ci puis réessayez.",
+                1619: "Windows ne peut pas ouvrir le MSI. Relancez la recherche.",
+                1625: "La stratégie Windows interdit cette installation. Contactez votre administrateur.",
+                1632: "Vérifiez l’espace libre et les droits du dossier temporaire.",
+                1638: "Une autre version est déjà installée. Relancez la recherche.",
+            }
+        else:
+            hints = {
+                32: "Un fichier est utilisé. Quittez l’application et ses composants puis réessayez.",
+                1638: "Une autre version est déjà installée. Relancez la recherche.",
+            }
+        origin = "Windows" if windows else "MSI" if self.msi else "installation"
+        if not windows and key == "rustapps" and code == 1:
+            origin = "mise à jour"
+            hints[1] = "Vérifiez que RustApps et sa ligne de commande sont fermés, puis relancez la recherche."
+        hint = hints.get(code, "Échec sans cause précise. Vérifiez l’historique de protection et recherchez une nouvelle version.")
+        super().__init__(f"{APPS[key].title} · {origin} (code {code}). {hint}")
+
+
+def run(*args, cwd=LOCAL if FROZEN else ROOT, timeout=90, env=None, installer=None):
     variables = {**os.environ, **(env or {})}
     variables.pop("RUSTPILOT_UPDATE_STARTUP", None)
     variables.pop(BATCH_ENV, None)
     variables.pop("RUSTPILOT_CLOSED_ONLY", None)
     if Path(args[0]).name.lower() == "powershell.exe":
         variables["PSModulePath"] = str(Path(args[0]).parent / "Modules")
-    proc = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
-                          creationflags=subprocess.CREATE_NO_WINDOW, timeout=timeout,
-                          env=variables)
+    try:
+        proc = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
+                              creationflags=subprocess.CREATE_NO_WINDOW, timeout=timeout,
+                              env=variables)
+    except OSError as error:
+        if installer and getattr(error, "winerror", None):
+            raise InstallerError(installer, error.winerror, windows=True) from None
+        raise
+    except subprocess.TimeoutExpired:
+        if installer:
+            raise RuntimeError("Délai d’installation dépassé. Vérifiez la version avant de réessayer.") from None
+        raise
     if proc.returncode:
+        if installer:
+            raise InstallerError(installer, proc.returncode) from None
         detail = (proc.stderr or proc.stdout).decode("utf-8", "replace").strip()
-        raise RuntimeError(f"{Path(args[0]).name} ({proc.returncode}) — {detail[-700:]}")
+        label = f"{Path(args[0]).name} ({proc.returncode})"
+        raise RuntimeError(f"{label} — {detail[-700:]}" if detail else f"{label} sans précision.")
     return proc.stdout.decode("utf-8", "replace").strip()
 
 
@@ -462,7 +512,19 @@ WITHDRAWN_RUSTAPPS = {
     "1.2.2": "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
     "1.2.3": "a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7",
     "1.2.4": "f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50",
+    "1.2.7": "4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9",
 }
+
+
+def check_installer_release(key, version, sha256):
+    # Ces paquets échouent dans Add-Type avant la copie du client. Ne pas fermer
+    # une session pour le réessayer, même si GitHub le renvoie depuis son cache.
+    if key == "dorion":
+        require(version not in ("7.1.5", "7.1.6") and (sha256 or "").lower() not in (
+            "ed37569dbac1e8cac4dbdb7a0e90169a13cfce057fadbbe2eafc543ced17955d",
+            "85556fa147008310ed797da28c3f6d02810428e2b7886c11dab9767640adf79b",
+        ), "Conflit System.dll dans l’installateur RustCord. Recherchez la version 7.1.7 ou une version plus récente.")
+    check_rustapps_release(key, version, sha256)
 
 
 def check_rustapps_release(key, version, sha256):
@@ -528,7 +590,7 @@ def release(key, data):
         require(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", published), "Date GitHub absente.")
         base = f"https://github.com/devnsanchez/{app.repo}/releases/download/{tag}/"
         info = asset_info(base, native[0])
-        check_rustapps_release(key, version, info["sha256"])
+        check_installer_release(key, version, info["sha256"])
         plan = dict(commit=revision, version=version, tag=tag, published=published, native=True, **info)
         if key == "rustmeeter":
             plan["setup"] = info  # compatibilité avec le protocole de lot 1
@@ -612,6 +674,12 @@ def fetch(key, *, owns_install_lock=False):
             installer_target(key, remote["version"]) != program):
         # Une publication antérieure au renommage ne doit pas annuler la migration locale.
         remote, native = None, False
+    if key == "rustapps" and native and missing:
+        registered = registration(key)
+        if registered:
+            require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", registered) and
+                    tuple(map(int, remote["version"].split("."))) > tuple(map(int, registered.split("."))),
+                    "RustApps est incomplet. La réparation exige un MSI plus récent que la version enregistrée.")
     if key == "rustify" and native:
         # Le client local reste dans son dossier. Aucun transfert vers l'édition MSI.
         require(bool(registration(key)) == bool(before), "Installation RustIfy incohérente.")
@@ -838,9 +906,20 @@ def rustapps_msi(path, apply=False):
     # Windows PowerShell 5.1 ne reçoit pas les commutateurs booléens par -File.
     command = "& $env:RP_INSTALLER -Package $env:RP_MSI -Sha256 $env:RP_EXPECTED"
     if apply:
-        command += " -Apply -Silent -Confirm:$false"
+        # Le script MSI renvoie un objet en cas de succès et lève une
+        # exception avec le code de msiexec en cas d'échec.
+        command = "try { $r = " + command + r""" -Apply -Silent -Confirm:$false
+if (!$r.Applique) { exit 1 }
+if ($r.RedemarrageRequis) { exit 3010 }
+} catch {
+    if ($_.Exception.Message -match '^Windows Installer a renvoy.{1,2} le code ([0-9]{1,5})\.$') {
+        exit ([int]$Matches[1])
+    }
+    exit 1
+}"""
     return run(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe",
                "-NoProfile", "-NonInteractive", "-Command", command, timeout=600,
+               installer="rustapps" if apply else None,
                env={"RP_INSTALLER": str(script), "RP_MSI": str(path), "RP_EXPECTED": sha})
 
 
@@ -875,15 +954,17 @@ def install_meter(plan, out, guard):
     require(all(digest(p) == sha for p, sha in saved.items()), "Le mix ou les réglages ont changé.")
     require((expected or plan.get("native")) and digest(setup) == plan["setup"]["sha256"], "Installateur RustMeeter modifié.")
     try:
-        run(setup, "/S", cwd=out, timeout=600)
+        run(setup, "/S", cwd=out, timeout=600, installer="rustmeeter")
         require(meter_registration() == plan["version"] and
                 program_path("rustmeeter") == program and
                 (digest(program) == expected if expected else disk_version("rustmeeter") == plan["version"]),
                 "La version installée diffère de la version publiée.")
         require(all(digest(p) == sha for p, sha in saved.items() if p.suffix.lower() == ".json"),
                 "Les réglages ont changé pendant l’installation.")
+    except InstallerError:
+        raise
     except Exception as error:
-        raise RuntimeError(f"{error} · Sauvegarde dans {backup}") from error
+        raise RuntimeError(f"{error} · Sauvegarde RustMeeter conservée.") from error
 
 
 def install(plan, source, out):
@@ -1153,7 +1234,7 @@ def locked_installer(path, expected):
 def validate_installer(plan, path):
     key = plan["app"]
     version = plan["version"]
-    check_rustapps_release(key, version, plan.get("sha256"))
+    check_installer_release(key, version, plan.get("sha256"))
     match = re.fullmatch(installer_pattern(key), path.name)
     require(match and match[1] == version, "Nom de l’installateur incohérent.")
     if key in MSI:
@@ -1227,7 +1308,7 @@ def update_local_rustify(plan, path, program):
             raise
 
 
-def install_native(plan, path):
+def launch_installer(plan, path, registered):
     key = plan["app"]
     app = APPS[key]
     program = program_path(key)
@@ -1242,18 +1323,43 @@ def install_native(plan, path):
     if plan["before"]:
         require(disk_version(key) == plan["disk_version"], "La version installée a changé.")
     if key == "rustify":
-        require(bool(registration(key)) == bool(plan["before"]), "Installation RustIfy modifiée.")
+        require(bool(registered) == bool(plan["before"]), "Installation RustIfy modifiée.")
     if key == "rustify" and program.parent != app.target:
         update_local_rustify(plan, path, program)
-    elif key == "rustapps" and plan["before"] and registration(key):
+    elif key == "rustapps" and plan["before"] and registered:
         rustapps_msi(path, apply=True)
     elif key in MSI:
         run(Path(os.environ["SystemRoot"]) / "System32/msiexec.exe", "/i", path, "/qn",
-            "/norestart", "REBOOT=ReallySuppress", "MSIRESTARTMANAGERCONTROL=Disable", timeout=900)
+            "/norestart", "REBOOT=ReallySuppress", "MSIRESTARTMANAGERCONTROL=Disable", timeout=900,
+            installer=key)
     elif key == "rustmeeter" and plan["before"]:
         install_meter(plan, path.parent, lambda: require(not status(key)["running"], "Mixeur ouvert."))
     else:
-        run(path, "/S", cwd=path.parent, timeout=900)
+        run(path, "/S", cwd=path.parent, timeout=900, installer=key)
+    return program
+
+
+def install_native(plan, path):
+    key = plan["app"]
+    app = APPS[key]
+    reboot = False
+    registered = registration(key) if key in MSI else None
+    # Seul MSI 1618 garantit que la transaction n'a pas démarré. L'appelant
+    # garde le verrou du paquet. Chaque tentative revérifie l'état local.
+    for delay in (2, 5, 10, None):
+        try:
+            program = launch_installer(plan, path, registered)
+            break
+        except InstallerError as error:
+            if error.msi and error.code == 3010:
+                reboot = True
+                program = program_path(key)
+                break
+            if not (error.msi and error.code == 1618 and delay):
+                raise
+            time.sleep(delay)
+            require(digest(path) == plan["sha256"], "Installateur modifié. Installation annulée.")
+            require(registration(key) == registered, "L’inscription Windows a changé. Relancez la recherche.")
     if key in ("aurora", "luma", "dorion"):
         program = installer_target(key, plan["version"])
         plain(program)
@@ -1289,6 +1395,7 @@ def install_native(plan, path):
         require((app.target / ("chroma-cli.exe" if key == "chroma" else "rustapps-cli.exe")).is_file(),
                 "Composant de pilotage absent.")
     remember(plan)
+    return reboot
 
 
 def reopen(plan):
@@ -1374,8 +1481,11 @@ def native_update(plan, folder, report, cancel, batch):
         if cancel.is_set():
             return
         report("Installation", "Installation Windows et contrôle de la version…")
-        install_native(plan, path)
+        reboot = install_native(plan, path)
     result = f"{APPS[key].title} {plan['version']} est installé."
+    if reboot:
+        report("Mise à jour installée", result + " · Redémarrez Windows pour terminer l’installation.", True)
+        return True
     if key in ORIGINALS and not plan.get("install") and not os.environ.get("RUSTPILOT_CLOSED_ONLY"):
         report("Installation", "Vérification de " + ORIGINALS[key][0] + " via WinGet…")
         result += " " + update_original(key)["message"]
@@ -1538,11 +1648,14 @@ def main():
         if plan["install"]:
             plan["repair_version"] = rustapps_repair_version(plan)
         os.environ["RUSTPILOT_CLOSED_ONLY"] = "1"
-        apply(plan, lambda *args: None, threading.Event())
+        reboot = apply(plan, lambda *args: None, threading.Event())
         with locked(args.app):
             result = fetch(args.app)
         require(result["installed"] == plan["commit"], "Installation non confirmée.")
-        print(json.dumps({"installed": True, "app": args.app, "version": plan["version"]}))
+        reply = dict(installed=True, app=args.app, version=plan["version"])
+        if reboot:
+            reply["reboot_required"] = True
+        print(json.dumps(reply))
         return
     # Le justificatif du clic ne se propage ni aux autres commandes RustPilot
     # ni aux installateurs. Une entrée mal formée ne doit jamais ouvrir de fenêtre.

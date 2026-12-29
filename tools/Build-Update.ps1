@@ -29,12 +29,16 @@ try {
             throw 'Signature de Microsoft Edge WebView2 non vérifiée.'
         }
         $webviewHash = (Get-FileHash -InputStream $guard -Algorithm SHA256).Hash.ToLowerInvariant()
-        $files = @(& (Join-Path $PSScriptRoot 'Build-PrivateRelease.ps1') -WebViewHash $webviewHash)
+        & (Join-Path $PSScriptRoot 'Build-Pilot.ps1') -Dist $bootstrapDir
+        $pilotHash = (Get-FileHash -LiteralPath (Join-Path $bootstrapDir 'rustpilot.exe')).Hash.ToLowerInvariant()
+        $workerHash = (Get-FileHash -LiteralPath (Join-Path $bootstrapDir 'RustApps-Update.exe')).Hash.ToLowerInvariant()
+        $files = @(& (Join-Path $PSScriptRoot 'Build-PrivateRelease.ps1') -WebViewHash $webviewHash -PilotHash $pilotHash -WorkerHash $workerHash)
         if ($files.Count -ne 2) { throw 'Les deux exécutables vérifiés sont requis.' }
         $bin = [IO.Path]::GetDirectoryName($files[0])
-        Copy-Item -LiteralPath $bootstrap -Destination $bin
+        foreach ($file in 'MicrosoftEdgeWebview2Setup.exe','rustpilot.exe','RustApps-Update.exe','Python-Tcl-Tk.txt') {
+            Copy-Item -LiteralPath (Join-Path $bootstrapDir $file) -Destination $bin
+        }
     } finally { $guard.Dispose() }
-    & (Join-Path $PSScriptRoot 'Build-Pilot.ps1') -Dist $bin
 
     # Utiliser la version validée de WiX sans modifier les outils globaux de la machine.
     $tools = Join-Path $target ("wix-ci-" + [guid]::NewGuid().ToString('N'))
