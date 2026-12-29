@@ -24,7 +24,9 @@ $msi = Join-Path $env:RUNNER_TEMP 'candidate.msi'
 . (Join-Path $PSScriptRoot 'Signing.ps1')
 Assert-RustAppsSignature -Path $msi
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
-switch -Exact ($env:BASELINE) {
+$fresh = $env:BASELINE -ceq 'fresh'
+switch -CaseSensitive -Exact ($env:BASELINE) {
+    'fresh' { Write-Output 'Installation neuve sans paquet historique.' }
     '1.2.1' {
         $baselineHash = '22c7950a4deddf37a6208afe6d57dc08e891303400b01e271f559a83f164b843'
         $baselineRevision = 'c096a6a7ac490efa639cdc013005a09a4f1203be'
@@ -35,7 +37,9 @@ switch -Exact ($env:BASELINE) {
     }
     default { throw 'Version de départ inconnue.' }
 }
-Invoke-WebRequest -Uri "https://github.com/devnsanchez/RustApps/releases/download/windows-$baselineRevision/RustApps-$env:BASELINE-x64.msi" -OutFile $baseline
+if (!$fresh) {
+    Invoke-WebRequest -Uri "https://github.com/devnsanchez/RustApps/releases/download/windows-$baselineRevision/RustApps-$env:BASELINE-x64.msi" -OutFile $baseline
+}
 function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVersion) {
     $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
     try {
@@ -69,11 +73,14 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
     if ($LASTEXITCODE -or $state.version -ne $ExpectedVersion) { throw 'CLI incohérente.' }
     Write-Output "RustApps $ExpectedVersion OK"
 }
-Install-TestPackage $baseline $baselineHash $env:BASELINE
 $marker = Join-Path $profile 'test-profil.txt'
-Set-Content -LiteralPath $marker -Value 'test' -NoNewline
+if (!$fresh) {
+    Install-TestPackage $baseline $baselineHash $env:BASELINE
+    Set-Content -LiteralPath $marker -Value 'test' -NoNewline
+}
 Install-TestPackage $msi $env:EXPECTED $version
-if ((Get-Content -LiteralPath $marker -Raw) -ne 'test') { throw 'Profil non conservé.' }
+if (!$fresh -and (Get-Content -LiteralPath $marker -Raw) -ne 'test') { throw 'Profil non conservé.' }
+if ($fresh -and (Test-Path -LiteralPath $marker)) { throw 'Fichier inattendu dans le profil neuf.' }
 $repos = @{ luma='RustFlix'; sillage='RustChrome'; chroma='RustCore-Chroma' }
 foreach ($id in $repos.Keys) {
     $status = & $pilot status $id | ConvertFrom-Json

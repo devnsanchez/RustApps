@@ -1,13 +1,16 @@
 ﻿[CmdletBinding()]
 param(
     [ValidatePattern('^\d{1,3}\.\d{1,3}\.\d{1,5}$')]
-    [string]$Version = '1.2.12',
+    [string]$Version,
     [string]$Dist = (Join-Path $PSScriptRoot '..\dist'),
     [string]$Wix = (Join-Path $PSScriptRoot '..\target\wix\tools\net6.0\any\wix.dll')
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'Signing.ps1')
+$manifestVersion = (Select-String -LiteralPath (Join-Path $PSScriptRoot '..\Cargo.toml') -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+if (!$Version) { $Version = $manifestVersion }
+if ($Version -cne $manifestVersion -or $Version -notmatch '^\d{1,3}\.\d{1,3}\.\d{1,5}$') { throw 'Version différente du manifeste RustApps.' }
 if ([version]$Version -le [version]'1.2.10') { throw 'Utiliser un nouveau numéro de version pour le MSI signé.' }
 Assert-RustAppsSigningConfig
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path

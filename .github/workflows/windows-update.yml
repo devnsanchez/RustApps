@@ -147,7 +147,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['1.2.1', '1.2.9']
+        baseline: ['fresh', '1.2.1', '1.2.9']
     if: github.repository == 'devnsanchez/RustApps' && github.ref == 'refs/heads/main' && inputs.verified_sha256 != ''
     # GitHub réserve la lecture des brouillons aux comptes ayant le droit de publier.
     permissions:
