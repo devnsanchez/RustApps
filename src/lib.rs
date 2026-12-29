@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::Command,
@@ -66,47 +67,90 @@ fn compact(mut a: Value) -> Value {
 fn library(root: &Path, db: &Db) -> Result<Vec<Value>> {
     library_from(root, db, &mut db.get("inventory")?)
 }
-fn library_from(root: &Path, db: &Db, inventory: &mut Value) -> Result<Vec<Value>> {
+
+// Keep the first match in inventory order, whether it came from an ID or a path.
+#[derive(Default)]
+struct LibraryIndex {
+    ids: HashMap<String, usize>,
+    paths: HashMap<String, usize>,
+}
+
+impl LibraryIndex {
+    fn add(&mut self, i: usize, app: &Value) {
+        if let Some(id) = app["id"].as_str() {
+            self.ids.entry(id.to_owned()).or_insert(i);
+        }
+        if let Ok(path) = required(app, "path") {
+            self.paths.entry(path.to_ascii_lowercase()).or_insert(i);
+        }
+    }
+
+    fn find(&self, app: &Value) -> Option<usize> {
+        let id = app["id"].as_str().and_then(|id| self.ids.get(id));
+        let path = required(app, "path")
+            .ok()
+            .and_then(|p| self.paths.get(&p.to_ascii_lowercase()));
+        id.into_iter().chain(path).copied().min()
+    }
+}
+
+fn merge_apps(apps: &mut Vec<Value>, incoming: impl Iterator<Item = Value>) {
+    let mut index = None;
+    for app in incoming.filter(|a| !a.is_null()) {
+        let keys = index.get_or_insert_with(|| {
+            let mut keys = LibraryIndex::default();
+            for (i, row) in apps.iter().enumerate() {
+                keys.add(i, row);
+            }
+            keys
+        });
+        if let Some(i) = keys.find(&app) {
+            if app["managed"] == true {
+                // A package can replace a manual entry with a different ID or
+                // path. Rebuild only if another record still needs a lookup.
+                apps[i] = app;
+                index = None;
+            }
+        } else {
+            keys.add(apps.len(), &app);
+            apps.push(app);
+        }
+    }
+}
+
+fn visible_apps(root: &Path, db: &Db, inventory: &mut Value) -> Result<Vec<Value>> {
     let mut apps = inventory
         .get_mut("apps")
         .and_then(Value::as_array_mut)
         .map(std::mem::take)
         .unwrap_or_default();
-    let user = db.get("manual")?;
+    let mut user = db.get("manual")?;
+    let mut packages = packages::dispatch(root, "packages.list", &json!({}))?;
+    let manual = user
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|x| x.values_mut());
+    let managed = packages.as_array_mut().into_iter().flatten();
+    merge_apps(&mut apps, manual.chain(managed).map(Value::take));
+    let hidden = db.get("hidden")?;
+    apps.retain(|a| hidden[a["id"].as_str().unwrap_or("")] != true);
+    Ok(apps)
+}
+
+fn library_from(root: &Path, db: &Db, inventory: &mut Value) -> Result<Vec<Value>> {
+    let mut apps = visible_apps(root, db, inventory)?;
+    enrich(db, &mut apps)?;
+    Ok(apps)
+}
+
+fn enrich(db: &Db, apps: &mut [Value]) -> Result<()> {
     let links = db.get("links")?;
     let private = db.get("private")?;
     let policies = db.get("policies")?;
-    let hidden = db.get("hidden")?;
     let settings = db.get("settings")?;
     let releases = db.get("releases")?;
     let deferred = db.get("deferred")?;
-    let packages = packages::dispatch(root, "packages.list", &json!({}))?;
-    for app in user
-        .as_object()
-        .into_iter()
-        .flat_map(|x| x.values())
-        .chain(rows(&packages))
-    {
-        if app.is_null() {
-            continue;
-        }
-        if let Some(existing) = apps.iter_mut().find(|a| {
-            a["id"] == app["id"]
-                || (required(app, "path").is_ok()
-                    && a["path"]
-                        .as_str()
-                        .unwrap_or("")
-                        .eq_ignore_ascii_case(app["path"].as_str().unwrap_or("")))
-        }) {
-            if app["managed"] == true {
-                *existing = app.clone();
-            }
-        } else {
-            apps.push(app.clone())
-        }
-    }
-    apps.retain(|a| hidden[a["id"].as_str().unwrap_or("")] != true);
-    for a in &mut apps {
+    for a in apps {
         let id = a["id"].as_str().unwrap_or_default().to_owned();
         if a["installed"].is_null() {
             a["installed"] = json!(true);
@@ -138,13 +182,15 @@ fn library_from(root: &Path, db: &Db, inventory: &mut Value) -> Result<Vec<Value
         a["override"] = json!(mode);
         a["deferred"] = deferred[&id].clone();
     }
-    Ok(apps)
+    Ok(())
 }
 fn find(root: &Path, db: &Db, id: &str) -> Result<Value> {
-    library(root, db)?
+    let mut app = visible_apps(root, db, &mut db.get("inventory")?)?
         .into_iter()
         .find(|a| a["id"] == id)
-        .context("Application introuvable")
+        .context("Application introuvable")?;
+    enrich(db, std::slice::from_mut(&mut app))?;
+    Ok(app)
 }
 fn inspect(root: &Path, p: &Value) -> Result<Value> {
     let source = required(p, "source")?.trim().trim_matches('"');
@@ -215,6 +261,27 @@ fn alternatives(root: &Path, db: &Db) -> Result<Value> {
     let apps = library(root, db)?;
     let catalog: Value = serde_json::from_str(include_str!("../manifests/alternatives.json"))?;
     let ignore = db.get("ignored")?;
+    let originals: Vec<_> = apps
+        .iter()
+        .filter(|app| {
+            app["kind"] == "app"
+                && app["installed"] != false
+                && app["rust"] != true
+                && app["pilot"].as_str().is_none_or(str::is_empty)
+        })
+        .map(|app| (app, app["name"].as_str().unwrap_or("").to_lowercase()))
+        .filter(|(_, n)| {
+            ![
+                "media server",
+                "webview",
+                "developer",
+                "installer",
+                "updater",
+            ]
+            .iter()
+            .any(|term| n.contains(term))
+        })
+        .collect();
     let mut result = vec![];
     for a in rows(&catalog) {
         let target = apps.iter().find(|t| {
@@ -223,25 +290,10 @@ fn alternatives(root: &Path, db: &Db) -> Result<Value> {
                     || t["name"] == a["name"]
                     || (a["repo"].is_string() && t["repo"] == a["repo"]))
         });
-        for original in &apps {
-            if original["pilot"].as_str().is_some_and(|s| !s.is_empty())
-                || original["rust"] == true
-                || original["installed"] == false
-            {
-                continue;
-            }
-            let n = original["name"].as_str().unwrap_or("").to_lowercase();
-            if original["kind"] != "app"
-                || n.contains("media server")
-                || n.contains("webview")
-                || n.contains("developer")
-                || n.contains("installer")
-                || n.contains("updater")
-            {
-                continue;
-            }
+        for (original, n) in &originals {
             if !rows(&a["match"]).iter().filter_map(Value::as_str).any(|s| {
-                n == s || n.starts_with(&format!("{s} ")) || n.starts_with(&format!("{s} ("))
+                n.strip_prefix(s)
+                    .is_some_and(|tail| tail.is_empty() || tail.starts_with(' '))
             }) {
                 continue;
             }
@@ -276,13 +328,20 @@ fn alternatives(root: &Path, db: &Db) -> Result<Value> {
             result.push(r);
         }
     }
-    Ok(json!(result))
+    Ok(Value::Array(result))
 }
 pub fn dispatch(root: &Path, cmd: &str, p: &Value, ui: bool) -> Result<Value> {
     ensure!(p.is_object(), "Paramètres JSON invalides");
-    // Keep the optional public catalogue independent of SQLite and the local inventory.
-    if cmd == "suite.identity" && ui {
-        return suite_identity::load(root, p["refresh"].as_bool().unwrap_or(false));
+    // These UI reads depend only on RustPilot or the public identity feed.
+    if ui {
+        match cmd {
+            "suite.identity" => {
+                return suite_identity::load(root, p["refresh"].as_bool().unwrap_or(false));
+            }
+            "suite.status" => return launch::status(),
+            "suite.receipt" => return pilot::receipt_stamp(p["id"].as_str().unwrap_or_default()),
+            _ => {}
+        }
     }
     let db = Db::open(root)?;
     let out = execute(root, &db, cmd, p, ui);
@@ -328,9 +387,12 @@ fn execute(root: &Path, db: &Db, cmd: &str, p: &Value, ui: bool) -> Result<Value
         "home.local" | "home.check" | "home.plan" | "home.apply" if ui => {
             shelf::dispatch(root, db, cmd, p)
         }
-        "state" => Ok(
-            json!({"version":env!("CARGO_PKG_VERSION"),"scanned":db.get("scanned")?,"checked":db.get("checked")?,"library":library(root,db)?.len()}),
-        ),
+        "state" => {
+            let count = visible_apps(root, db, &mut db.get("inventory")?)?.len();
+            Ok(
+                json!({"version":env!("CARGO_PKG_VERSION"),"scanned":db.get("scanned")?,"checked":db.get("checked")?,"library":count}),
+            )
+        }
         "snapshot" if ui => {
             let mut inventory = db.get("inventory")?;
             let mut apps = library_from(root, db, &mut inventory)?;
@@ -360,11 +422,18 @@ fn execute(root: &Path, db: &Db, cmd: &str, p: &Value, ui: bool) -> Result<Value
         }
         "apps.list" => {
             let q = p["query"].as_str().unwrap_or("").to_lowercase();
-            let list = library(root, db)?
+            let mut apps = visible_apps(root, db, &mut db.get("inventory")?)?;
+            // Only a linked Git repository can acquire a Rust identity during detection.
+            if p["rust"] == true {
+                apps.retain(|a| a["rust"] == true || a["source"] == "Dépôt Git");
+            }
+            enrich(db, &mut apps)?;
+            let list = apps
                 .into_iter()
                 .filter(|a| {
                     (p["rust"] != true || a["rust"] == true)
-                        && a["name"].as_str().unwrap_or("").to_lowercase().contains(&q)
+                        && (q.is_empty()
+                            || a["name"].as_str().unwrap_or("").to_lowercase().contains(&q))
                 })
                 .map(compact)
                 .collect();
@@ -518,11 +587,9 @@ fn execute(root: &Path, db: &Db, cmd: &str, p: &Value, ui: bool) -> Result<Value
             );
             Ok(reply)
         }
-        "suite.receipt" if ui => pilot::receipt_stamp(id),
         "suite.github" if ui => pilot::open_repository(id),
         "winrust.github" if ui => pilot::open_winrust_repository(),
         "winrust.check" if ui => winrust::card(db, true),
-        "suite.status" if ui => launch::status(),
         "suite.start" if ui => launch::start(db, id),
         "apps.open" if ui => launch::open(db, &find(root, db, id)?),
         "system.settings" if ui => {
@@ -548,5 +615,84 @@ fn execute(root: &Path, db: &Db, cmd: &str, p: &Value, ui: bool) -> Result<Value
             bench::dispatch(root, cmd, p)
         }
         _ => bail!("Action indisponible • {cmd}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn managed_entries_replace_the_first_match_and_free_the_old_keys() {
+        let mut apps = vec![
+            json!({"id":"first", "path":"C:/App.exe"}),
+            json!({"id":"second", "path":"C:/Other.exe"}),
+        ];
+        let managed = json!({"id":"second", "path":"c:/app.EXE", "managed":true});
+        let third = json!({"id":"first", "path":""});
+        merge_apps(
+            &mut apps,
+            [
+                Value::Null,
+                json!({"id":"ignored","path":"c:/APP.exe"}),
+                managed.clone(),
+                third.clone(),
+                json!({"id":"fourth","path":""}),
+                json!({"id":"first","path":"C:/New.exe"}),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(apps.len(), 4);
+        assert_eq!(apps[0], managed);
+        assert_eq!(apps[1]["path"], "C:/Other.exe");
+        assert_eq!(apps[2], third);
+        assert_eq!(apps[3]["id"], "fourth");
+    }
+
+    #[test]
+    fn targeted_reads_agree_with_the_complete_visible_inventory() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let db = Db::open(root)?;
+        db.set(
+            "inventory",
+            &json!({"apps":[
+                {"id":"a","name":"Éditeur","rust":true,"icon":"large","path":"C:/a.exe"},
+                {"id":"b","name":"Éditeur bis","rust":true},
+                {"id":"c","name":"Local","rust":false}
+            ]}),
+        )?;
+        db.set(
+            "manual",
+            &json!({
+                "d":{"id":"d","name":"Copie","path":"c:/A.EXE"},
+                "e":{"id":"e","name":"Manuel","source":"Dépôt Git","rust":false}
+            }),
+        )?;
+        db.set("hidden", &json!({"b":true}))?;
+        db.set("settings", &json!({"policy":"notify"}))?;
+        db.set("policies", &json!({"a":"pin"}))?;
+        db.set("links", &json!({"a":"https://example.org/dev/edit"}))?;
+        db.set("releases", &json!({"a":{"latest":"1.0"}}))?;
+        let read = |cmd, params| dispatch(root, cmd, &params, false);
+        let all = read("apps.list", json!({}))?;
+        assert_eq!(rows(&all).len(), 3);
+        assert_eq!(read("state", json!({}))?["library"], 3);
+        assert_eq!(all[0]["policy"], "pin");
+        assert_eq!(all[0]["latest"], "1.0");
+        assert!(all[0].get("icon").is_none());
+        for row in rows(&all) {
+            assert_eq!(read("apps.get", json!({"id":row["id"]}))?, *row);
+        }
+        assert!(read("apps.get", json!({"id":"b"})).is_err());
+        assert_eq!(
+            read("apps.list", json!({"rust":true, "query":"ÉDIT"}))?,
+            json!([all[0]])
+        );
+        assert_eq!(
+            dispatch(root, "snapshot", &json!({}), true)?["apps"][0]["icon"],
+            "large"
+        );
+        Ok(())
     }
 }

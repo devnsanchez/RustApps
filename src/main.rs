@@ -4,7 +4,7 @@ mod startup;
 
 use anyhow::Result;
 use serde_json::{Value, json};
-use std::io::Read;
+use std::io::{BufReader, Read};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -32,7 +32,7 @@ fn main() {
 fn close_requested(path: &Path, pid: u32, started: u64, now: u64) -> bool {
     let Some(value) = std::fs::File::open(path)
         .ok()
-        .and_then(|f| serde_json::from_reader::<_, Value>(f.take(1024)).ok())
+        .and_then(|f| serde_json::from_reader::<_, Value>(BufReader::new(f.take(1024))).ok())
     else {
         return false;
     };
@@ -304,7 +304,8 @@ fn run() -> Result<()> {
                     rustapps::dispatch(&root, action, &msg["args"], true)
                 });
                 let answer = match result {
-                    Ok(Ok(data)) => json!([id, null, data]),
+                    // Move the entire snapshot into the envelope without serializing it twice.
+                    Ok(Ok(data)) => Value::Array(vec![id.into(), Value::Null, data]),
                     Ok(Err(e)) => json!([id, format!("{e:#}")]),
                     Err(_) => json!([id, "Erreur interne. Consultez le journal."]),
                 };

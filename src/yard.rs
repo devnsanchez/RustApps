@@ -170,15 +170,25 @@ fn normalize(name: &str) -> String {
 
 fn match_catalog(data: &Value, apps: &[Value]) -> Vec<Value> {
     let mut aliases: HashMap<String, Vec<&Value>> = HashMap::new();
-    for app in apps {
-        if app["installed"] == false
-            || app["rust"] == true
+    // Targets may themselves be Rust applications. Preserve the first installed
+    // match in inventory order when name and repository point to different rows.
+    let mut by_repo = HashMap::new();
+    let mut by_name = HashMap::new();
+    for (i, app) in apps.iter().enumerate() {
+        if app["installed"] == false {
+            continue;
+        }
+        let n = normalize(text(&app["name"]));
+        by_name.entry(n.clone()).or_insert(i);
+        if let Some(repo) = app["repo"].as_str() {
+            by_repo.entry(repo).or_insert(i);
+        }
+        if app["rust"] == true
             || !text(&app["pilot"]).is_empty()
             || matches!(text(&app["kind"]), "system" | "dependency")
         {
             continue;
         }
-        let n = normalize(text(&app["name"]));
         if n.len() >= 3 {
             aliases.entry(n).or_default().push(app);
         }
@@ -212,18 +222,20 @@ fn match_catalog(data: &Value, apps: &[Value]) -> Vec<Value> {
             continue;
         }
         let asset = portable(entry);
+        let normalized = normalize(name);
+        let target = by_name
+            .get(&normalized)
+            .into_iter()
+            .chain(by_repo.get(text(&m["repository"])))
+            .min()
+            .map(|&i| &apps[i]["id"]);
         for rel in list(&m["alternatives_to"]) {
             let incumbent = key(rel.as_str().unwrap_or(text(&rel["name"])));
             let Some(originals) = matches.get(&incumbent) else {
                 continue;
             };
-            let target = apps.iter().find(|t| {
-                t["installed"] != false
-                    && (t["repo"] == m["repository"]
-                        || normalize(text(&t["name"])) == normalize(name))
-            });
             for orig in originals {
-                if normalize(text(&orig["name"])) == normalize(name) {
+                if normalize(text(&orig["name"])) == normalized {
                     continue;
                 }
                 let pair = format!("{}:yard:{id}", text(&orig["id"]));
@@ -330,7 +342,7 @@ fn match_catalog(data: &Value, apps: &[Value]) -> Vec<Value> {
                         "Vérifier la compatibilité des fonctions et des formats sur le dépôt avant migration."
                     }
                 };
-                results.push(json!({"key":pair,"original":orig["id"],"target":target.map(|a|&a["id"]),"info":{
+                results.push(json!({"key":pair,"original":orig["id"],"target":target,"info":{
                     "name":name,"repo":m["repository"],"common":format!("{usage} · {kind}"),"missing":format!("{relation}. {missing}"),
                     "scenario":scenario,"third":true,"yardId":id,"installable":asset.is_some(),"size":asset.map(|a|&a["size"]),
                     "version":meta["latest_version"],"rustPercent":meta["rust_percent"]
@@ -357,7 +369,9 @@ fn github(client: &reqwest::blocking::Client, path: &str) -> Result<Value> {
         "Vérification GitHub impossible ({}).",
         response.status().as_u16()
     );
-    Ok(serde_json::from_reader(response.take(4 * 1024 * 1024))?)
+    Ok(serde_json::from_reader(std::io::BufReader::new(
+        response.take(4 * 1024 * 1024),
+    ))?)
 }
 
 fn zip_entry(path: &Path, m: &Value) -> Result<String> {
@@ -505,5 +519,45 @@ mod tests {
             rows.iter()
                 .all(|r| r["target"] == "e" && r["info"]["installable"] == true)
         );
+    }
+
+    #[test]
+    fn first_installed_target_wins_across_names_and_repositories() {
+        let data = json!({"apps":[example()],"incumbents":[{"id":"vscode","name":"VS Code"}]});
+        let mut apps = vec![
+            json!({"id":"source", "name":"VS Code"}),
+            json!({"id":"removed", "name":"Example", "installed":false}),
+            json!({"id":"repo", "repo":"https://github.com/example/app", "rust":true}),
+            json!({"id":"name", "name":"Example (x64)", "pilot":"other"}),
+        ];
+        assert_eq!(match_catalog(&data, &apps)[0]["target"], "repo");
+        apps.swap(2, 3);
+        assert_eq!(match_catalog(&data, &apps)[0]["target"], "name");
+    }
+
+    #[test]
+    #[ignore = "local release benchmark"]
+    fn catalog_costs() {
+        let entries: Vec<_> = (0..24)
+            .map(|i| {
+                let mut item = example();
+                item["manifest"]["id"] = json!(format!("editor-{i}"));
+                item
+            })
+            .collect();
+        let data =
+            json!({"apps":entries, "incumbents":[{"id":"vscode","name":"Visual Studio Code"}]});
+        for n in [595, 3000] {
+            let mut apps: Vec<_> = (0..n)
+                .map(|i| json!({"name":format!("Application {i} (x64)"),"id":i}))
+                .collect();
+            apps[0] = json!({"name":"Visual Studio Code", "id":"code"});
+            crate::inventory::performance::measure(&format!("catalog {n}"), 15, || {
+                let result = match_catalog(&data, &apps);
+                assert_eq!(result.len(), 24);
+                Ok(result)
+            })
+            .unwrap();
+        }
     }
 }

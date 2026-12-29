@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use url::Url;
 
+#[cfg(test)]
+pub(crate) mod performance;
 mod suite;
 pub(crate) mod winrust;
 
@@ -373,8 +375,9 @@ fn normalize(mut row: Value, pkg: &HashMap<String, String>) -> Value {
             format!("msix:{family}"),
         )
     } else {
-        let path = key(field(&row, "path"));
-        (stable_id(&path), format!("exe:{}", stable_id(&path)))
+        let id = stable_id(&key(field(&row, "path")));
+        let origin = format!("exe:{id}");
+        (id, origin)
     };
     if let Some(winget) = pkg.get(&origin.to_lowercase()) {
         row["winget"] = json!(winget);
@@ -410,7 +413,7 @@ fn normalize(mut row: Value, pkg: &HashMap<String, String>) -> Value {
     row
 }
 
-fn merge(target: &mut Value, extra: Value) {
+fn merge(target: &mut Value, mut extra: Value) {
     // A registry entry and the corresponding Store manifest can point to
     // the same executable. Keep the two activation identifiers together.
     if extra["source"] == "Microsoft Store"
@@ -435,7 +438,7 @@ fn merge(target: &mut Value, extra: Value) {
         "repoCandidate",
     ] {
         if (target[k].is_null() || target[k] == "") && !extra[k].is_null() && extra[k] != "" {
-            target[k] = extra[k].clone();
+            target[k] = extra[k].take();
         }
     }
     for k in ["originKeys", "sources"] {
@@ -505,11 +508,75 @@ fn predecessor(row: &Value) -> Option<(String, &'static str)> {
     Some((key(&local.join(old).to_string_lossy()), code))
 }
 
+// Names are stable during merging. Location and version can be filled in by
+// another source, so always check those on the current record.
+#[derive(Default)]
+struct RegistryNames(HashMap<String, Vec<usize>>);
+
+impl RegistryNames {
+    fn insert(&mut self, row: &Value, index: usize) {
+        let name = field(row, "name").to_lowercase();
+        let short = name.trim_end_matches(" (64-bit)");
+        if short != name {
+            self.0.entry(short.to_owned()).or_default().push(index);
+        }
+        self.0.entry(name).or_default().push(index);
+    }
+
+    fn shortcut(&self, apps: &[Value], row: &Value) -> Option<usize> {
+        let directory = key(field(row, "location"));
+        if directory.is_empty() {
+            return None;
+        }
+        let title = field(row, "name").to_lowercase();
+        // A version may start after any space, including in a numbered product name.
+        let versions = title.match_indices(' ').filter_map(|(i, _)| {
+            let version = &title[i + 1..];
+            version
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_digit)
+                .then_some((&title[..i], Some(version)))
+        });
+        let mut found = None;
+        for (prefix, version) in std::iter::once((title.as_str(), None)).chain(versions) {
+            let Some(indices) = self.0.get(prefix) else {
+                continue;
+            };
+            for &i in indices {
+                let app = &apps[i];
+                let folder = key(field(app, "location"));
+                let exact = field(app, "name").to_lowercase() == prefix;
+                let matches = if folder.is_empty() {
+                    exact
+                        && version.is_none()
+                        && !field(app, "version").is_empty()
+                        && app["version"] == row["version"]
+                } else {
+                    directory
+                        .strip_prefix(&folder)
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+                        && version.is_none_or(|v| exact && field(app, "version").starts_with(v))
+                };
+                if matches {
+                    if found.is_some_and(|other| other != i) {
+                        return None;
+                    }
+                    found = Some(i);
+                }
+            }
+        }
+        found
+    }
+}
+
 fn deduplicate(rows: Vec<Value>, pkg: &HashMap<String, String>) -> Vec<Value> {
     let obsolete = std::env::var_os("USERPROFILE")
         .map(|home| development_targets(&rows, &PathBuf::from(home).join(r"Documents\ChatGPT")))
         .unwrap_or_default();
-    let mut apps = Vec::<Value>::new();
+    let mut apps = Vec::<Value>::with_capacity(rows.len());
+    let mut names = RegistryNames::default();
+    let shortcuts = rows.iter().any(|r| r["source"] == "Raccourcis");
     let mut by_path = HashMap::<String, usize>::new();
     let mut by_key = HashMap::<String, usize>::new();
     let mut ids = HashSet::new();
@@ -550,47 +617,9 @@ fn deduplicate(rows: Vec<Value>, pkg: &HashMap<String, String>) -> Vec<Value> {
         // A matching shortcut can supply a missing executable. Require either a
         // shared install location or an exact version when the path is unknown.
         if existing.is_none() && row["source"] == "Raccourcis" && !path.is_empty() {
-            let directory = key(field(&row, "location"));
-            let mut candidates = apps.iter().enumerate().filter(|(_, r)| {
-                if r["source"] != "Registre" || directory.is_empty() {
-                    return false;
-                }
-                let folder = key(field(r, "location"));
-                let same_location = !folder.is_empty()
-                    && (directory == folder || directory.starts_with(&format!("{folder}\\")));
-                let match_version = folder.is_empty()
-                    && !field(r, "version").is_empty()
-                    && r["version"] == row["version"];
-                let name = field(r, "name").to_lowercase();
-                let title = field(&row, "name").to_lowercase();
-                if name == title {
-                    return same_location || match_version;
-                }
-                if !same_location {
-                    return false;
-                }
-                if name.trim_end_matches(" (64-bit)") == title {
-                    return true;
-                }
-                title.strip_prefix(&format!("{name} ")).is_some_and(|v| {
-                    !v.is_empty()
-                        && v.starts_with(|c: char| c.is_ascii_digit())
-                        && field(r, "version").starts_with(v)
-                })
-            });
-            if let Some((i, _)) = candidates.next()
-                && candidates.next().is_none()
-            {
-                existing = Some(i);
-            }
+            existing = names.shortcut(&apps, &row);
         }
         let index = existing.unwrap_or(apps.len());
-        if !path.is_empty() {
-            by_path.entry(path).or_insert(index);
-        }
-        if !reg.is_empty() {
-            by_key.insert(reg.clone(), index);
-        }
         if let Some(i) = existing {
             merge(&mut apps[i], row);
         } else {
@@ -601,7 +630,16 @@ fn deduplicate(rows: Vec<Value>, pkg: &HashMap<String, String>) -> Vec<Value> {
                 }
                 row["id"] = json!(more);
             }
+            if shortcuts && row["source"] == "Registre" {
+                names.insert(&row, index);
+            }
             apps.push(row)
+        }
+        if !path.is_empty() {
+            by_path.entry(path).or_insert(index);
+        }
+        if !reg.is_empty() {
+            by_key.insert(reg, index);
         }
     }
     apps.sort_by_cached_key(|r| {
@@ -726,6 +764,49 @@ pub fn inspect(path: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcuts_require_an_unambiguous_name_location_and_version() {
+        let record = |name: &str, path: &str, version: &str, code: &str| json!({"source":"Registre", "name":name, "location":path, "version":version, "productCode":code});
+        let shortcut = |name: &str| json!({"source":"Raccourcis","name":name,"location":"c:/suite/bin","path":"c:/suite/bin/app.exe","version":"2.1"});
+        let plain = record("Éditeur", "C:/SUITE/", "2.1.3", "one");
+        let suffix = record("Éditeur (64-bit)", "C:/Suite", "2.1", "two");
+        let version = record("Éditeur 2.1", "C:/Suite", "2.1", "three");
+        let unknown = record("Éditeur", "", "2.1", "four");
+        for (row, title, matches) in [
+            (&plain, "éditeur", true),
+            (&plain, "Éditeur 2.1", true),
+            (&plain, "Éditeur 2.2", false),
+            (&plain, "Éditeur Pro", false),
+            (&suffix, "ÉDITEUR", true),
+            (&suffix, "Éditeur (64-bit) 2", true),
+            (&suffix, "Éditeur 2", false),
+            (&unknown, "Éditeur", true),
+            (&unknown, "Éditeur 2", false),
+            (
+                &record("Éditeur", "C:/Suite2", "2.1", "five"),
+                "Éditeur",
+                false,
+            ),
+            (&record("Éditeur", "", "2.2", "six"), "Éditeur", false),
+            (
+                &record("Éditeur 4", "C:/Suite", "2.1", "seven"),
+                "Éditeur 4 2",
+                true,
+            ),
+        ] {
+            let apps = deduplicate(vec![row.clone(), shortcut(title)], &HashMap::new());
+            assert_eq!(apps.len(), if matches { 1 } else { 2 }, "{row} {title}");
+        }
+        for (row, title) in [
+            (suffix, "Éditeur"),
+            (version, "Éditeur 2.1"),
+            (unknown, "Éditeur"),
+        ] {
+            let apps = deduplicate(vec![plain.clone(), row, shortcut(title)], &HashMap::new());
+            assert_eq!(apps.len(), 3);
+        }
+    }
 
     #[test]
     fn store_identity_survives_matching_registry_path() {

@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashSet},
     fs::{self, File},
-    io::{Read, Seek, SeekFrom, Write},
+    io::{BufReader, Read, Seek, SeekFrom, Write},
     os::windows::{fs::MetadataExt, process::CommandExt},
     path::{Path, PathBuf},
     process::Command,
@@ -624,7 +624,7 @@ fn record_path(base: &Path, id: &str) -> Result<PathBuf> {
 fn read_record(base: &Path, id: &str) -> Result<Record> {
     let path = record_path(base, id)?;
     no_link(&path)?;
-    let rec: Record = serde_json::from_reader(File::open(path)?)?;
+    let rec: Record = serde_json::from_reader(BufReader::new(File::open(path)?))?;
     ensure!(rec.id() == id, "Index incohérent.");
     for installed in rec.current.iter().chain(rec.previous.iter()) {
         if installed.release.product.is_empty() {

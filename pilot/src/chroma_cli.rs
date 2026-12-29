@@ -65,14 +65,29 @@ fn native_action<'a>(action: &'a str, args: &Value) -> Result<&'a str, String> {
         | "display.read"
         | "front.read"
         | "cooling.catalog"
+        | "cooling.check"
         | "cooling.preset"
         | "cooling.preview"
         | "cooling.simulate"
         | "cooling.validate"
         | "cooling.kraken_plan" => action,
-        "display.set" | "front.set" | "front.menu" | "rgb.probe" | "rgb.apply" | "rgb.test" => {
+        "display.set"
+        | "front.set"
+        | "front.menu"
+        | "rgb.probe"
+        | "rgb.apply"
+        | "rgb.test"
+        | "cooling.kraken_apply"
+        | "cooling.kraken_full" => {
             if args["confirm"] != true {
                 return Err("Confirmation explicite requise pour tout changement matériel.".into());
+            }
+            if action == "cooling.kraken_apply" {
+                for (field, channel) in [("fan", "kraken_fan"), ("pump", "kraken_pump")] {
+                    if args[field]["channel"] != channel || args[field]["source"] != "liquid" {
+                        return Err(format!("Profil {channel} sur liquide requis pour {field}."));
+                    }
+                }
             }
             if action == "rgb.probe"
                 && !matches!(args["target"].as_str(), Some("board" | "monitor"))
@@ -102,6 +117,60 @@ pub fn call(gui: &Path, action: &str, args: &Value) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cooling_check_is_read_only_without_override_arguments() {
+        let entry = schema("chroma", "cooling.check").unwrap();
+        assert_eq!(entry["write"], false);
+        validate(&entry, &json!({})).unwrap();
+        assert_eq!(
+            native_action("cooling.check", &json!({})).unwrap(),
+            "cooling.check"
+        );
+        for args in [json!({"confirm":true}), json!({"elevate":true})] {
+            assert!(validate(&entry, &args).is_err());
+        }
+    }
+
+    #[test]
+    fn kraken_writes_require_explicit_confirmation_and_separate_payloads() {
+        let apply = "cooling.kraken_apply";
+        let full = "cooling.kraken_full";
+        let pair = json!({
+            "fan":{"channel":"kraken_fan","source":"liquid"},
+            "pump":{"channel":"kraken_pump","source":"liquid"},
+            "confirm":true
+        });
+        let rescue = json!({"confirm":true});
+        for (action, valid, other) in [(apply, &pair, &rescue), (full, &rescue, &pair)] {
+            let entry = schema("chroma", action).unwrap();
+            assert_eq!(entry["write"], true);
+            validate(&entry, valid).unwrap();
+            assert_eq!(native_action(action, valid).unwrap(), action);
+            assert!(validate(&entry, other).is_err());
+            let mut args = valid.clone();
+            args.as_object_mut().unwrap().remove("confirm");
+            assert!(validate(&entry, &args).is_err());
+            assert!(native_action(action, &args).is_err());
+            for value in [json!(false), json!("true"), Value::Null] {
+                args["confirm"] = value;
+                assert!(native_action(action, &args).is_err());
+            }
+            args["confirm"] = json!(true);
+            args["sample"] = json!({"liquid_temp":22});
+            assert!(validate(&entry, &args).is_err());
+        }
+        for field in ["fan", "pump"] {
+            let mut args = pair.clone();
+            args[field]["source"] = json!("cpu");
+            assert!(native_action(apply, &args).is_err());
+            args[field] = json!(95);
+            assert!(validate(&schema("chroma", apply).unwrap(), &args).is_err());
+        }
+        let mut swapped = pair.clone();
+        swapped["pump"] = pair["fan"].clone();
+        assert!(native_action(apply, &swapped).is_err());
+    }
+
     #[test]
     fn aura_probe_only_allows_confirmed_known_targets() {
         let probe = schema("chroma", "rgb.probe").unwrap();
@@ -157,6 +226,8 @@ mod tests {
             "front.menu",
             "rgb.apply",
             "rgb.test",
+            "cooling.kraken_apply",
+            "cooling.kraken_full",
         ] {
             assert!(
                 call(absent, action, &json!({"confirm":false}))

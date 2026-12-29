@@ -342,9 +342,12 @@ function appRow(a, grid, compare) {
     <span class="source" title="${e(src)}">${I(ic)}<span class="clip">${e(src)}</span></span>${status(a)}`;
   return `<div tabindex="0" role="group" aria-label="${e(name)}" class="${grid ? "tile" : "apps item"}" data-act="detail" data-id="${id}">${title}${columns}${action}</div>`;
 }
-function listHTML(list) {
-  if (!list.length)
-    return empty(
+// Keep only the current sheet alive. A different page replaces its DOM and
+// releases the associated row metadata automatically.
+const libraryViews = new WeakMap();
+function renderLibraryList(list, shortcuts) {
+  if (!list.length) {
+    B.innerHTML = shortcuts + empty(
       scanning ? "Recherche des applications…" : "Aucune application trouvée",
       scanning
         ? "Vous pouvez continuer à utiliser RustApps."
@@ -352,15 +355,53 @@ function listHTML(list) {
       scanning ? "refresh-cw" : "search",
       scanning ? "" : btn("reset", "Réinitialiser les filtres"),
     );
+    return;
+  }
   const grid = prefs.view === "grid";
-  const compare = !grid && list.some((a) => a.projectVersion || versions(a).active);
-  const head = `<div class="apps head"><span>Application</span><span class="version installed">Installée</span>${compare ? '<span class="version local">Projet local</span><span class="version active">Active</span>' : ""}<span class="source">Source</span><span class="status">État</span><span></span></div>`;
-  return `<div class="${grid ? "grid" : compare ? "sheet with-versions" : "sheet"}">${grid ? "" : head}${list
-    .slice(0, limit)
-    .map((a) => appRow(a, grid, compare))
-    .join(
-      "",
-    )}</div>${list.length > limit ? `<div class="row" style="justify-content:center;margin-top:16px">${btn("more", "Afficher la suite · " + (list.length - limit), "chevron-down")}</div>` : ""}`;
+  const compare = !grid && list.some((a) => a.projectVersion || (a.pilot && versions(a).active));
+  const layout = grid ? "grid" : compare ? "sheet with-versions" : "sheet";
+  const visible = list.slice(0, limit);
+  const rows = (items) => items.map((a) => appRow(a, grid, compare)).join("");
+  const more = list.length > limit ? `<div class="row" style="justify-content:center;margin-top:16px">${btn("more", "Afficher la suite · " + (list.length - limit), "chevron-down")}</div>` : "";
+  let sheet = by("libraryRows");
+  const prev = libraryViews.get(sheet);
+  if (prev && prev.library === sortedLibrary && prev.layout === layout &&
+      prev.pilots === pilots && prev.locked === D.locked &&
+      visible.some((a) => prev.nodes.has(a))) {
+    // Filtering never changes relative order within one sorted snapshot.
+    // Reuse shared rows and parse only new runs, including the next page.
+    if (prev.shortcuts !== shortcuts) {
+      sheet.previousElementSibling?.remove();
+      if (shortcuts) sheet.insertAdjacentHTML("beforebegin", shortcuts);
+    }
+    if (prev.more !== more) {
+      sheet.nextElementSibling?.remove();
+      if (more) sheet.insertAdjacentHTML("afterend", more);
+    }
+    const old = prev.nodes;
+    let start = 0;
+    for (let i = 0; i < visible.length; i++) {
+      const row = old.get(visible[i]);
+      if (!row) continue;
+      if (i > start) row.insertAdjacentHTML("beforebegin", rows(visible.slice(start, i)));
+      row.classList.remove("selected");
+      old.delete(visible[i]);
+      start = i + 1;
+    }
+    for (const row of old.values()) row.remove();
+    if (start < visible.length) sheet.insertAdjacentHTML("beforeend", rows(visible.slice(start)));
+  } else {
+    const head = `<div class="apps head"><span>Application</span><span class="version installed">Installée</span>${compare ? '<span class="version local">Projet local</span><span class="version active">Active</span>' : ""}<span class="source">Source</span><span class="status">État</span><span></span></div>`;
+    B.innerHTML = shortcuts + `<div id="libraryRows" class="${layout}">${grid ? "" : head}${rows(visible)}</div>` + more;
+    sheet = by("libraryRows");
+  }
+  const nodes = new Map();
+  let node = grid ? sheet.firstElementChild : sheet.firstElementChild.nextElementSibling;
+  for (const a of visible) {
+    nodes.set(a, node);
+    node = node.nextElementSibling;
+  }
+  libraryViews.set(sheet, {library: sortedLibrary, layout, pilots, locked: D.locked, nodes, shortcuts, more});
 }
 // Inventory snapshots and favourite lists are replaced, never edited in place.
 // Filtering an existing sort preserves order without repeating O(n log n) work.
@@ -412,10 +453,9 @@ function library() {
         ([k, [name]]) => k !== "library" && norm(name).includes(search),
       )
     : [];
-  B.innerHTML =
-    (actions.length
+  renderLibraryList(list, actions.length
       ? `<div class="row wrap" style="margin-bottom:14px">${actions.map(([key, [name, ic]]) => `<button class="secondary small" data-go="${key}">${I(ic)}${e(name)}</button>`).join("")}</div>`
-      : "") + listHTML(list);
+      : "");
   for (const control of T.querySelectorAll('[data-act="view"]'))
     control.setAttribute("aria-pressed", control.classList.contains("on"));
 }

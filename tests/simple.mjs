@@ -85,10 +85,13 @@ try {
       prefs.theme = "system";
       theme();
       const style = getComputedStyle(document.documentElement);
-      return ["base","card","hover","stroke","edge","fg","muted","focus","on"]
+      return ["base","card","hover","stroke","edge","fg","muted","focus","on","accent"]
         .map(key=>style.getPropertyValue("--"+key).trim());
     });
-    for (const gray of palette) assert.match(gray,/^#([0-9a-f]{1,2})\1\1$/);
+    // Both themes use the suite's graphite and blue palette since 1.2.4.
+    assert.deepEqual(palette, scheme === "light"
+      ? ["#f2f5f8","#ffffff","#e6ebf0","#d3dae0","#697786","#18222c","#505f6f","#114574","#ffffff","#185a8d"]
+      : ["#111419","#191d23","#242a32","#303740","#8795a5","#f2f5f8","#aab5c2","#c8e5ff","#101b25","#92c8f6"]);
     assert.equal(await page.evaluate(()=>framesApplied.at(-1)), scheme);
   }
   await page.emulateMedia({forcedColors:"active"});

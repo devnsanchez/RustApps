@@ -76,7 +76,8 @@ jobs:
           if (!(Test-Path -LiteralPath $asset -PathType Leaf)) { throw "Installateur absent" }
           "ASSET=$asset" >> $env:GITHUB_ENV
           "VERSION=$version" >> $env:GITHUB_ENV
-          Get-FileHash $asset
+          $digest = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "MSI SHA256 $digest"
       - name: Préparer un brouillon privé pour le contrôle du MSI
         env:
           GH_TOKEN: ${{ github.token }}

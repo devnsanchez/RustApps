@@ -24,9 +24,12 @@
   {"name":"front.set","description":"Activer ou éteindre le voyant de façade du PG32UCDMR après accord. Renseigner expected avec le booléen de front.read, puis vérifier verified et value.","args":{"expected":"boolean","value":"boolean","confirm":"boolean"},"write":true},
   {"name":"display.set","description":"Changer un réglage d’image pris en charge par l’écran après accord explicite. Vérifier la relecture. Indépendant de l’éclairage arrière.","args":{"control":"string","value":"integer","confirm":"boolean"},"write":true},
   {"name":"cooling.catalog","description":"Lister les canaux, les sondes et les limites sans aucune écriture thermique.","args":{},"write":false},
+  {"name":"cooling.check","description":"Vérifier les capacités de refroidissement détectées sans élévation ni commande matérielle. Une interface disponible ne garantit pas les droits d’écriture.","args":{},"write":false},
   {"name":"cooling.preset","description":"Préparer un profil pour un canal, sans toucher à la régulation.","args":{"channel":"string","source?":"string","preset?":"string"},"write":false},
   {"name":"cooling.validate","description":"Valider un profil et vérifier ses limites sans l’appliquer.","args":{"profile":"object"},"write":false},
   {"name":"cooling.preview","description":"Prévisualiser la réponse d’un profil aux mesures fournies. Aucun envoi.","args":{"profile":"object","sample":"object","state?":"object","seconds?":"number"},"write":false},
   {"name":"cooling.simulate","description":"Simuler un profil avec mesures et panne éventuelle. Aucun envoi.","args":{"profile":"object","sample":"object","state?":"object","seconds?":"number","fault?":"string"},"write":false},
-  {"name":"cooling.kraken_plan","description":"Examiner les courbes Kraken du ventilateur et de la pompe sans les appliquer.","args":{"fan":"object","pump":"object"},"write":false}
+  {"name":"cooling.kraken_plan","description":"Examiner les courbes Kraken du ventilateur et de la pompe sans les appliquer.","args":{"fan":"object","pump":"object"},"write":false},
+  {"name":"cooling.kraken_apply","description":"Programmer ensemble les courbes du radiateur et de la pompe Kraken X2 après accord explicite. Exige confirm=true et deux profils sur liquide sans filtres, fan pour kraken_fan et pump pour kraken_pump. Vérifier les mesures après envoi. Les courbes ne sont pas relisibles.","args":{"fan":"object","pump":"object","confirm":"boolean"},"write":true},
+  {"name":"cooling.kraken_full","description":"Demander 100 % au radiateur et à la pompe Kraken X2 en secours après accord explicite avec confirm=true. Remplace les deux courbes. Vérifier les mesures après envoi.","args":{"confirm":"boolean"},"write":true}
 ]

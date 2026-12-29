@@ -2,7 +2,7 @@
 
 ## Utiliser le paquet Windows
 
-Ouvrez **RustApps-1.2.5-x64.msi** sous votre session Windows 64 bits. Lancez ensuite **RustApps** depuis le menu Démarrer. Les deux exécutables sont placés dans `%LOCALAPPDATA%\Programs\RustApps`. L’interface utilise le runtime Microsoft Edge WebView2, installé à la première ouverture si nécessaire avec le programme Microsoft signé. Une connexion internet est requise. Le paquet ne contient aucun dépôt personnel, identifiant, profil ni configuration Codex.
+Ouvrez **RustApps-1.2.6-x64.msi** sous votre session Windows 64 bits. Lancez ensuite **RustApps** depuis le menu Démarrer. Les deux exécutables sont placés dans `%LOCALAPPDATA%\Programs\RustApps`. L’interface utilise le runtime Microsoft Edge WebView2, installé à la première ouverture si nécessaire avec le programme Microsoft signé. Une connexion internet est requise. Le paquet ne contient aucun dépôt personnel, identifiant, profil ni configuration Codex.
 
 La commande de l’interface en ligne de commande est `%LOCALAPPDATA%\Programs\RustApps\rustapps-cli.exe`. Le MSI ne modifie ni le PATH ni un pilote RustPilot existant.
 
@@ -18,7 +18,7 @@ Dans PowerShell, rendez-vous dans le dossier contenant le nouveau MSI. Remplacez
 
 ```powershell
 $outil = Join-Path $env:LOCALAPPDATA 'Programs\RustApps\self-update.ps1'
-$paquet = '.\RustApps-1.2.5-x64.msi'
+$paquet = '.\RustApps-1.2.6-x64.msi'
 $empreinte = Read-Host "Empreinte SHA-256 de référence"
 & $outil -Package $paquet -Sha256 $empreinte
 ```

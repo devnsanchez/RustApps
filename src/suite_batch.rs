@@ -2,7 +2,7 @@
 //! details come from a recent local check, never from HTML or an external URL.
 use super::*;
 use ring::rand::{SecureRandom, SystemRandom};
-use std::io::Read;
+use std::io::{BufReader, Read};
 use std::sync::Mutex;
 
 const IDS: [&str; 9] = [
@@ -44,7 +44,7 @@ fn cache(id: &str, name: &str) -> Option<Value> {
         .join(id)
         .join(name);
     let file = std::fs::File::open(path).ok()?;
-    serde_json::from_reader(file.take(32 * 1024)).ok()
+    serde_json::from_reader(BufReader::new(file.take(32 * 1024))).ok()
 }
 
 fn merge_progress(row: &mut Value, receipt: &Value, time: u64) {
@@ -381,42 +381,51 @@ fn check_one(root: &Path, id: &str, status: &Value, last: &Value, refresh: bool)
     native(id, &answer)
 }
 
-fn scan(root: &Path, db: &Db, set: &mut Value, refresh: bool) -> Result<()> {
-    let status = launch::status().unwrap_or_default();
+// A slow repository must not hold up the next group. Reuse up to four workers
+// for checks only. Submitting an update still follows the serial path below.
+fn check_pending(
+    set: &mut Value,
+    check: impl Fn(&str, &Value) -> Result<Value> + Sync + std::panic::RefUnwindSafe,
+) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     let pending = IDS
         .into_iter()
         .filter(|id| !active(&set[*id]))
         .collect::<Vec<_>>();
-    // Bound the number of simultaneous GitHub calls and Windows workers.
-    for chunk in pending.chunks(4) {
-        let previous = &*set;
-        let results = std::thread::scope(|scope| {
-            let jobs: Vec<_> = chunk
-                .iter()
-                .map(|&id| {
-                    let info = rows(&status)
-                        .iter()
-                        .find(|r| r["app"] == id)
-                        .unwrap_or(&Value::Null);
-                    (
-                        id,
-                        scope.spawn(move || check_one(root, id, info, &previous[id], refresh)),
-                    )
-                })
-                .collect();
-            jobs.into_iter()
-                .map(|(id, job)| {
-                    let result = job
-                        .join()
-                        .unwrap_or_else(|_| Err(anyhow::anyhow!("Vérification interrompue.")));
-                    (id, result.unwrap_or_else(|e| fail(id, e)))
-                })
-                .collect::<Vec<_>>()
-        });
-        for (id, result) in results {
-            set[id] = result;
+    let next = AtomicUsize::new(0);
+    let previous = &*set;
+    let worker = || {
+        let mut results = Vec::new();
+        while let Some(&id) = pending.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let result = std::panic::catch_unwind(|| check(id, &previous[id]))
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("Vérification interrompue.")));
+            results.push((id, result.unwrap_or_else(|e| fail(id, e))));
         }
+        results
+    };
+    let results = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..pending.len().min(4))
+            .map(|_| scope.spawn(worker))
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|job| job.join().expect("check worker"))
+            .collect::<Vec<_>>()
+    });
+    for (id, result) in results {
+        set[id] = result;
     }
+}
+
+fn scan(root: &Path, db: &Db, set: &mut Value, refresh: bool) -> Result<()> {
+    let status = launch::status().unwrap_or_default();
+    check_pending(set, |id, last| {
+        let info = rows(&status)
+            .iter()
+            .find(|r| r["app"] == id)
+            .unwrap_or(&Value::Null);
+        check_one(root, id, info, last, refresh)
+    });
     db.set(KEY, set)
 }
 
@@ -532,6 +541,36 @@ pub(crate) fn dispatch(root: &Path, db: &Db, cmd: &str, p: &Value) -> Result<Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_checks_reuse_free_slots_and_keep_active_jobs() {
+        use std::{sync::Condvar, time::Duration};
+        let mut set = json!({"rustapps":{"state":"downloading","job":"ongoing"}});
+        let started = Mutex::new(Vec::new());
+        let ready = Condvar::new();
+        check_pending(&mut set, |id, _| {
+            let mut ids = started.lock().unwrap();
+            ids.push(id.to_owned());
+            ready.notify_all();
+            if id == IDS[0] {
+                // With a barrier after four checks the fifth could never start here.
+                let (_guard, timeout) = ready
+                    .wait_timeout_while(ids, Duration::from_secs(15), |v| v.len() < 5)
+                    .unwrap();
+                ensure!(!timeout.timed_out(), "File bloquée");
+            }
+            ensure!(id != "luma", "Hors ligne");
+            Ok(json!({"id":id,"state":"current"}))
+        });
+        assert_eq!(started.into_inner().unwrap().len(), IDS.len() - 1);
+        for id in IDS {
+            match id {
+                "rustapps" => assert_eq!(set[id]["job"], "ongoing"),
+                "luma" => assert_eq!(set[id]["state"], "error"),
+                _ => assert_eq!(set[id]["state"], "current"),
+            }
+        }
+    }
 
     fn set_url(plan: &mut Value) {
         let text = |field: &str| plan[field].as_str().unwrap();

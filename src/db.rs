@@ -1,5 +1,5 @@
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::{
     path::Path,
@@ -56,17 +56,16 @@ impl Db {
         Ok(Self(db))
     }
     pub fn get(&self, key: &str) -> Result<Value> {
-        let s: Option<String> = self
+        let mut stmt = self
             .0
-            .query_row("SELECT payload FROM objects WHERE k=?1", [key], |r| {
-                r.get(0)
-            })
-            .optional()?;
-        Ok(if let Some(s) = s {
-            serde_json::from_str(&s)?
-        } else {
-            Value::Null
-        })
+            .prepare_cached("SELECT payload FROM objects WHERE k=?1")?;
+        let mut rows = stmt.query([key])?;
+        let Some(row) = rows.next()? else {
+            return Ok(Value::Null);
+        };
+        // Parse the SQLite buffer while the row lives. The inventory includes
+        // inline icons and can span several MiB.
+        Ok(serde_json::from_str(row.get_ref(0)?.as_str()?)?)
     }
     pub fn set(&self, key: &str, v: &Value) -> Result<()> {
         self.0.execute("INSERT INTO objects(k,payload) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET payload=excluded.payload",params![key,v.to_string()])?;

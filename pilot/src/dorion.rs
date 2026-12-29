@@ -1,5 +1,7 @@
 //! Adaptateur local des préférences Dorion. Aucun accès au WebView ni à Discord.
 mod icons;
+#[cfg(not(feature = "embedded"))]
+mod notifications;
 mod release;
 mod resources;
 mod share;
@@ -299,12 +301,21 @@ pub fn call(exe: &Path, action: &str, args: &Value) -> Reply {
     if cfg!(feature = "embedded")
         && matches!(
             action,
-            "icon.check" | "icon.repair" | "release.check" | "release.install"
+            "icon.check"
+                | "icon.repair"
+                | "release.check"
+                | "release.install"
+                | "notifications.check"
+                | "notifications.repair"
         )
     {
         return Err(
             "Commande réservée aux sources locales. Utilisez la mise à jour de RustCord.".into(),
         );
+    }
+    #[cfg(not(feature = "embedded"))]
+    if matches!(action, "notifications.check" | "notifications.repair") {
+        return notifications::call(exe, action, args);
     }
     if matches!(action, "icon.check" | "icon.repair") {
         return icons::call(exe, action, args);

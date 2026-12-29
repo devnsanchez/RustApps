@@ -99,8 +99,8 @@ pub fn check(link: &str, installed: &str, private: bool) -> Result<Value> {
         "Publication inaccessible ({})",
         r.status().as_u16()
     );
-    use std::io::Read;
-    let data: Value = serde_json::from_reader(r.take(2 * 1024 * 1024))?;
+    use std::io::{BufReader, Read};
+    let data: Value = serde_json::from_reader(BufReader::new(r.take(2 * 1024 * 1024)))?;
     let latest = required(&data, "tag_name")?;
     let newer = newer(latest, installed);
     Ok(
