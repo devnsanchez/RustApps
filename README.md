@@ -1,8 +1,12 @@
 # RustApps pour Windows
 
+[Guide des neuf applications pour Windows](docs/index.html) · [Signaler un problème de sécurité](SECURITY.md)
+
 [Licence MIT](LICENSE) · [Code signing policy](CODE_SIGNING.md) · [Confidentialité](PRIVACY.md) · [Composants tiers](THIRD_PARTY.md)
 
-[**Télécharger RustApps pour Windows x64**](https://github.com/devnsanchez/RustApps/releases/latest) · Choisissez le fichier MSI puis ouvrez RustApps dans Démarrer. Une connexion internet suffit pour récupérer les applications de la bibliothèque.
+Les anciennes versions peuvent être non signées. La nouvelle version destinée aux essais est en préparation. Vérifiez la signature de l’éditeur et les contrôles de diffusion avant toute installation.
+
+[Versions historiques de RustApps pour Windows x64](https://github.com/devnsanchez/RustApps/releases/latest) · Consultez les [conditions d’installation](docs/INSTALLATION.md).
 
 RustApps rassemble neuf applications de [devnsanchez](https://github.com/devnsanchez). L’accueil **Mes applications** présente les installations et leurs mises à jour. Les applications dotées d’un connecteur RustPilot proposent aussi le lancement et le suivi de la session. La détection locale et les [icônes intégrées](assets/suite/README.md) fonctionnent hors ligne. La bibliothèque est enregistrée dans `%LOCALAPPDATA%\RustApps`.
 
@@ -87,7 +91,7 @@ Cherchez le logiciel dans **Alternatives Rust**, puis cliquez sur **Comparer**. 
 
 Ouvrez les deux applications et préparez la même tâche. Sélectionnez les processus principaux. En mode guidé, gardez la charge comparable pendant trois passages alternés. Pour deux applications qui se disputent un périphérique, préférez des observations séparées sans calcul d’économie. RustApps n’envoie ni touches ni clics aux logiciels. Le dernier exemple C# et Rust est une recette de laboratoire, à part de l’historique personnel.
 
-Les rapports exportés dans `%LOCALAPPDATA%\RustApps\exports` peuvent contenir des chemins locaux. Vérifiez-les avant tout partage. La consommation d’énergie, le GPU et le réseau ne sont pas estimés à partir du CPU. Les E/S logiques ne correspondent pas forcément au trafic physique d’un disque.
+Les nouveaux exports CSV et JSON ne contiennent que les mesures et leurs paramètres numériques, le mode et les indications de comparabilité. Les noms, chemins, scénarios, identifiants et détails de la machine restent dans l’historique local. Les exports plus anciens peuvent contenir des chemins privés. Régénérez-les avant partage. La consommation d’énergie, le GPU et le réseau ne sont pas estimés à partir du CPU. Les E/S logiques ne correspondent pas forcément au trafic physique d’un disque.
 
 ## Piloter depuis Codex
 

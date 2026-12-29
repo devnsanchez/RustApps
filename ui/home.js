@@ -6,13 +6,54 @@ let winRust = null;
 const homeList = () => winRust ? [...collection, winRust] : collection;
 const homeLabels = [
   ["all", "Toutes"], ["installed", "Installées"], ["running", "Ouvertes"], ["updates", "Mises à jour"],
-  ["attention", "À vérifier"],
+  ["attention", "À vérifier"], ["beta", "Bêtas ciblées"],
 ];
 const descriptions = {
   aurora: "Comptes Steam", chroma: "Éclairage RGB", dorion: "Messagerie Discord et partage",
   luma: "Client Plex", rustapps: "Bibliothèque", rustmeeter: "Mixage audio",
   rustsynapse: "Clavier et souris", sillage: "Navigateur web", rustify: "Client Spotify",
 };
+const betaIds = new Set(["luma","rustsynapse","rustmeeter"]);
+const caution = {
+  aurora:"Confidentialité des comptes à vérifier. Évitez les comptes personnels pour vos essais.",
+  dorion:"Client modifié. Vérifiez les règles de Discord avant toute utilisation.",
+  rustify:"Client indépendant. Utilisation soumise aux conditions de Spotify.",
+  chroma:"Vérifiez le modèle exact et préférez le simulateur avant toute commande matérielle.",
+  sillage:"Utilisez un profil de test et vérifiez les mises à jour du moteur.",
+  luma:"Sur un PC partagé, vérifiez la protection des copies avant la déconnexion.",
+  rustmeeter:"Vérifiez le pilote et les sources envoyées au micro virtuel.",
+  rustsynapse:"Sauvegardez les réglages matériels avant toute écriture.",
+  rustapps:"Vérifiez la signature de chaque nouvel installateur et conservez votre profil.",
+};
+function channel(id) {
+  return betaIds.has(id) ? "Bêta ciblée" : ["aurora","dorion","rustify"].includes(id)
+    ? "Diffusion à revoir" : "Essais privés";
+}
+function supportSummary(a) {
+  // A fixed vocabulary only. Never copy errors, repository metadata or device names.
+  const version = typeof a.version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:\.\d{1,4})?$/.test(a.version) ? a.version : null;
+  const state = ["available", "current", "checking", "waiting", "error"].includes(a.batch?.state)
+    ? a.batch.state : a.failure ? "error" : "unknown";
+  return JSON.stringify({
+    application: typeof a.id === "string" && Object.hasOwn(descriptions, a.id) ? a.id : "unknown",
+    version, installed: a.installed === true, pilotMissing: a.pilotMissing === true,
+    locked: a.locked === true, migration: !!a.migration, lastCheck: state
+  }, null, 2);
+}
+function repairGuide(a) {
+  const advice = a.locked ? "La gestion est verrouillée. Vérifiez les autorisations du mode avancé."
+    : a.pilotMissing ? "RustPilot est absent. Utilisez un MSI signé et vérifié de RustApps."
+    : a.migration ? "Une ancienne copie est présente. Conservez-la pendant la migration."
+    : installing(a) ? "Une opération est en cours. Attendez la fin avant toute réparation."
+    : a.failure || a.batch?.state === "error" ? "Le contrôle a échoué. Vérifiez la connexion et les alertes dans Sécurité Windows."
+    : "Aucun blocage signalé dans la bibliothèque. Ce bilan ne vérifie pas les fichiers sur le disque.";
+  return `<details><summary>Diagnostic et réparation</summary><p>${advice}</p>
+    <p>En cas de quarantaine, ne restaurez pas le fichier. Conservez votre profil et vérifiez la signature de l’éditeur et l’empreinte de la version corrigée.</p>
+    <p>Si la mise à jour est indisponible, ouvrez le projet ci-dessous. Utilisez uniquement un installateur Windows vérifié, plus récent, une fois vos sessions terminées.</p>
+    <p>Relisez ce bilan avant de le partager. Il décrit la dernière vérification de cette fiche. Rien n’est envoyé automatiquement.</p>
+    <label class="field">Bilan pour l’assistance<textarea rows="9" readonly spellcheck="false">${supportSummary(a)}</textarea></label>
+    ${a.id && Object.hasOwn(descriptions, a.id) ? btn("homeRecheck", "Revérifier les installations et mises à jour", "refresh-cw", "secondary", a.id, !!installing(a) || homeLoading) : ""}</details>`;
+}
 const launching = new Set();
 let savingAutoUpdate = false;
 const hostInstalled = a => a.installed;
@@ -86,7 +127,7 @@ window.addEventListener("suite-batch-change", ev => updateCards(ev.detail));
 const needsReview = a => !!a.failure || ["manual","error"].includes(a.batch?.state) ||
   (a.installed && !a.locked && (a.remote?.offline || a.remote?.comparison === "unknown"));
 const filteredHome = (key) => homeList().filter(a =>
-  key === "all" || (key === "attention" ? needsReview(a) : key === "running" ? isRunning(a) : key === "updates"
+  key === "all" || (key === "beta" ? betaIds.has(a.id) : key === "attention" ? needsReview(a) : key === "running" ? isRunning(a) : key === "updates"
     ? isNew(a) || (inBatch(a) && (a.batch.job || a.batch.message || a.batch.state !== "checking")) || (a.batch?.state === "error" && a.batch.job)
     : hostInstalled(a)));
 const homeItem = id => homeList().find(a => a.id === id);
@@ -149,6 +190,8 @@ function homeManage(a) {
     ${installed && !locked && !a.pilotMissing ? btn("homeManualUpdate", "Mettre à jour", "refresh-cw", "primary", id, !!operation || !!installing(a)) : ""}
     ${installed && originals.has(id) && !locked && !a.pilotMissing ? btn("homeOriginal", "Mettre à jour " + originals.get(id), "download", "secondary", id, !!operation || !!installing(a)) : ""}
     ${automatic}
+    <p><b>${channel(id)}</b> · ${e(caution[id] || "")}</p>
+    ${repairGuide(a)}
     ${btn("homeRepo", "Voir le projet sur GitHub", "external-link", "secondary", id)}
     ${keep}${related}
     ${remove ? btn("homeRemove", managed ? "Retirer l’ancienne copie" : "Désinstaller " + a.name, "trash-2", "danger", id) : ""}`;
@@ -218,7 +261,7 @@ function homeCard(a) {
   return `<article class="home-card" data-app="${id}" aria-label="${e(a.name)}">
     <div class="home-identity">${mark(id)}<div class="home-copy">
       <h2>${e(a.name)}</h2>
-      <div class="home-description">${e(desc)}</div>
+      <div class="home-description" title="${e(caution[id] || "")}">${e(desc)} <small>(${channel(id)})</small></div>
       <div class="home-meta">${version}
         <span class="home-state ${tone}" title="${e(note)}">${own ? I("loader-circle","spin") : ""}${e(state)}</span>
       </div>
@@ -272,6 +315,7 @@ function drawHome() {
   if (!items.length) {
     const incomplete = homeFilter === "updates" && groups.get("attention").length > 0;
     const text = homeLoading ? "Vérification en cours…" : incomplete ? "Vérification incomplète" :
+      homeFilter === "beta" ? "Aucune bêta disponible" :
       homeFilter === "attention" ? "Aucune application à vérifier" :
       homeFilter === "updates" ? "Aucune mise à jour détectée" :
       homeFilter === "running" ? "Aucune application ouverte" : "Aucune application installée";
@@ -430,6 +474,11 @@ async function homeAction(key, id) {
     return;
   }
   if (key === "homeRepo" && M.open) return call("suite.github", {id});
+  if (key === "homeRecheck") {
+    if (!M.open || homeLoading || installing(a) || !Object.hasOwn(descriptions, id)) return;
+    M.close();
+    return loadHome(true);
+  }
   if (a.locked || launching.has(id)) return;
   if (key === "homeOriginal") {
     if (!M.open || !a.installed || !originals.has(id) || a.pilotMissing || installing(a)) return;

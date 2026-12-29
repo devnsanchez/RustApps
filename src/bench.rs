@@ -798,6 +798,65 @@ fn history(dir: &Path) -> Result<Value> {
     Ok(Value::Array(reports))
 }
 
+// Export a new document rather than trying to redact a growing local schema.
+// Even nested data from older reports must pass the same allow-list.
+fn shareable(report: &Value) -> Result<Value> {
+    fn numbers(input: &Value, fields: &[&str]) -> Value {
+        let mut out = json!({});
+        for &field in fields {
+            out[field] = match &input[field] {
+                Value::Number(n) => Value::Number(n.clone()),
+                _ => Value::Null,
+            };
+        }
+        out
+    }
+    let fields = [
+        "left",
+        "right",
+        "delta",
+        "percent",
+        "spreadLeft",
+        "spreadRight",
+    ];
+    let mut metrics = Vec::new();
+    for row in report["metrics"].as_array().context("Mesures absentes")? {
+        if let Some((key, label, unit)) = METRICS.iter().find(|(k, _, _)| row["key"] == *k) {
+            let mut metric = numbers(row, &fields);
+            metric["key"] = json!(key);
+            metric["label"] = json!(label);
+            metric["unit"] = json!(unit);
+            metrics.push(metric);
+        }
+    }
+    let mut samples = Vec::new();
+    for row in report["samples"]
+        .as_array()
+        .context("Échantillons absents")?
+    {
+        let Some(side @ ("left" | "right")) = row["side"].as_str() else {
+            continue;
+        };
+        let mut sample = numbers(
+            row,
+            &["pass", "t", "dt", "count", "memory", "cpu", "read", "write"],
+        );
+        sample["side"] = json!(side);
+        sample["partial"] = json!(row["partial"].as_bool().unwrap_or(true));
+        samples.push(sample);
+    }
+    let mut out = numbers(report, &["seconds", "passes", "warmup", "stepMs"]);
+    out["schema"] = json!("rustapps.public.v1");
+    out["comparable"] = json!(report["comparable"].as_bool().unwrap_or(false));
+    out["mode"] = json!(match report["mode"].as_str() {
+        Some(mode @ ("live" | "guided")) => Some(mode),
+        _ => None,
+    });
+    out["metrics"] = json!(metrics);
+    out["samples"] = json!(samples);
+    Ok(out)
+}
+
 fn csv_number(value: &Value) -> String {
     value
         .as_f64()
@@ -868,6 +927,7 @@ pub fn dispatch(root: &Path, action: &str, args: &Value) -> Result<Value> {
                 return Ok(report);
             }
             let format = args["format"].as_str().unwrap_or("json");
+            let report = shareable(&report)?;
             let bytes = match format {
                 "json" => serde_json::to_vec_pretty(&report)?,
                 "csv" => csv(&report)?,

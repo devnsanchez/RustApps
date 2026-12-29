@@ -1299,12 +1299,66 @@ def locked_installer(path, expected):
         kernel.CloseHandle(handle)
 
 
+# Le MSI public fournit un assistant signé. Son propre certificat est la
+# référence, jamais le contenu du dépôt téléchargé ni une variable du poste.
+SUITE_SIGNED_FROM = {
+    "chroma": (0, 3, 21), "luma": (0, 5, 8), "aurora": (1, 0, 8),
+    "sillage": (0, 4, 11), "dorion": (7, 1, 9), "rustmeeter": (0, 2, 22),
+    "rustsynapse": (0, 10, 10), "rustify": (0, 19, 7),
+}
+
+
+def verify_suite_publisher(plan, path):
+    key = plan["app"]
+    if key == "rustapps":
+        return  # scan_rustapps contrôle sa propre chaîne et ses fichiers extraits.
+    version = plan["version"]
+    require(key in SUITE_SIGNED_FROM and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version),
+            "Produit ou version inconnus.")
+    # Uniquement pour la maintenance des anciennes installations de développement.
+    if not FROZEN and tuple(map(int, version.split("."))) < SUITE_SIGNED_FROM[key]:
+        return
+    check = r"""
+$ErrorActionPreference = 'Stop'
+function Get-Publisher([string]$Path) {
+    $s = Get-AuthenticodeSignature -LiteralPath $Path
+    $c = $s.SignerCertificate
+    if ($s.Status -ne 'Valid' -or $s.SignatureType -ne 'Authenticode' -or
+        !$s.TimeStamperCertificate -or !$c -or $c.Subject -eq $c.Issuer) { throw 'Signature' }
+    $eku = $c.Extensions['2.5.29.37']
+    if (!$eku -or '1.3.6.1.5.5.7.3.3' -notin $eku.EnhancedKeyUsages.Value) { throw 'Code signing' }
+    $h = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($h.ComputeHash($c.RawData)).Replace('-', '').ToLowerInvariant() }
+    finally { $h.Dispose() }
+}
+"""
+    if FROZEN:
+        check += "$pin = Get-Publisher $env:RP_WORKER\n"
+        reference = {"RP_WORKER": sys.executable}
+    else:
+        pin = os.environ.get("RUSTSUITE_SIGNER_SHA256", "")
+        require(re.fullmatch(r"[0-9a-fA-F]{64}", pin) and pin != "0" * 64,
+                "Empreinte de référence absente. Utilisez l’assistant RustApps signé.")
+        check += "$pin = $env:RP_EXPECTED\n"
+        reference = {"RP_EXPECTED": pin.lower()}
+    check += "if ((Get-Publisher $env:RP_INSTALLER) -cne $pin) { throw 'Publisher' }\n'OK'"
+    try:
+        result = run(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe",
+                     "-NoProfile", "-NonInteractive", "-Command", check,
+                     env={"RP_INSTALLER": str(path), **reference})
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        result = ""
+    require(result == "OK", "Installation suspendue. Signature Authenticode, horodatage "
+            "ou éditeur différent de celui de RustApps.")
+
+
 def validate_installer(plan, path):
     key = plan["app"]
     version = plan["version"]
     check_installer_release(key, version, plan.get("sha256"))
     match = re.fullmatch(installer_pattern(key), path.name)
     require(match and match[1] == version, "Nom de l’installateur incohérent.")
+    verify_suite_publisher(plan, path)
     if key in MSI:
         command = r"""
 $ErrorActionPreference = 'Stop'
@@ -1423,6 +1477,9 @@ def install_native(plan, path, *, cancel=None, report=None, proof=None):
                 require(not (cancel and cancel.is_set()), "Mise à jour annulée.")
                 if report:
                     report("Installation", "Installation Windows et contrôle de la version…")
+            else:
+                verify_suite_publisher(plan, path)
+                require(not (cancel and cancel.is_set()), "Mise à jour annulée.")
             program = launch_installer(plan, path, registered)
             break
         except InstallerError as error:

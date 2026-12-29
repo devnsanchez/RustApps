@@ -2,6 +2,12 @@
 
 [Code signing policy](../CODE_SIGNING.md) · [Licence MIT](../LICENSE) · [Confidentialité](../PRIVACY.md)
 
+## Diagnostiquer une application sans outil de développement
+
+Dans **Mes applications**, ouvrez le menu **…** de la fiche puis **Diagnostic et réparation**. Copiez le bilan affiché seulement après relecture. **Revérifier les installations et mises à jour** actualise les informations sans demander d’installation. Si une mise à jour est proposée, enregistrez votre travail puis utilisez **Mettre à jour**. Gardez les applications occupées ouvertes jusqu’à la fin de leurs opérations. Sur un PC sans réseau, la vérification distante peut échouer.
+
+Si RustApps lui-même ne démarre plus, conservez vos profils. Contrôlez les alertes Windows et les prérequis, puis utilisez uniquement un MSI de remplacement signé, analysé et plus récent. Si une de ces conditions manque, suspendez la réparation. Ne désactivez aucune protection et ne supprimez aucun profil.
+
 ## Utiliser le paquet Windows
 
 RustApps réunit neuf applications dans une bibliothèque Windows et permet d’en vérifier les versions, de les installer et de les mettre à jour. La candidature à [SignPath Foundation](https://signpath.org/) concerne les futures versions. Aucun MSI existant ne porte de signature de cette fondation.
@@ -51,7 +57,7 @@ Pour fabriquer une version à partir de la 1.2.11, configurez la [signature publ
 
 1. Relevez l’empreinte SHA-256 de la fabrication, comparez-la à celle du brouillon et du MSI téléchargé. Extrayez le cabinet et ses sept fichiers avec 7-Zip, hors installation. Conservez les noms internes WiX et examinez les données de confidentialité, y compris les conteneurs imbriqués.
 2. Lancez `tools/Test-Release.ps1 -Msi $msi -Version $version -Sha256 $empreinte -Extracted $dossier` depuis PowerShell 7 sur un poste Windows protégé par Defender. Le dossier contient uniquement les sept fichiers extraits. Le script contrôle les signatures du MSI et de ses composants, le texte de la licence, les empreintes des fichiers et les événements de chaque analyse. Conservez les empreintes du MSI et de RustApps.exe avec la version des signatures Defender. Refaites le contrôle avant publication et après une mise à jour des signatures.
-3. En cas de succès, lancez le workflow **Paquet Windows** sur la même révision avec `verified_sha256` égal à l’empreinte vérifiée. Le poste jetable contrôle la mise à niveau depuis la 1.2.1, le maintien du profil, le chargement de l’accueil et la détection des trois dépôts renommés.
+3. En cas de succès, lancez le workflow **Paquet Windows** sur la même révision avec `verified_sha256` égal à l’empreinte vérifiée. Le poste jetable contrôle la mise à niveau depuis les versions publiques 1.2.1 et 1.2.9 sur deux machines indépendantes, le maintien du profil, le chargement de l’accueil et la détection des trois dépôts renommés.
 4. Une alerte ou une vérification incomplète bloque la diffusion. Contrôlez de nouveau la révision, le contenu et l’empreinte du brouillon juste avant de publier le même MSI. Toute autre fabrication nécessite un nouveau contrôle.
 
 ## Recréer le MSI

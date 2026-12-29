@@ -6,6 +6,25 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 const source = name => readFileSync(new URL("../ui/" + name, import.meta.url), "utf8");
 
+test("les bêtas et les avertissements sont locaux et indépendants du catalogue", () => {
+  const src = source("home.js");
+  const ctx = {window:{addEventListener(){}}, apps:["aurora","dorion","rustify","rustapps","luma","rustmeeter","chroma","sillage","rustsynapse"]};
+  runInNewContext(src.slice(0,src.indexOf('by("modeAdvanced").insertAdjacentHTML')) +
+    "\ncollection=apps.map(id=>({id}));this.beta=filteredHome('beta').map(a=>a.id).join(',');",ctx);
+  assert.equal(ctx.beta,"luma,rustmeeter,rustsynapse");
+  assert.match(ctx.repairGuide({pilotMissing:true}),/RustPilot est absent/);
+  assert.match(ctx.repairGuide({failure:"<script>"}),/Sécurité Windows/);
+  assert.doesNotMatch(ctx.repairGuide({failure:"<script>"}),/<script>/);
+  assert.match(ctx.channel("rustify"),/revoir/);
+  const attack = "</textarea><script>nom-prive</script>";
+  const report = ctx.supportSummary({id:attack,version:attack,installation:attack,
+    migration:{prev:attack},failure:attack,batch:{state:attack,message:attack}});
+  assert.doesNotMatch(report,/nom-prive|<|>/);
+  assert.equal(JSON.parse(report).application,"unknown");
+  assert.equal(JSON.parse(report).version,null);
+  assert.equal(JSON.parse(ctx.supportSummary({id:"luma",version:"0.5.8"})).version,"0.5.8");
+});
+
 test("seule la fiche de RustApps installé peut activer les mises à jour à la fermeture", async () => {
   const home = source("home.js");
   const saved = [];

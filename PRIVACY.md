@@ -1,12 +1,14 @@
 # Confidentialité de RustApps pour Windows
 
+Le bilan pour l’assistance est affiché avant partage. Il se limite au produit, à la version numérique, à l’état de son installation, du pilote, des restrictions, de la migration et de la dernière vérification. Il ne contient aucun message d’erreur brut. Aucun envoi automatique.
+
 RustApps, développé par [devnsanchez](https://github.com/devnsanchez), gère votre bibliothèque sur ce PC. Les recherches de mises à jour ne transmettent ni l’inventaire complet ni les profils de vos applications.
 
 ## Données locales
 
 RustApps identifie les logiciels installés et leur état d’exécution. En mode avancé, il consulte aussi le registre, les raccourcis, les paquets du Store, les projets locaux et les dossiers que vous ajoutez.
 
-Par défaut, `%LOCALAPPDATA%\RustApps` contient la base SQLite, les réglages, les versions, les chemins locaux, les dépôts associés, les notes de publication et les caches, dont celui de WebView2. Le journal conserve jusqu’à 500 actions avec date, résultat et détail. Les rapports de comparaison des processus peuvent révéler votre nom de compte dans les chemins exportés. Relisez-les avant tout partage.
+Par défaut, `%LOCALAPPDATA%\RustApps` contient la base SQLite, les réglages, les versions, les chemins locaux, les dépôts associés, les notes de publication et les caches, dont celui de WebView2. Le journal conserve jusqu’à 500 actions avec date, résultat et détail. L’historique local des comparaisons peut contenir des chemins personnels. Les nouveaux exports de mesures ne recopient ni ces chemins, ni le nom des processus, ni les notes ou le scénario. Les anciens exports peuvent contenir ces informations. Régénérez-les et relisez-les avant tout partage.
 
 ## Connexions et réglages
 

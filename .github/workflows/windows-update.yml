@@ -62,7 +62,7 @@ jobs:
 
   package:
     needs: checks
-    if: github.repository == 'devnsanchez/RustApps' && github.ref == 'refs/heads/main' && vars.RUSTAPPS_SIGNER_SHA256 != ''
+    if: github.repository == 'devnsanchez/RustApps' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.RUSTAPPS_SIGNER_SHA256 != ''
     environment: rustapps-signing
     permissions:
       contents: write
@@ -144,6 +144,10 @@ jobs:
           gh release create $tag $env:ASSET --target $env:GITHUB_SHA --draft --title "RustApps $env:VERSION · Windows x64" --notes $notes
           if ($LASTEXITCODE) { throw 'Préparation du brouillon interrompue' }
   verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: ['1.2.1', '1.2.9']
     if: github.repository == 'devnsanchez/RustApps' && github.ref == 'refs/heads/main' && inputs.verified_sha256 != ''
     # GitHub réserve la lecture des brouillons aux comptes ayant le droit de publier.
     permissions:
@@ -178,4 +182,5 @@ jobs:
       - name: Tester sur un poste jetable la mise à niveau du MSI et les trois dépôts
         env:
           EXPECTED: ${{ inputs.verified_sha256 }}
+          BASELINE: ${{ matrix.baseline }}
         run: ./tools/Test-Upgrade.ps1

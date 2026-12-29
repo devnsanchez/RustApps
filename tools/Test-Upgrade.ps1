@@ -24,8 +24,18 @@ $msi = Join-Path $env:RUNNER_TEMP 'candidate.msi'
 . (Join-Path $PSScriptRoot 'Signing.ps1')
 Assert-RustAppsSignature -Path $msi
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
-$baselineHash = '22c7950a4deddf37a6208afe6d57dc08e891303400b01e271f559a83f164b843'
-Invoke-WebRequest -Uri 'https://github.com/devnsanchez/RustApps/releases/download/windows-c096a6a7ac490efa639cdc013005a09a4f1203be/RustApps-1.2.1-x64.msi' -OutFile $baseline
+switch -Exact ($env:BASELINE) {
+    '1.2.1' {
+        $baselineHash = '22c7950a4deddf37a6208afe6d57dc08e891303400b01e271f559a83f164b843'
+        $baselineRevision = 'c096a6a7ac490efa639cdc013005a09a4f1203be'
+    }
+    '1.2.9' {
+        $baselineHash = 'dfba37ee488e1fd0b8bb8eccf980f5da7714600bfaec48ed1a39dc4f6e308c4f'
+        $baselineRevision = '855592f3259747ebf9c623b7db682ccd8e84352e'
+    }
+    default { throw 'Version de départ inconnue.' }
+}
+Invoke-WebRequest -Uri "https://github.com/devnsanchez/RustApps/releases/download/windows-$baselineRevision/RustApps-$env:BASELINE-x64.msi" -OutFile $baseline
 function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVersion) {
     $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
     try {
@@ -59,7 +69,7 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
     if ($LASTEXITCODE -or $state.version -ne $ExpectedVersion) { throw 'CLI incohérente.' }
     Write-Output "RustApps $ExpectedVersion OK"
 }
-Install-TestPackage $baseline $baselineHash '1.2.1'
+Install-TestPackage $baseline $baselineHash $env:BASELINE
 $marker = Join-Path $profile 'test-profil.txt'
 Set-Content -LiteralPath $marker -Value 'test' -NoNewline
 Install-TestPackage $msi $env:EXPECTED $version

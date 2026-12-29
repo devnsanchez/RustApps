@@ -924,7 +924,7 @@ function showReport(r, example = false) {
  <small>Un écart négatif indique une consommation plus élevée à droite. ± correspond à l’écart absolu médian. Les indicateurs sans attribution fiable restent indisponibles.</small>
  <div class="split">${chart(r, "memory")}${chart(r, "cpu")}</div>
  <details><summary>Méthode et limites</summary><ul>${r.notes.map((n) => "<li>" + e(n) + "</li>").join("")}</ul></details>
- ${example ? "" : `<div class="buttons">${btn("export", "Exporter en CSV", "download", "secondary", "csv")}${btn("export", "Exporter en JSON", "download", "secondary", "json")}</div><div class="break" id="exported"></div>`}`,
+ ${example ? "" : `<p>CSV et JSON contiennent uniquement les indicateurs et les échantillons. Les chemins, les noms de logiciels, le scénario et les identifiants restent sur ce PC.</p><div class="buttons">${btn("export", "Exporter en CSV", "download", "secondary", "csv")}${btn("export", "Exporter en JSON", "download", "secondary", "json")}</div><div class="break" id="exported"></div>`}`,
     "wide",
   );
 }

@@ -24,7 +24,7 @@ $cert.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)
 | Variable du dépôt | `RUSTAPPS_ESIGNER_ID` | Identifiant du certificat eSigner, ou Credential ID |
 | Variable du dépôt | `RUSTAPPS_SIGNER_SHA256` | Empreinte du certificat public sur 64 chiffres hexadécimaux, à renseigner en dernier |
 
-4. Relancez **Paquet Windows** sur `main` sans empreinte de MSI. Les envois de code suivants déclenchent la même préparation. La première étape exécute les tests. Si l’empreinte de référence est absente, la fabrication est ignorée. Si les autres paramètres sont absents ou si la signature échoue, la fabrication échoue sans créer de brouillon. Une exécution activée peut consommer des opérations de signature facturées par le fournisseur.
+4. Relancez **Paquet Windows** sur `main` sans empreinte de MSI. Les envois de code déclenchent uniquement les tests. Lancez manuellement chaque nouvelle préparation sur la révision vérifiée. La première étape exécute les tests. Si l’empreinte de référence est absente, la fabrication est ignorée. Si les autres paramètres sont absents ou si la signature échoue, la fabrication échoue sans créer de brouillon. Une exécution activée peut consommer des opérations de signature facturées par le fournisseur.
 5. Contrôlez le MSI signé et ses fichiers selon le [guide du MSI](INSTALLATION.md). Le workflow ne publie jamais automatiquement un brouillon. Protégez les modifications du workflow et des outils de fabrication sur la branche principale.
 
 ## Fabrication locale
@@ -39,6 +39,12 @@ Pour utiliser le même service que GitHub, rendez Java 21 disponible dans le pro
 ```
 
 Le script signe les deux composants RustPilot avant de compiler RustApps avec leurs empreintes. Il signe ensuite les copies de RustApps, de sa CLI et du script de mise à jour. WiX regroupe ces fichiers avec la licence et les notices. La signature et l’horodatage du MSI précèdent son empreinte finale. Seuls les fichiers vérifiés sont copiés dans `update-out`. Le code source et les sorties du cache Cargo restent inchangés.
+
+## Vérification de la suite
+
+L’assistant embarqué refuse les huit autres installateurs sans signature Authenticode valide, horodatage et certificat de signature de code identique à celui de l’assistant. Ce contrôle précède la demande de fermeture et est renouvelé avant chaque tentative d’installation. Les anciennes publications non signées des autres produits deviennent donc ininstallables depuis cet assistant. Coordonnez la mise en service des paquets signés avant la diffusion large de RustApps. L’installation manuelle d’un paquet téléchargé ailleurs ne bénéficie pas de cette vérification.
+
+Dans le pilote de développement, les anciennes versions antérieures à la transition restent soumises aux contrôles historiques. Pour les nouvelles versions, fournissez l’empreinte publique vérifiée dans `RUSTSUITE_SIGNER_SHA256`. Le binaire de distribution ignore cette variable.
 
 ## Vérification et renouvellement
 

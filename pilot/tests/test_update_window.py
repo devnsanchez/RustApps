@@ -29,6 +29,8 @@ class InstallerRecoveryTests(unittest.TestCase):
         self.status = self.enterContext(patch.object(updater, "status", return_value={"running": False}))
         self.enterContext(patch.object(updater, "registration", return_value="1.2.8"))
         self.enterContext(patch.object(updater, "disk_version", return_value="1.2.8"))
+        # Le faux MSI n'est jamais exécuté. Le contrat de signature est testé séparément.
+        self.publisher = self.enterContext(patch.object(updater, "verify_suite_publisher"))
         self.sleep = self.enterContext(patch.object(updater.time, "sleep"))
         self.process = self.enterContext(patch.object(updater.subprocess, "run"))
 
@@ -55,6 +57,15 @@ class InstallerRecoveryTests(unittest.TestCase):
         updater.check_installer_release("dorion", "7.1.7", "a" * 64)
         self.process.assert_not_called()
 
+    def test_msi_busy_rechecks_publisher_before_retry(self):
+        self.publisher.side_effect = [None, RuntimeError("signature")]
+        self.process.return_value = subprocess.CompletedProcess([], 1618, b"", b"")
+        with self.assertRaisesRegex(RuntimeError, "signature"):
+            updater.install_native(self.plan, self.package)
+        self.assertEqual(self.publisher.call_count, 2)
+        self.assertEqual(self.process.call_count, 1)
+        self.assertFalse(self.program.exists())
+
     def test_msi_busy_retries_and_checks_actual_installation(self):
         def finish(*args, **kwargs):
             if self.process.call_count == 1:
@@ -63,6 +74,7 @@ class InstallerRecoveryTests(unittest.TestCase):
             return subprocess.CompletedProcess([], 3010, b"", b"")
         self.process.side_effect = finish
         self.assertTrue(updater.install_native(self.plan, self.package))
+        self.assertEqual(self.publisher.call_count, 2)
         self.sleep.assert_called_once_with(2)
         self.assertEqual(self.status.call_count, 2)
         receipt = json.loads((self.root / "rustsynapse/installed.json").read_bytes())

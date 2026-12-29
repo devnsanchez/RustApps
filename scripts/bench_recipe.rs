@@ -6,6 +6,40 @@ use std::{
 };
 
 #[test]
+fn public_exports_only_contain_recognized_measurements() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let raw = json!({"machine":"PRIVATE", "scenario":"PRIVATE", "mode":"PRIVATE", "date":"PRIVATE",
+        "notes":["PRIVATE"], "left":{"path":"PRIVATE","pid":89032}, "passes":3,
+        "metrics":[{"key":"memory","label":"PRIVATE","unit":"PRIVATE","left":12,"right":"PRIVATE","other":"PRIVATE"},
+                   {"key":"PRIVATE","left":0}],
+        "samples":[{"side":"left","memory":12,"path":"PRIVATE","pass":1,"cpu":{"pid":89032}},
+                   {"side":"PRIVATE","write":1}]});
+    fs::create_dir(root.join("benchmarks"))?;
+    let source = root.join("benchmarks/run-123.json");
+    fs::write(&source, serde_json::to_vec(&raw)?)?;
+    for format in ["csv", "json"] {
+        let info = dispatch(
+            root,
+            "benchmarks.export",
+            &json!({"id":"123","format":format}),
+        )?;
+        let text = fs::read_to_string(info["path"].as_str().unwrap())?;
+        assert!(!text.contains("PRIVATE") && !text.contains("89032"));
+        assert!(text.contains("12"));
+        if format == "json" {
+            let doc: Value = serde_json::from_str(&text)?;
+            assert_eq!(doc["metrics"][0]["label"], METRICS[0].1);
+            assert_eq!(doc["samples"].as_array().unwrap().len(), 1);
+            assert!(doc["samples"][0]["cpu"].is_null());
+            assert!(doc.get("left").is_none());
+        }
+    }
+    assert_eq!(load(&source)?, raw);
+    Ok(())
+}
+
+#[test]
 fn savings_and_missing_data() {
     assert_eq!(
         difference(Some(800.), Some(500.), true),
