@@ -36,7 +36,7 @@
                            Type="string" Value="[#CliExe]" KeyPath="yes" />
           </Component>
           <Component Id="Update" Guid="FE49B757-4361-470A-883C-A13BA8E2AEC3">
-            <File Id="UpdateScript" Source="$(var.Root)\scripts\self-update.ps1" />
+            <File Id="UpdateScript" Source="$(var.Dist)\self-update.ps1" />
             <RegistryValue Root="HKCU" Key="Software\RustApps\Installer" Name="Updater"
                            Type="string" Value="[#UpdateScript]" KeyPath="yes" />
           </Component>

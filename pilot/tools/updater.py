@@ -895,8 +895,72 @@ def remember(plan):
     key = plan["app"]
     sha = digest(program_path(key))
     require(sha, "Fichier installé introuvable.")
-    save(CACHE / key / "installed.json", dict(commit=plan["commit"], version=plan["version"], sha256=sha,
-        published=plan["published"], asset_sha256=plan["sha256"], startup_hook=True))
+    receipt = dict(commit=plan["commit"], version=plan["version"], sha256=sha,
+                   published=plan["published"], asset_sha256=plan["sha256"], startup_hook=True)
+    if plan.get("source") == "local-msi":
+        receipt.update(source="local-msi", commit=None, published="")
+    save(CACHE / key / "installed.json", receipt)
+
+
+def scan_rustapps(plan, path, previous=None):
+    """Analyse hors installation. Le verrou du MSI reste détenu par l'appelant."""
+    check_rustapps_release("rustapps", plan["version"], plan["sha256"])
+    require(plan["app"] == "rustapps" and digest(path) == plan["sha256"],
+            "MSI RustApps différent du plan approuvé.")
+    try:
+        reader = rustify_msi()
+        tools = Path(sys._MEIPASS) if FROZEN else ROOT / "tools"
+        script = tools / "Test-RustAppsPackage.ps1"
+        plain(script)
+        # Chemins et noms locaux fixés par le pilote. Aucun code du MSI n'est exécuté.
+        with tempfile.TemporaryDirectory(prefix="RustApps-Defender-") as temp:
+            files = reader.extract_rustapps(path, Path(temp))
+            expected = {name: digest(file) for name, file in files.items()}
+            require(len(expected) == 7 and set(expected) == set(reader.RUSTAPPS_FILES.values())
+                    and all(expected.values()), "Extraction incomplète.")
+            shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+            history = ("-PreviousEvent", str(previous["FirstEvent"]),
+                       "-PreviousTime", str(previous["FirstTime"])) if previous else ()
+            proof = json.loads(run(shell, "-NoProfile", "-NonInteractive", "-File", script,
+                                   "-Update", "-Msi", path, "-Extracted", temp,
+                                   "-Version", plan["version"], "-Sha256", plan["sha256"], *history, timeout=180))
+            if tuple(map(int, plan["version"].split("."))) > (1, 2, 10):
+                require(proof["Authenticode"] == "OK" and re.fullmatch(r"[a-f0-9]{64}", proof["SignerSHA256"])
+                        and (previous is None or (previous["Authenticode"] == "OK"
+                                                  and previous["SignerSHA256"] == proof["SignerSHA256"])),
+                        "Signature Authenticode de RustApps non confirmée.")
+            require(proof["Defender"] == "OK" and proof["Product"] == "RustApps"
+                    and proof["Version"] == plan["version"] and proof["SHA256"] == plan["sha256"]
+                    and proof["PayloadFiles"] == 7 and proof["Hashes"] == expected
+                    and proof["EngineVersion"] and proof["SignatureVersion"]
+                    and proof["FirstEvent"] > 0 and proof["FirstTime"] > 0
+                    and (not previous or previous["Hashes"] == expected)
+                    and all(digest(files[k]) == v for k, v in expected.items())
+                    and digest(path) == plan["sha256"], "Contrôle Defender incomplet.")
+            return proof
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        # Les erreurs natives peuvent contenir des chemins privés.
+        raise RuntimeError("Mise à jour RustApps suspendue. La signature Authenticode ou le contrôle "
+                           "Microsoft Defender n’a pas pu être validé. Consultez l’historique de protection.") from exc
+
+
+def match_rustapps_installation(proof):
+    root = APPS["rustapps"].target
+    for name, sha in proof["Hashes"].items():
+        folder = root if name in ("RustApps.exe", "rustapps-cli.exe", "self-update.ps1") else root / "RustPilot"
+        require(digest(folder / name) == sha,
+                "Fichier installé absent ou différent du contrôle Defender. Réouverture annulée.")
+
+
+def verify_rustapps_file(path, sha):
+    # Mode de lecture seule pour le script de mise à jour autonome.
+    match = re.fullmatch(installer_pattern("rustapps"), path.name)
+    require(path.is_absolute() and match and re.fullmatch(r"[a-fA-F0-9]{64}", sha),
+            "Paquet RustApps ou empreinte incorrects.")
+    plan = dict(app="rustapps", version=match[1], sha256=sha.lower())
+    with locked_installer(path, plan["sha256"]):
+        validate_installer(plan, path)
+        return scan_rustapps(plan, path)
 
 
 def rustapps_msi(path, apply=False):
@@ -977,13 +1041,8 @@ def install(plan, source, out):
 
     guard()
     require(disk_version(key) == plan["disk_version"], "La version installée a changé.")
-    if key == "rustapps":
-        msi = out / f"RustApps-{plan['version']}-x64.msi"
-        # Windows Installer contrôle la famille de produits, la version et le retour arrière.
-        rustapps_msi(msi, apply=True)
-        for name in (app.exe, "rustapps-cli.exe"):
-            require(digest(app.target / name) == digest(out / name), "Binaire différent du MSI préparé.")
-    elif key == "rustmeeter":
+    require(key != "rustapps", "RustApps exige un MSI natif contrôlé par Microsoft Defender.")
+    if key == "rustmeeter":
         install_meter(plan, out, guard)
     else:
         backup = ROOT / "backup/updates" / key / (time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8])
@@ -1339,7 +1398,7 @@ def launch_installer(plan, path, registered):
     return program
 
 
-def install_native(plan, path):
+def install_native(plan, path, *, cancel=None, report=None, proof=None):
     key = plan["app"]
     app = APPS[key]
     reboot = False
@@ -1348,6 +1407,13 @@ def install_native(plan, path):
     # garde le verrou du paquet. Chaque tentative revérifie l'état local.
     for delay in (2, 5, 10, None):
         try:
+            if key == "rustapps":
+                # L'attente de fermeture peut durer plusieurs heures. Refaire le contrôle
+                # sous verrou et à chaque reprise MSI, même pour une réparation locale.
+                proof = scan_rustapps(plan, path, proof)
+                require(not (cancel and cancel.is_set()), "Mise à jour annulée.")
+                if report:
+                    report("Installation", "Installation Windows et contrôle de la version…")
             program = launch_installer(plan, path, registered)
             break
         except InstallerError as error:
@@ -1394,6 +1460,8 @@ def install_native(plan, path):
     if key in ("chroma", "rustapps"):
         require((app.target / ("chroma-cli.exe" if key == "chroma" else "rustapps-cli.exe")).is_file(),
                 "Composant de pilotage absent.")
+    if key == "rustapps":
+        match_rustapps_installation(proof)
     remember(plan)
     return reboot
 
@@ -1477,11 +1545,21 @@ def native_update(plan, folder, report, cancel, batch):
         validate_installer(plan, path)
         if key == "rustify":
             check_rustify_sums(plan)
+        proof = None
+        if key == "rustapps" and plan["running"]:
+            report("Vérification", "Microsoft Defender analyse le MSI et les sept fichiers de RustApps…")
+            proof = scan_rustapps(plan, path)
+        if cancel.is_set():
+            return
         restart = wait_for_exit(plan, report, cancel, batch)
         if cancel.is_set():
             return
-        report("Installation", "Installation Windows et contrôle de la version…")
-        reboot = install_native(plan, path)
+        if key == "rustapps":
+            report("Vérification", "Dernier contrôle Microsoft Defender avant installation…")
+            reboot = install_native(plan, path, cancel=cancel, report=report, proof=proof)
+        else:
+            report("Installation", "Installation Windows et contrôle de la version…")
+            reboot = install_native(plan, path)
     result = f"{APPS[key].title} {plan['version']} est installé."
     if reboot:
         report("Mise à jour installée", result + " · Redémarrez Windows pour terminer l’installation.", True)
@@ -1632,7 +1710,13 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--original", action="store_true")
     parser.add_argument("--install-closed", action="store_true")
+    parser.add_argument("--verify-msi", nargs=2, metavar=("MSI", "SHA256"))
     args = parser.parse_args()
+    if args.verify_msi:
+        require(args.app == "rustapps" and not args.check and not args.original and not args.install_closed,
+                "Demande non compatible.")
+        print(json.dumps(verify_rustapps_file(Path(args.verify_msi[0]), args.verify_msi[1])))
+        return
     if args.original:
         require(args.app in ORIGINALS and not args.check and not args.install_closed and
                 BATCH_ENV not in os.environ and not os.environ.get("RUSTPILOT_UPDATE_STARTUP"),

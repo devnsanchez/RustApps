@@ -20,7 +20,7 @@ try {
     & $py tools/pilot-notices.py "$Dist\Python-Tcl-Tk.txt"
     if ($LASTEXITCODE) {throw 'Licences Python/Tcl/Tk manquantes.'}
     $icon = Join-Path $root 'assets\RustApps.ico'
-    & $py -m PyInstaller --clean --noconfirm --onefile --console --noupx --log-level WARN --name RustApps-Update --icon $icon --specpath $target --workpath "$target\build" --distpath $Dist --add-data "$root\assets\suite\rust*.png:icons" "$root\pilot\tools\updater.py" | Out-Host
+    & $py -m PyInstaller --clean --noconfirm --onefile --console --noupx --log-level WARN --name RustApps-Update --icon $icon --specpath $target --workpath "$target\build" --distpath $Dist --add-data "$root\assets\suite\rust*.png:icons" --add-data "$root\pilot\tools\Test-RustAppsPackage.ps1:." "$root\pilot\tools\updater.py" | Out-Host
     if ($LASTEXITCODE) { throw 'Échec de compilation du module de mise à jour.' }
     $flags = $env:CARGO_ENCODED_RUSTFLAGS
     try {

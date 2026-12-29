@@ -21,6 +21,8 @@ if ($version -notmatch '^\d+\.\d+\.\d+$' -or [version]$version -le [version]'1.2
         '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
     )) { throw 'Version ou empreinte non admissible.' }
 $msi = Join-Path $env:RUNNER_TEMP 'candidate.msi'
+. (Join-Path $PSScriptRoot 'Signing.ps1')
+Assert-RustAppsSignature -Path $msi
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
 $baselineHash = '22c7950a4deddf37a6208afe6d57dc08e891303400b01e271f559a83f164b843'
 Invoke-WebRequest -Uri 'https://github.com/devnsanchez/RustApps/releases/download/windows-c096a6a7ac490efa639cdc013005a09a4f1203be/RustApps-1.2.1-x64.msi' -OutFile $baseline
@@ -28,11 +30,17 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
     $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
     try {
         if ((Get-FileHash -InputStream $stream).Hash -ne $Digest) { throw 'Empreinte MSI incohérente.' }
+        if ($Path -ne $baseline) { Assert-RustAppsSignature -Path $Path }
         $argsMsi = @('/i', ('"' + $Path + '"'), '/qn', '/norestart', 'REBOOT=ReallySuppress', 'MSIRESTARTMANAGERCONTROL=Disable')
         $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $argsMsi -WindowStyle Hidden -Wait -PassThru
         if ($process.ExitCode -ne 0) { throw "Échec MSI $($process.ExitCode)" }
     } finally { $stream.Dispose() }
     if ((Get-ItemPropertyValue -LiteralPath $registry -Name Version) -ne $ExpectedVersion) { throw 'Registre MSI incohérent.' }
+    if ($Path -ne $baseline) {
+        foreach ($file in 'RustApps.exe','rustapps-cli.exe','RustPilot\rustpilot.exe','RustPilot\RustApps-Update.exe','self-update.ps1') {
+            Assert-RustAppsSignature -Path (Join-Path $installDir $file)
+        }
+    }
     $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'RustApps.lnk'
     if (!(Test-Path -LiteralPath $link -PathType Leaf)) { throw 'Raccourci Démarrer absent.' }
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)

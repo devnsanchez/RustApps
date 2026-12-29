@@ -1,0 +1,45 @@
+# Signature publique des mises à jour Windows
+
+À partir de la version 1.2.11, chaque MSI de distribution doit être signé et horodaté. Le certificat de signature de code doit être reconnu par Windows. Son identité est publique et peut comporter le nom civil du développeur. La compilation de développement et les tests restent accessibles sans certificat.
+
+## Activer la signature
+
+1. Obtenez un certificat public de signature de code auprès d’une autorité de certification. Pour GitHub Actions, le workflow accepte [SSL.com eSigner](https://www.ssl.com/products/software-integrity/code-signing/iv/) avec accès automatisé. Utilisez un compte dédié à RustApps et une clé gérée par le service. La souscription et la validation d’identité sont des démarches séparées. Le dépôt ne les déclenche jamais.
+2. Téléchargez le certificat public de signature au format DER auprès de l’émetteur. Vérifiez le nom du titulaire, la période de validité et l’usage « Signature du code ». Relevez l’empreinte SHA-256 du certificat complet. La commande suivante lit uniquement sa partie publique.
+
+```powershell
+$cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path '.\signature.cer').Path)
+$cert | Format-List Subject,Issuer,NotBefore,NotAfter,EnhancedKeyUsageList
+$cert.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)
+```
+
+3. Dans les paramètres GitHub du dépôt, réservez l’environnement `rustapps-signing` à la branche `main`. Enregistrez les éléments ci-dessous dans les emplacements indiqués. Utilisez les paramètres protégés de GitHub pour les secrets. Ne les placez jamais dans un message, le dépôt, un fichier de configuration versionné ou des arguments de commande.
+
+| Emplacement | Nom | Valeur |
+| --- | --- | --- |
+| Secret d’environnement | `RUSTAPPS_ESIGNER_STORE` | Identifiant du compte de signature et mot de passe séparés par une barre verticale, au [format Jsign](https://ebourg.github.io/jsign/#esigner) |
+| Secret d’environnement | `RUSTAPPS_ESIGNER_TOTP` | Secret TOTP d’automatisation en base64 fourni pour ce certificat |
+| Variable du dépôt | `RUSTAPPS_ESIGNER_ID` | Identifiant du certificat eSigner, ou Credential ID |
+| Variable du dépôt | `RUSTAPPS_SIGNER_SHA256` | Empreinte du certificat public sur 64 chiffres hexadécimaux, à renseigner en dernier |
+
+4. Relancez **Paquet Windows** sur `main` sans empreinte de MSI. Les envois de code suivants déclenchent la même préparation. La première étape exécute les tests. Si l’empreinte de référence est absente, la fabrication est ignorée. Si les autres paramètres sont absents ou si la signature échoue, la fabrication échoue sans créer de brouillon. Une exécution activée peut consommer des opérations de signature facturées par le fournisseur.
+5. Contrôlez le MSI signé et ses fichiers selon le [guide du MSI](INSTALLATION.md). Le workflow ne publie jamais automatiquement un brouillon. Protégez les modifications du workflow et des outils de fabrication sur la branche principale.
+
+## Fabrication locale
+
+Avec PowerShell 7 sur Windows x64, installez les outils du SDK Windows dont [SignTool](https://learn.microsoft.com/fr-fr/windows/win32/seccrypto/signtool). Configurez `RUSTAPPS_SIGNER_SHA256` à partir de la même référence publique. Le mode local par défaut utilise le certificat de signature avec sa clé accessible via le magasin personnel de l’utilisateur Windows, par exemple via le fournisseur matériel de l’émetteur. Une seule correspondance valide est exigée.
+
+Pour utiliser le même service que GitHub, rendez Java 21 disponible dans le processus de fabrication et choisissez `RUSTAPPS_SIGNING_PROVIDER=esigner`. Fournissez les trois paramètres eSigner via un gestionnaire de secrets au processus de fabrication uniquement. Jsign 7.7 est téléchargé dans `target` et vérifié par SHA-256. Le SDK Windows reste nécessaire pour la vérification.
+
+```powershell
+.\tools\Test-Signing.ps1
+.\tools\Build-Update.ps1
+```
+
+Le script signe les deux composants RustPilot avant de compiler RustApps avec leurs empreintes. Il signe ensuite les copies de RustApps, de sa CLI et du script de mise à jour. WiX regroupe ces fichiers et le programme WebView2 signé par Microsoft. La signature et l’horodatage du MSI précèdent son empreinte finale. Seuls les fichiers vérifiés sont copiés dans `update-out`. Le code source et les sorties du cache Cargo restent inchangés.
+
+## Vérification et renouvellement
+
+Le contrôle de distribution et le test GitHub exigent l’empreinte de référence. Sur un poste équipé de la version signée, l’assistant vérifie le MSI et les cinq fichiers RustApps signés avec le certificat du script installé. Les versions antérieures à la 1.2.11 ne possèdent pas cette règle. Pour la première installation signée, vérifiez l’empreinte de l’éditeur par un canal indépendant. Le contrôle Microsoft Defender reste obligatoire dans l’assistant.
+
+Anticipez le renouvellement du certificat. Un nouveau certificat change l’empreinte, même pour le même éditeur. Avant son remplacement, prévoyez une version de transition signée par le certificat courant qui autorise explicitement la nouvelle empreinte vérifiée, ou distribuez un MSI vérifié séparément pour une mise à niveau manuelle. Une modification de variable GitHub seule ne modifie pas la confiance des installations existantes.

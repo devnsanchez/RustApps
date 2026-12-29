@@ -37,9 +37,21 @@ function Get-PackageIdentity([string]$file) {
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($wi)
     return $info
 }
+function Get-VerifiedSigningCertificate([string]$File) {
+    $sig=Get-AuthenticodeSignature -LiteralPath $File
+    if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or !$sig.TimeStamperCertificate -or
+        !$sig.SignerCertificate -or $sig.SignerCertificate.Subject -eq $sig.SignerCertificate.Issuer) {
+        throw 'Signature de code ou horodatage invalide. Mise à jour suspendue.'
+    }
+    $hash=[Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($hash.ComputeHash($sig.SignerCertificate.RawData)).Replace('-','').ToLowerInvariant() }
+    finally { $hash.Dispose() }
+}
 $guard=[IO.File]::Open($msi,'Open','Read','Read')
 try {
     if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $Sha256) { throw 'Empreinte SHA-256 incorrecte. Installation refusée.' }
+    $signer=Get-VerifiedSigningCertificate $PSCommandPath
+    if ((Get-VerifiedSigningCertificate $msi) -cne $signer) { throw 'Certificat différent du certificat de RustApps installé.' }
     $identity=Get-PackageIdentity $msi
     if ($identity.ProductName -ne 'RustApps' -or $identity.Manufacturer -ne 'RustApps' -or $identity.UpgradeCode -ne $upgradeCode) { throw 'Paquet étranger à RustApps.' }
     $next=[version]$identity.ProductVersion
@@ -49,6 +61,28 @@ try {
     $result=[ordered]@{VersionActuelle=$installed; VersionProposee=$next.ToString(); ProcessusActifs=$active.Count; Applique=$false}
     if ($Apply -and $PSCmdlet.ShouldProcess($msi,"Mettre à jour RustApps vers $next")) {
         if (Get-Process -Name RustApps,rustapps-cli -ErrorAction SilentlyContinue) { throw 'Mise à jour différée. Fermez RustApps et ses processus CLI normalement.' }
+        # Utiliser uniquement le contrôleur déjà installé. Le MSI candidat ne fournit
+        # aucun code à cette vérification. Il reste verrouillé pendant le contrôle.
+        $worker=Join-Path $env:LOCALAPPDATA 'Programs\RustApps\RustPilot\RustApps-Update.exe'
+        if (!(Test-Path -LiteralPath $worker -PathType Leaf)) { throw 'Contrôleur RustApps absent.' }
+        $workerGuard=[IO.File]::Open($worker,'Open','Read','Read')
+        try {
+            if ((Get-VerifiedSigningCertificate $worker) -cne $signer) { throw 'Signature du contrôleur incohérente.' }
+            $reply=& $worker rustapps --verify-msi $msi $Sha256
+        } finally { $workerGuard.Dispose() }
+        if ($LASTEXITCODE -ne 0) { throw 'Contrôle Microsoft Defender interrompu.' }
+        $proof=$reply | ConvertFrom-Json
+        if ($proof.Authenticode -cne 'OK' -or $proof.SignerSHA256 -cne $signer) {
+            throw 'Contrôle des signatures Authenticode incomplet.'
+        }
+        if ($proof.Defender -cne 'OK' -or $proof.Product -cne 'RustApps' -or $proof.SHA256 -ne $Sha256 -or
+            $proof.Version -cne $next.ToString() -or $proof.PayloadFiles -ne 7) {
+            throw 'Contrôle Microsoft Defender incomplet. Installation suspendue.'
+        }
+        if (Get-Process -Name RustApps,rustapps-cli -ErrorAction SilentlyContinue) { throw 'RustApps a été rouvert. Installation suspendue.' }
+        if ((Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\RustApps\Installer' -Name Version) -ne $installed) {
+            throw 'Version locale modifiée pendant la vérification.'
+        }
         $installer=Join-Path $env:SystemRoot 'System32\msiexec.exe'
         $arguments=@('/i', ('"'+$msi+'"'), '/norestart','REBOOT=ReallySuppress','MSIRESTARTMANAGERCONTROL=Disable')
         if ($Silent) {

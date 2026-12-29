@@ -13,15 +13,15 @@ on:
       - 'docs/**'
 permissions:
   contents: read
+env:
+  RUSTAPPS_SIGNER_SHA256: ${{ vars.RUSTAPPS_SIGNER_SHA256 }}
 concurrency:
   group: windows-release
   cancel-in-progress: false
 
 jobs:
-  package:
+  checks:
     if: github.repository == 'devnsanchez/RustApps' && github.ref == 'refs/heads/main' && !inputs.verified_sha256
-    permissions:
-      contents: write
     runs-on: windows-2025
     timeout-minutes: 75
     defaults:
@@ -54,14 +54,59 @@ jobs:
           if ($LASTEXITCODE) { throw 'Échec des tests des mises à jour' }
           cargo test --release --locked --bin RustApps --target x86_64-pc-windows-msvc -- tests::webview_bootstrap_requires_a_build_digest_and_stays_locked --exact
           if ($LASTEXITCODE) { throw 'Échec de la vérification WebView2' }
-      - name: Préparer les fichiers Windows x64
+      - name: Tester les refus de signature et la confiance Windows
+        run: ./tools/Test-Signing.ps1
+      - name: Signaler une identité de signature absente
+        if: vars.RUSTAPPS_SIGNER_SHA256 == ''
+        run: Write-Host '::warning::Signature publique non configurée. Aucun MSI ni brouillon ne sera créé.'
+
+  package:
+    needs: checks
+    if: github.repository == 'devnsanchez/RustApps' && github.ref == 'refs/heads/main' && vars.RUSTAPPS_SIGNER_SHA256 != ''
+    environment: rustapps-signing
+    permissions:
+      contents: write
+    env:
+      RUSTAPPS_SIGNING_PROVIDER: esigner
+      RUSTAPPS_ESIGNER_ID: ${{ vars.RUSTAPPS_ESIGNER_ID }}
+    runs-on: windows-2025
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14.11'
+          architecture: x64
+      - name: Compiler les composants RustPilot
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --no-self-update
+          if ($LASTEXITCODE) { throw 'Rust indisponible' }
+          $env:RUSTUP_TOOLCHAIN = 'stable-x86_64-pc-windows-msvc'
+          "RUSTUP_TOOLCHAIN=$env:RUSTUP_TOOLCHAIN" >> $env:GITHUB_ENV
+          ./tools/Build-Update.ps1 -Stage Components
+      - name: Signer et horodater les deux composants RustPilot
+        env:
+          RUSTAPPS_ESIGNER_STORE: ${{ secrets.RUSTAPPS_ESIGNER_STORE }}
+          RUSTAPPS_ESIGNER_TOTP: ${{ secrets.RUSTAPPS_ESIGNER_TOTP }}
+        run: ./tools/Build-Update.ps1 -Stage SignComponents
+      - name: Compiler RustApps avec les empreintes signées
+        run: ./tools/Build-Update.ps1 -Stage Application
+      - name: Signer les deux exécutables, le script puis le MSI
+        env:
+          RUSTAPPS_ESIGNER_STORE: ${{ secrets.RUSTAPPS_ESIGNER_STORE }}
+          RUSTAPPS_ESIGNER_TOTP: ${{ secrets.RUSTAPPS_ESIGNER_TOTP }}
+        run: ./tools/Build-Update.ps1 -Stage Package
+      - name: Vérifier les fichiers Windows x64
         run: |
           $ErrorActionPreference = 'Stop'
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version invalide' }
           if (([version]$version).ToString(3) -in '1.2.2','1.2.3','1.2.4','1.2.7') { throw 'Version retirée' }
-          ./tools/Build-Update.ps1
-          if ($LASTEXITCODE) { throw 'Échec de la construction' }
           $out = (Resolve-Path update-out).Path
           $files = @(Get-ChildItem -LiteralPath $out -File -Recurse -Force)
           $paths = @($files | ForEach-Object { [IO.Path]::GetRelativePath($out, $_.FullName).Replace('\','/') })
@@ -94,6 +139,8 @@ jobs:
             'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
             '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
           )) { throw 'MSI retiré' }
+          . ./tools/Signing.ps1
+          Assert-RustAppsSignature -Path $env:ASSET
           gh release create $tag $env:ASSET --target $env:GITHUB_SHA --draft --title "RustApps $env:VERSION · Windows x64" --notes $notes
           if ($LASTEXITCODE) { throw 'Préparation du brouillon interrompue' }
   verify:
@@ -126,6 +173,8 @@ jobs:
           $package = Join-Path $env:RUNNER_TEMP 'candidate.msi'
           gh api -H 'Accept: application/octet-stream' "repos/$env:GITHUB_REPOSITORY/releases/assets/$($asset.id)" > $package
           if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $package).Hash -ne $env:EXPECTED) { throw 'Transfert non vérifié' }
+          . ./tools/Signing.ps1
+          Assert-RustAppsSignature -Path $package
       - name: Tester sur un poste jetable la mise à niveau du MSI et les trois dépôts
         env:
           EXPECTED: ${{ inputs.verified_sha256 }}

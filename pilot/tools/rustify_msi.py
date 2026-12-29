@@ -1,12 +1,23 @@
-"""Lecture seule des fichiers RustIfy dans le MSI, sans session d'installation Windows."""
+"""Lecture seule des MSI RustIfy et RustApps, sans session d'installation Windows."""
 import ctypes as ct
 import hashlib
 import contextlib
+import os
+import stat
 from ctypes import wintypes as w
 
 LIMIT = 160 * 1024**2
 FILES = ("projectM-4.dll", "RustIfy.exe")
 SUMS = "SHA256SUMS.txt"
+RUSTAPPS_FILES = {
+    "DesktopExe": "RustApps.exe",
+    "CliExe": "rustapps-cli.exe",
+    "UpdateScript": "self-update.ps1",
+    "PilotExe": "rustpilot.exe",
+    "PilotWorker": "RustApps-Update.exe",
+    "WebViewInstaller": "MicrosoftEdgeWebview2Setup.exe",
+    "PilotNotices": "Python-Tcl-Tk.txt",
+}
 
 
 def _function(dll, name, *types):
@@ -39,7 +50,52 @@ def installed_version(upgrade):
     return version.value
 
 
-def _cabinet(path, target):
+def _rustapps_streams(names):
+    # L'API Windows Installer expose la signature Authenticode dans _Streams.
+    # Sa validité est contrôlée séparément sur le MSI complet avec Windows.
+    required = {"cab1.cab", "Icon.RustAppsIcon", "\x05SummaryInformation"}
+    signature = "\x05DigitalSignature"
+    extended = "\x05MsiDigitalSignatureEx"
+    streams = set(names)
+    if len(names) != len(streams) or streams not in (
+            required, required | {signature}, required | {signature, extended}):
+        raise RuntimeError("Flux MSI RustApps inattendu.")
+
+
+def _rustapps_layout(msi, rows):
+    """Refuser les fichiers externes et toute divergence entre le MSI et le cabinet."""
+    get_text = _function(msi, "MsiRecordGetStringW", w.UINT, w.UINT, w.LPWSTR, w.LPDWORD)
+    number = _function(msi, "MsiRecordGetInteger", w.UINT, w.UINT)
+
+    def text(row, column):
+        buf = ct.create_unicode_buffer(256)
+        length = w.DWORD(len(buf))
+        _check(get_text(row, column, buf, ct.byref(length)))
+        return buf.value
+
+    media = [(number(r, 1), number(r, 2), text(r, 3)) for r in
+             rows("SELECT `DiskId`, `LastSequence`, `Cabinet` FROM `Media`", 1)]
+    if media != [(1, len(RUSTAPPS_FILES), "#cab1.cab")]:
+        raise RuntimeError("Support MSI RustApps inattendu.")
+    _rustapps_streams([text(row, 1) for row in rows("SELECT `Name` FROM `_Streams`", 5)])
+    if list(rows("SELECT `Name` FROM `_Tables` WHERE `Name`='CustomAction'", 1)):
+        raise RuntimeError("Action personnalisée MSI interdite.")
+    sizes = {}
+    sequences = set()
+    sql = "SELECT `File`, `FileName`, `FileSize`, `Attributes`, `Sequence` FROM `File`"
+    for row in rows(sql, len(RUSTAPPS_FILES)):
+        name, size = text(row, 1), number(row, 3)
+        if (name in sizes or RUSTAPPS_FILES.get(name) != text(row, 2).split("|")[-1]
+                or not 0 < size <= LIMIT or number(row, 4) & 0x2000):  # msidbFileAttributesNoncompressed
+            raise RuntimeError("Fichier MSI RustApps inattendu.")
+        sizes[name] = size
+        sequences.add(number(row, 5))
+    if sequences != set(range(1, len(RUSTAPPS_FILES) + 1)) or sum(sizes.values()) > LIMIT:
+        raise RuntimeError("Inventaire MSI RustApps incomplet ou trop volumineux.")
+    return sizes
+
+
+def _cabinet(path, target, *, rustapps=False):
     msi = ct.WinDLL("msi.dll", winmode=0x800)
     close = _function(msi, "MsiCloseHandle", w.UINT)
     open_db = _function(msi, "MsiOpenDatabaseW", w.LPCWSTR, w.LPCWSTR, w.LPDWORD)
@@ -55,8 +111,25 @@ def _cabinet(path, target):
             return out.value
 
         db = handle(open_db, str(path.absolute()), None)  # MSIDBOPEN_READONLY
+
+        def rows(sql, limit):
+            view = handle(query, db, sql)
+            _check(execute(view, 0))
+            for index in range(limit + 1):
+                record = w.DWORD()
+                code = fetch(view, ct.byref(record))
+                if code == 259:  # ERROR_NO_MORE_ITEMS
+                    return
+                _check(code)
+                stack.callback(close, record.value)
+                if index == limit:
+                    raise RuntimeError("Table MSI plus longue que prévu.")
+                yield record.value
+
+        sizes = _rustapps_layout(msi, rows) if rustapps else None
         sql = "SELECT `Data` FROM `_Streams`"
-        view = handle(query, db, sql + " WHERE Name='rustify.cab' OR Name='cab1.cab'")
+        where = " WHERE Name='cab1.cab'" if rustapps else " WHERE Name='rustify.cab' OR Name='cab1.cab'"
+        view = handle(query, db, sql + where)
         _check(execute(view, 0))
         record = handle(fetch, view)
         buf = ct.create_string_buffer(65536)
@@ -65,13 +138,14 @@ def _cabinet(path, target):
                 count = w.DWORD(len(buf))
                 _check(read(record, 1, buf, ct.byref(count)))
                 if file.tell() + count.value > LIMIT:
-                    raise RuntimeError("Archive RustIfy trop volumineuse.")
+                    raise RuntimeError("Archive MSI trop volumineuse.")
                 file.write(buf.raw[:count.value])
                 if count.value != len(buf):
                     break
+        return sizes
 
 
-def _extract(cabinet):
+def _extract(cabinet, *, sizes=None):
     """Les chemins de destination sont tous prédéfinis, jamais dérivés de l'archive."""
     class Entry(ct.Structure):
         _fields_ = [("name", w.LPCWSTR), ("size", w.DWORD), ("error", w.DWORD),
@@ -80,9 +154,11 @@ def _extract(cabinet):
     callback = ct.WINFUNCTYPE(w.UINT, ct.c_void_p, w.UINT, ct.c_void_p, ct.c_void_p)
     iterate = _function(ct.WinDLL("setupapi.dll", winmode=0x800), "SetupIterateCabinetW",
                         w.LPCWSTR, w.DWORD, callback, ct.c_void_p)
-    names = {"RustIfyExe": "RustIfy.exe"}
-    for name in ("projectM-4.dll", SUMS):
-        names["F_" + hashlib.sha256(name.encode()).hexdigest()[:24]] = name
+    names = RUSTAPPS_FILES
+    if sizes is None:
+        names = {"RustIfyExe": "RustIfy.exe"}
+        for name in ("projectM-4.dll", SUMS):
+            names["F_" + hashlib.sha256(name.encode()).hexdigest()[:24]] = name
     seen = set()
     errors = []
 
@@ -92,10 +168,13 @@ def _extract(cabinet):
             if event == 0x11:  # SPFILENOTIFY_FILEINCABINET
                 entry = ct.cast(data, ct.POINTER(Entry)).contents
                 name = names.get(entry.name)
+                if sizes is not None and (not name or sizes[entry.name] != entry.size or
+                                          entry.attr & (stat.FILE_ATTRIBUTE_DIRECTORY | stat.FILE_ATTRIBUTE_REPARSE_POINT)):
+                    raise ValueError("Entrée de cabinet RustApps inattendue.")
                 if not name:
                     return 2  # FILEOP_SKIP
                 dest = cabinet.parent / name
-                if name in seen or not 0 < entry.size <= LIMIT or dest.exists():
+                if name in seen or not 0 < entry.size <= LIMIT or os.path.lexists(dest):
                     raise ValueError("Fichier dupliqué ou taille non autorisée.")
                 seen.add(name)
                 entry.path = str(dest)
@@ -108,7 +187,46 @@ def _extract(cabinet):
             return 0 if event == 0x11 else 13
 
     if not iterate(str(cabinet), 0, select, None) or errors or seen != set(names.values()):
-        raise RuntimeError("Extraction des fichiers RustIfy incomplète.")
+        raise RuntimeError("Extraction des fichiers MSI incomplète.")
+
+
+def _plain(path, *, folder=False):
+    if (not path.is_absolute() or len(path.drive) != 2 or ":" in str(path)[2:]
+            or ".." in path.parts):
+        raise RuntimeError("Chemin de contrôle MSI incorrect.")
+    for part in (path, *path.parents):
+        if part.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise RuntimeError("Chemin de contrôle MSI redirigé.")
+    info = path.lstat()
+    if folder:
+        if not stat.S_ISDIR(info.st_mode):
+            raise RuntimeError("Dossier d’extraction incorrect.")
+    elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 0 < info.st_size <= LIMIT:
+        raise RuntimeError("Fichier de contrôle MSI incorrect.")
+    return info
+
+
+def extract_rustapps(path, directory):
+    """Le MSI reste verrouillé par l'appelant, qui fournit un dossier temporaire vide."""
+    directory = directory.absolute()
+    _plain(path)
+    _plain(directory, folder=True)
+    if any(directory.iterdir()):
+        raise RuntimeError("Le dossier d’extraction doit être vide.")
+    cabinet = directory / "cab1.cab"
+    sizes = _cabinet(path, cabinet, rustapps=True)
+    original = _plain(cabinet)
+    _extract(cabinet, sizes=sizes)
+    if not os.path.samestat(original, _plain(cabinet)):
+        raise RuntimeError("Le cabinet MSI a changé.")
+    cabinet.unlink()
+    paths = {name: directory / name for name in RUSTAPPS_FILES.values()}
+    if {p.name for p in directory.iterdir()} != paths.keys():
+        raise RuntimeError("Inventaire extrait de RustApps incorrect.")
+    for key, name in RUSTAPPS_FILES.items():
+        if _plain(paths[name]).st_size != sizes[key]:
+            raise RuntimeError("Taille du fichier extrait incorrecte.")
+    return paths
 
 
 def extract(path):

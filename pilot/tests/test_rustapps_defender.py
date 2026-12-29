@@ -1,0 +1,248 @@
+"""Scénarios simulés. Aucun accès aux sessions, au réseau ou à l'antivirus du poste."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import updater as u
+import rustify_msi as reader
+
+
+class DefenderTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.cancel = threading.Event()
+        self.plan = dict(app="rustapps", asset="RustApps-1.2.10-x64.msi", version="1.2.10",
+                         running=True, size=3, sha256=hashlib.sha256(b"abc").hexdigest(),
+                         url="https://example.invalid", native=True)
+        self.enterContext(patch.object(u, "request", return_value=io.BytesIO(b"abc")))
+        self.enterContext(patch.object(u, "validate_installer"))
+        self.enterContext(patch.object(u, "registration", return_value="1.2.8"))
+        self.wait = self.enterContext(patch.object(u, "wait_for_exit", return_value=True))
+        self.start = self.enterContext(patch.object(u, "reopen"))
+        self.install = self.enterContext(patch.object(u, "launch_installer"))
+        self.remember = self.enterContext(patch.object(u, "remember"))
+        self.run = self.enterContext(patch.object(u, "run", side_effect=AssertionError("Commande imprévue")))
+        self.proof = dict(Defender="OK", Product="RustApps", Version="1.2.10", SHA256=self.plan["sha256"],
+                          SignatureVersion="a", EngineVersion="b", FirstEvent=42, FirstTime=123, PayloadFiles=7,
+                          Hashes={n: hashlib.sha256(n.encode()).hexdigest() for n in reader.RUSTAPPS_FILES.values()})
+
+    def update(self):
+        u.native_update(self.plan, self.root, lambda *args: None, self.cancel, True)
+
+    def test_alert_prevents_close_install_and_reopen(self):
+        with patch.object(u, "scan_rustapps", side_effect=RuntimeError("Alerte")), self.assertRaises(RuntimeError):
+            self.update()
+        for func in (self.wait, self.install, self.start, self.remember):
+            func.assert_not_called()
+
+    def test_late_alert_is_checked_after_wait(self):
+        with patch.object(u, "scan_rustapps", side_effect=[self.proof, RuntimeError("Retrait")]) as scan:
+            with self.assertRaisesRegex(RuntimeError, "Retrait"):
+                self.update()
+            self.assertEqual(scan.call_args.args[2], self.proof)
+        self.wait.assert_called_once()
+        self.install.assert_not_called()
+        self.remember.assert_not_called()
+        self.start.assert_not_called()
+
+    def test_cancel_during_scan_keeps_session(self):
+        with patch.object(u, "scan_rustapps", side_effect=lambda *args: self.cancel.set()):
+            self.update()
+        self.wait.assert_not_called()
+        self.install.assert_not_called()
+
+    def test_retry_1618_requires_fresh_scan_even_in_repair_mode(self):
+        self.install.side_effect = u.InstallerError("rustapps", 1618)
+        msi = self.root / self.plan["asset"]
+        msi.write_bytes(b"abc")
+        with patch.object(u, "scan_rustapps", side_effect=[self.proof, RuntimeError("Alerte")]) as scan, \
+             patch.object(u.time, "sleep"), self.assertRaisesRegex(RuntimeError, "Alerte"):
+            u.install_native(dict(self.plan, repair_version="1.2.8"), msi)
+        self.assertEqual(scan.call_count, 2)
+        self.install.assert_called_once()
+        self.remember.assert_not_called()
+
+    def mock_extraction(self):
+        def extract(path, folder):
+            files = {name: folder / name for name in reader.RUSTAPPS_FILES.values()}
+            for name, file in files.items():
+                file.write_bytes(name.encode())
+            return files
+        msi = self.root / self.plan["asset"]
+        msi.write_bytes(b"abc")
+        self.run.side_effect = None
+        self.enterContext(patch.object(u, "rustify_msi", return_value=reader))
+        self.enterContext(patch.object(reader, "extract_rustapps", extract))
+        return msi
+
+    def test_incomplete_or_wrong_proof_never_authorizes_installation(self):
+        msi = self.mock_extraction()
+        for change in (dict(Defender="alert"), dict(Version="1.2.9"), dict(FirstEvent=0),
+                       dict(Hashes={}), dict(PayloadFiles=6), dict(SHA256="0" * 64)):
+            self.run.return_value = json.dumps(dict(self.proof, **change))
+            with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, "Defender"):
+                u.scan_rustapps(self.plan, msi)
+        self.run.return_value = json.dumps(self.proof)
+        self.assertEqual(u.scan_rustapps(self.plan, msi), self.proof)
+        self.install.assert_not_called()
+
+    def test_msi_signature_streams_are_not_extra_payloads(self):
+        base = ["cab1.cab", "Icon.RustAppsIcon", "\x05SummaryInformation"]
+        signature, extended = "\x05DigitalSignature", "\x05MsiDigitalSignatureEx"
+        for streams in (base, base + [signature], base + [extended, signature]):
+            reader._rustapps_streams(streams)
+        for streams in (base + [extended], base + [signature, signature], base + ["other.cab"],
+                        base + ["DigitalSignature"], base[1:] + [signature]):
+            with self.subTest(streams=streams), self.assertRaises(RuntimeError):
+                reader._rustapps_streams(streams)
+
+    def test_new_releases_need_authenticode_and_the_same_signer_on_recheck(self):
+        self.plan.update(version="1.2.11", asset="RustApps-1.2.11-x64.msi")
+        msi = self.mock_extraction()
+        old = dict(self.proof, Version="1.2.11")
+        signed = dict(old, Authenticode="OK", SignerSHA256="a" * 64)
+        for proof in (old, dict(signed, Authenticode="invalid"), dict(signed, SignerSHA256="z" * 64),
+                      dict(signed, SignerSHA256="f" * 40), dict(signed, SignerSHA256=None)):
+            self.run.return_value = json.dumps(proof)
+            with self.subTest(proof=proof), self.assertRaisesRegex(RuntimeError, "Authenticode"):
+                u.scan_rustapps(self.plan, msi)
+        self.run.return_value = json.dumps(signed)
+        for previous in (old, dict(signed, Authenticode="invalid"), dict(signed, SignerSHA256="b" * 64)):
+            with self.subTest(previous=previous), self.assertRaisesRegex(RuntimeError, "Authenticode"):
+                u.scan_rustapps(self.plan, msi, previous)
+        self.assertEqual(u.scan_rustapps(self.plan, msi), signed)
+        self.assertEqual(u.scan_rustapps(self.plan, msi, signed), signed)
+        self.install.assert_not_called()
+
+    @unittest.skipUnless(os.name == "nt", "Windows PowerShell requis")
+    def test_authenticode_checks_every_component_and_preserves_script_content(self):
+        # Charger uniquement les fonctions à tester. Ni le profil ni le
+        # registre utilisateur, les services Windows ou les certificats réels
+        # ne sont nécessaires à ces tests.
+        source = Path(__file__).resolve().parents[1] / "tools/Test-RustAppsPackage.ps1"
+        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        script = r"""
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$parseErrors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile($env:RP_SOURCE, [ref]$null, [ref]$parseErrors)
+if ($parseErrors) { throw $parseErrors[0] }
+foreach ($node in $ast.EndBlock.Statements) {
+    if ($node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in
+        'Get-RustAppsSigner','Get-ExpectedRustAppsSigner','Assert-RustAppsSignatures','Get-RustAppsScriptSource') {
+        . ([scriptblock]::Create($node.Extent.Text))
+    }
+}
+function Assert-Rejected([scriptblock]$Action) {
+    try { & $Action } catch { return }
+    throw 'Rejet attendu.'
+}
+$usage = [pscustomobject]@{Value='1.3.6.1.5.5.7.3.3'}
+$cert = [pscustomobject]@{Subject='test';Issuer='test-ca';RawData=[byte[]](1,2,3)
+    Extensions=@{'2.5.29.37'=[pscustomobject]@{EnhancedKeyUsages=@($usage)}}}
+$sig = [pscustomobject]@{Status='Valid'; SignatureType='Authenticode'; SignerCertificate=$cert; TimeStamperCertificate=$true}
+$expected = '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81'
+if ((Get-RustAppsSigner $sig) -cne $expected) { throw 'Certificat inattendu.' }
+foreach ($field in 'Status','SignatureType','TimeStamperCertificate','SignerCertificate') {
+    $item = $sig.PSObject.Copy()
+    $item.$field = $null
+    Assert-Rejected { Get-RustAppsSigner $item }
+}
+$cert.Issuer = $cert.Subject
+Assert-Rejected { Get-RustAppsSigner $sig }
+$cert.Issuer = 'test-ca'
+$usage.Value = '1.2.3'
+Assert-Rejected { Get-RustAppsSigner $sig }
+$usage.Value = '1.3.6.1.5.5.7.3.3'
+$signed = "original" + [char]10 + '# SIG # Begin signature block' + [char]10 +
+    '# eA==' + [char]10 + '# SIG # End signature block' + [char]10
+if ((Get-RustAppsScriptSource $signed) -cne 'original') { throw 'Source inattendue.' }
+Assert-Rejected { Get-RustAppsScriptSource ($signed + 'extra') }
+Assert-Rejected { Get-RustAppsScriptSource ($signed.Replace('# eA==','extra')) }
+$Update = $false
+$env:RUSTAPPS_SIGNER_SHA256 = ''
+Assert-Rejected { Get-ExpectedRustAppsSigner }
+$env:RUSTAPPS_SIGNER_SHA256 = $expected
+$Extracted = (Get-Location).Path
+$Msi = Join-Path $Extracted 'test.msi'
+$payload = @{DesktopExe='desktop.exe';CliExe='cli.exe';PilotExe='pilot.exe';PilotWorker='worker.exe';UpdateScript='test.ps1'}
+$names = @{}
+$hashes = @{}
+foreach ($id in @('Msi') + @($payload.Keys)) {
+    $names[$id] = $id
+    $file = if ($id -eq 'Msi') { $Msi } else { Join-Path $Extracted $id }
+    [IO.File]::WriteAllText($file, $id)
+    $hashes[$id] = (Get-FileHash -LiteralPath $file).Hash
+}
+function Get-ReleasePath { return $Extracted }
+function Get-AuthenticodeSignature([string]$LiteralPath) {
+    if ([IO.Path]::GetExtension($LiteralPath) -notin '.msi','.ps1','.exe') { throw 'Extension requise.' }
+    if ([IO.File]::ReadAllText($LiteralPath) -eq $bad) { throw 'Fichier non signe.' }
+    return $sig
+}
+$bad = ''
+if ((Assert-RustAppsSignatures $hashes) -cne $expected) { throw 'Signature absente.' }
+foreach ($bad in $hashes.Keys) { Assert-Rejected { Assert-RustAppsSignatures $hashes } }
+$bad = ''
+$env:RUSTAPPS_SIGNER_SHA256 = 'f' * 64
+Assert-Rejected { Assert-RustAppsSignatures $hashes }
+if ((Get-ChildItem -File).Count -ne 6) { throw 'Copie temporaire non retiree.' }
+$Update = $true
+function Test-Path([string]$LiteralPath) { return $present }
+function Get-ReleasePath { return $scriptFile }
+function Get-ItemPropertyValue([string]$LiteralPath, [string]$Name) { return $registered }
+$present = $false
+if ((Get-ExpectedRustAppsSigner) -cne $env:RUSTAPPS_SIGNER_SHA256) { throw 'Pin externe absent.' }
+$present = $true
+$scriptFile = Join-Path $Extracted 'installed.ps1'
+[IO.File]::WriteAllText($scriptFile, 'installed')
+if ((Get-ExpectedRustAppsSigner) -cne $expected) { throw 'Le pin externe a remplace le certificat installe.' }
+$sig.Status = 'HashMismatch'
+Assert-Rejected { Get-ExpectedRustAppsSigner }
+$sig.Status = 'NotSigned'
+$registered = '1.2.11'
+Assert-Rejected { Get-ExpectedRustAppsSigner }
+$registered = '1.2.10'
+if ((Get-ExpectedRustAppsSigner) -cne $env:RUSTAPPS_SIGNER_SHA256) { throw 'Transition impossible.' }
+[IO.File]::WriteAllText($scriptFile, $signed)
+Assert-Rejected { Get-ExpectedRustAppsSigner }
+"""
+        env = dict(os.environ, RP_SOURCE=str(source), PSModulePath=str(shell.parent / "Modules"))
+        result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
+                                env=env, cwd=self.root, timeout=30,
+                                capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_removed_after_install_blocks_receipt(self):
+        from dataclasses import replace
+        app = replace(u.APPS["rustapps"], target=self.root)
+        (self.root / "RustPilot").mkdir()
+        for name in self.proof["Hashes"]:
+            directory = self.root if name in ("RustApps.exe", "rustapps-cli.exe", "self-update.ps1") else self.root / "RustPilot"
+            (directory / name).write_bytes(name.encode())
+        with patch.dict(u.APPS, rustapps=app):
+            u.match_rustapps_installation(self.proof)
+            (self.root / "RustPilot/RustApps-Update.exe").unlink()
+            with self.assertRaisesRegex(RuntimeError, "Réouverture annulée"):
+                u.match_rustapps_installation(self.proof)
+
+    def test_manual_check_never_installs_or_opens_a_window(self):
+        msi = self.root / self.plan["asset"]
+        msi.write_bytes(b"abc")
+        with patch.object(sys, "argv", ["worker", "rustapps", "--verify-msi", str(msi), self.plan["sha256"]]), \
+             patch.object(u, "scan_rustapps", return_value=self.proof), \
+             patch.object(sys, "stdout", io.StringIO()) as out, patch.object(u, "window") as window:
+            u.main()
+            self.assertEqual(json.loads(out.getvalue()), self.proof)
+            window.assert_not_called()
+        self.install.assert_not_called()
+        self.wait.assert_not_called()

@@ -75,6 +75,10 @@ class NativeInstallerTests(unittest.TestCase):
             u.release("rustapps", publication("rustapps", "1.2.04"))
 
     def prepare_missing_desktop(self):
+        # Les MSI de ces tests ne contiennent que trois octets. Les contrôles
+        # de fichiers et leurs erreurs sont couverts par test_rustapps_defender.
+        self.enterContext(patch.object(u, "scan_rustapps"))
+        self.enterContext(patch.object(u, "match_rustapps_installation"))
         app = replace(u.APPS["rustapps"], target=self.root / "Programs/RustApps")
         self.enterContext(patch.dict(u.APPS, rustapps=app))
         (app.target / "RustPilot").mkdir(parents=True)

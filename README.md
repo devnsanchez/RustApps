@@ -14,7 +14,7 @@ La requête télécharge le même fichier pour tout le monde, sans joindre l’i
 
 La fenêtre et l’assistant partagent le fond graphite et les commandes bleues de la suite. La bibliothèque vérifie sa version à l’ouverture puis toutes les six heures, même dans la zone de notification. Pour une même version stable de GitHub, RustPilot espace ses alertes automatiques de 24 heures. La vérification manuelle reste disponible. Le verrouillage et votre choix de mise à jour automatique restent prioritaires.
 
-- Installez `RustApps-1.2.9-x64.msi` pour retrouver RustApps dans Démarrer. WebView2 est installé au premier lancement si nécessaire. Python, Git et Rust ne sont pas requis sur ce PC. Le mode avancé utilise aussi Windows PowerShell. Consultez le [guide du MSI](docs/INSTALLATION.md).
+- Installez le MSI Windows x64 de la [dernière version publiée](https://github.com/devnsanchez/RustApps/releases/latest) pour retrouver RustApps dans Démarrer. WebView2 est installé au premier lancement si nécessaire. Python, Git et Rust ne sont pas requis sur ce PC. Le mode avancé utilise aussi Windows PowerShell. Consultez le [guide du MSI](docs/INSTALLATION.md).
 - **Lancer** ouvre la version configurée par RustPilot, même si la vérification des mises à jour n’est pas finie. **En cours** indique une session déjà ouverte. Le filtre **Ouvertes** permet de les retrouver. RustApps ne crée pas de deuxième instance et ne déplace pas les fenêtres.
 - Les fiches [RustFlix](https://github.com/devnsanchez/RustFlix), [RustChrome](https://github.com/devnsanchez/RustChrome) et [RustCore Chroma](https://github.com/devnsanchez/RustCore-Chroma) utilisent leurs nouveaux dépôts pour les mises à jour. Leurs identifiants RustPilot restent respectivement `luma`, `sillage` et `chroma`. RustApps reconnaît aussi les anciennes installations et leurs dossiers.
 - **À vérifier** regroupe les applications dont la version n’a pas pu être confirmée. Ouvrez ce filtre pour consulter les erreurs, puis relancez la vérification une fois la connexion rétablie.
@@ -115,7 +115,7 @@ Sur une autre machine, la commande `rustapps-cli.exe mcp` permet d’enregistrer
 
 ## Recompiler et tester
 
-Pour préparer le paquet de mise à jour dans GitHub Actions, exécutez `./tools/Build-Update.ps1` avec PowerShell 7 sur Windows x64, Rust stable MSVC et .NET. Le script contrôle l’empreinte de WiX 5.0.2 téléchargé depuis NuGet. Il dépose les deux exécutables et le MSI dans `update-out`.
+À partir de la 1.2.11, la préparation des mises à jour exige une [signature Authenticode publique et horodatée](docs/SIGNATURE.md). GitHub Actions et `./tools/Build-Update.ps1` vérifient les signatures et les empreintes des fichiers. Les tests et la compilation de développement restent disponibles sans certificat.
 
 L’interface, l’icône et les pictogrammes sont fournis avec les sources. Le poste de développement requiert la chaîne Rust MSVC et les outils de compilation Windows. L’installateur utilise WiX 5. Node.js sert uniquement à reconstruire les ressources et aux tests de l’interface. Les tests Node des mises à jour emploient des données synthétiques en mémoire. Le test de mise en page utilise un DOM isolé sans fenêtre.
 
@@ -131,9 +131,6 @@ node --test tests/suite-home.mjs tests/suite-updates.mjs tests/suite-identity.mj
 node tests/performance.mjs
 node tests/native-library.mjs
 node tests/mcp.mjs target/release/rustapps-cli.exe --pilot
-$binaires = @(& .\tools\Build-PrivateRelease.ps1)
-Copy-Item -LiteralPath $binaires -Destination dist
-.\tools\Installer.ps1
 .\tools\Mesurer.ps1
 ```
 
