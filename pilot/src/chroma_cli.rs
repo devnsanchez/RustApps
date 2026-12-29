@@ -77,6 +77,7 @@ fn native_action<'a>(action: &'a str, args: &Value) -> Result<&'a str, String> {
         | "rgb.probe"
         | "rgb.apply"
         | "rgb.test"
+        | "cooling.diagnose"
         | "cooling.kraken_apply"
         | "cooling.kraken_full" => {
             if args["confirm"] != true {
@@ -93,6 +94,9 @@ fn native_action<'a>(action: &'a str, args: &Value) -> Result<&'a str, String> {
                 && !matches!(args["target"].as_str(), Some("board" | "monitor"))
             {
                 return Err("Cible Aura attendue pour rgb.probe : board ou monitor.".into());
+            }
+            if action == "rgb.probe" && args["exclusive"] == true && args["target"] != "board" {
+                return Err("Diagnostic exclusif réservé à la tour.".into());
             }
             if action == "rgb.test" && args["known"] != true {
                 return Err("Confirmer les couleurs de restauration pour chaque zone.".into());
@@ -117,6 +121,15 @@ pub fn call(gui: &Path, action: &str, args: &Value) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn firmware_diagnostic_requires_consent_and_no_register_arguments() {
+        let entry = schema("chroma", "cooling.diagnose").unwrap();
+        assert_eq!(entry["write"], true);
+        assert!(native_action("cooling.diagnose", &json!({})).is_err());
+        assert!(native_action("cooling.diagnose", &json!({"confirm":false})).is_err());
+        validate(&entry, &json!({"confirm":true})).unwrap();
+        assert!(validate(&entry, &json!({"confirm":true,"index":0})).is_err());
+    }
     #[test]
     fn cooling_check_is_read_only_without_override_arguments() {
         let entry = schema("chroma", "cooling.check").unwrap();
@@ -175,6 +188,11 @@ mod tests {
     fn aura_probe_only_allows_confirmed_known_targets() {
         let probe = schema("chroma", "rgb.probe").unwrap();
         assert_eq!(probe["write"], true);
+        let exclusive = json!({"target":"board","confirm":true,"exclusive":true});
+        validate(&probe, &exclusive).unwrap();
+        assert!(native_action("rgb.probe", &exclusive).is_ok());
+        let monitor = json!({"target":"monitor","confirm":true,"exclusive":true});
+        assert!(native_action("rgb.probe", &monitor).is_err());
         for target in ["board", "monitor"] {
             let args = json!({"target":target,"confirm":true});
             validate(&probe, &args).unwrap();
