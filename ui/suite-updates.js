@@ -210,7 +210,7 @@ window.suiteBatch = (() => {
       : [...list];
     // A successful automatic check needs neither a banner nor a live announcement.
     if (compact && !visible.length && !warning) {
-      element.innerHTML = "";
+      if (element.innerHTML) element.innerHTML = "";
       panel.html = "";
       panel.section = null;
       return;

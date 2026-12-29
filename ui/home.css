@@ -20,7 +20,7 @@ body.simple #rail, body.simple #workspace, body:not(.simple) #home { display:non
   display:flex;
   align-items:center;
 }
-.home-bar .home-width { height:64px }
+.home-bar .home-width { min-height:64px; flex-wrap:wrap }
 .home-brand { font-size:18px; font-weight:600; letter-spacing:-.3px; gap:10px }
 .home-brand svg { height:32px; width:32px }
 #homeVersion { margin-left:9px; color:var(--sub); font-size:12px; padding-top:3px }
@@ -57,6 +57,7 @@ body.simple #rail, body.simple #workspace, body:not(.simple) #home { display:non
   margin:16px 0 20px;
   border-bottom:1px solid var(--stroke);
   gap:6px;
+  flex-wrap:wrap;
 }
 #homeFilters button {
   position:relative;
@@ -88,6 +89,12 @@ body.simple #rail, body.simple #workspace, body:not(.simple) #home { display:non
   background:var(--hover);
 }
 #homeFilters [aria-pressed=true] span { background:var(--accent-bg); color:var(--accent) }
+#homeFilters [data-id=attention] span {
+  color:var(--warn);
+  background:color-mix(in srgb,var(--warn) 12%,var(--card));
+}
+#homeFilters [data-id=attention][aria-pressed=true]::after { background:var(--warn) }
+#home button:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
 #homeInfo:not(:empty) { font-size:13px; color:var(--warn); margin:0 0 15px; overflow-wrap:anywhere }
 #homeGrid {
   display:grid;
@@ -109,6 +116,9 @@ body.simple #rail, body.simple #workspace, body:not(.simple) #home { display:non
 }
 .home-card:hover, .home-card:focus-within {
   border-color:color-mix(in srgb,var(--edge) 55%,var(--stroke));
+}
+.home-card:has(.home-state.new) {
+  border-color:color-mix(in srgb,var(--accent) 45%,var(--stroke));
 }
 .home-loading { min-height:114px; opacity:.5 }
 .home-identity, .home-confirm { gap:16px }
@@ -167,15 +177,21 @@ body.simple #rail, body.simple #workspace, body:not(.simple) #home { display:non
 .home-running { color:var(--accent); gap:8px; font-weight:550; font-size:13px; justify-content:center; min-width:100px }
 .home-running .dot { width:7px; height:7px; margin:0 }
 .home-state { gap:5px; min-width:0 }
-.home-state.new { color:var(--accent) }
+.home-state.new, .home-state.waiting {
+  font-weight:600;
+  border-radius:4px;
+  padding:2px 6px;
+}
+.home-state.new { color:var(--accent); background:var(--accent-bg) }
+.home-meta .home-state:is(.new,.waiting)::before { content:none }
 .home-state.pending { color:var(--accent) }
-.home-state.waiting { color:var(--warn) }
+.home-state.waiting { color:var(--warn); background:color-mix(in srgb,var(--warn) 10%,var(--card)) }
 .home-state .i { width:13px; height:13px }
 .home-empty { grid-column:1/-1; display:grid; justify-items:center; gap:12px; padding:60px 0; color:var(--sub) }
 .home-empty svg { width:32px; height:32px; color:var(--accent) }
 .simple dialog summary { cursor:pointer; font-size:13px }
 .home-note.fail { color:var(--bad) }
-.home-update { gap:14px; justify-content:flex-end; margin-top:auto }
+.home-update { gap:14px; justify-content:flex-end; margin-top:auto; padding-top:12px; border-top:1px solid var(--stroke) }
 .home-update:has(span) { justify-content:space-between }
 .home-update span { text-wrap:pretty }
 .home-update, .home-note { font-size:12px; line-height:16px }
@@ -192,7 +208,7 @@ body.simple #rail, body.simple #workspace, body:not(.simple) #home { display:non
 .home-products li + li { margin-top:4px }
 #homeFilters [hidden] { display:none }
 @media (max-height:790px) {
-  .home-bar .home-width { height:56px }
+  .home-bar .home-width { min-height:56px }
   .collection { padding-top:20px }
   #homeFilters { margin:10px 0 16px }
   #homeGrid { gap:12px }
@@ -224,6 +240,34 @@ body.simple #rail, body.simple #workspace, body:not(.simple) #home { display:non
   .home-copy { flex-basis:60% }
   .home-toolbar { margin-left:auto }
   #homeVersion { display:none }
+  #workspace header {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    height:auto;
+    gap:6px;
+    padding-block:8px;
+  }
+  #workspace header .grow { display:none }
+  #modeSimple { justify-self:start }
+  #workspace .finder { grid-row:2; grid-column:1/-1; width:100% }
+}
+@media (max-width:400px) {
+  .home-width { padding-inline:12px }
+  .home-bar .home-width { padding-block:6px }
+  .home-brand { gap:6px; font-size:16px }
+  .home-brand svg { width:26px; height:26px }
+  #modeAdvanced { gap:5px; margin:0; padding-inline:6px }
+  #homeFilters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px }
+  #homeFilters button { justify-content:space-between; border-radius:5px }
+  .home-title #homeRefresh { width:100% }
+  .home-card { padding:14px }
+  .home-toolbar { flex-wrap:wrap; justify-content:flex-end }
+  .home-empty button { white-space:normal }
+}
+@media (forced-colors:active) {
+  #homeFilters [aria-pressed=true] { outline:2px solid Highlight; outline-offset:-2px }
+  .home-state:is(.waiting,.new), .home-toolbar button, .home-update button { border:1px solid ButtonText }
+  #home button:focus-visible { outline-color:Highlight }
 }
 @media (prefers-reduced-motion: reduce) {
   .home-card { transition:none }

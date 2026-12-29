@@ -155,7 +155,7 @@ try {
   assert.equal(await count(".home-card"),ids.length + 1);
   assert.equal(await text(control("git-winrust","homeWinRustSettings")),"Paramètres");
   assert.equal(await count(control("git-winrust","homeChange")),0);
-  const layouts = [[1340,855],[1180,800],[1024,768],[920,720],[846,640],[845,640],[768,540],[620,480],[560,420]];
+  const layouts = [[1340,855],[1180,800],[1024,768],[920,720],[846,640],[845,640],[768,540],[620,480],[560,420],[400,480],[320,480]];
   for(const [width,height] of layouts) {
     await page.setViewportSize({width,height});
     for (const light of [false,true]) {
@@ -168,6 +168,21 @@ try {
       assert.deepEqual(bad,[],`Débordement à ${width}px`);
     }
   }
+  await page.emulateMedia({forcedColors:"active"});
+  assert.equal(await page.evaluate(() => {
+    const active = document.querySelector('#homeFilters [aria-pressed=true]');
+    const style = getComputedStyle(active);
+    return style.outlineStyle === "solid" && active.scrollWidth <= active.clientWidth + 1;
+  }),true,"Filtre sélectionné visible en contraste forcé");
+  await page.emulateMedia({forcedColors:"none"});
+  assert.equal(await page.evaluate(() => {
+    const observer = new MutationObserver(()=>{});
+    observer.observe(by("home"), {childList:true,attributes:true,subtree:true});
+    drawHome();
+    const edits = observer.takeRecords().length;
+    observer.disconnect();
+    return edits;
+  }),0,"Le rendu inchangé doit conserver les éléments et les annonces");
   await run("homeFilter","updates");
   assert.equal(await count(".home-card"),2);
   await run("homeChange","luma");
@@ -285,6 +300,19 @@ try {
   await batch.waitForFunction(()=>homeReady && !homeLoading);
   assert.equal(await batch.locator("#homeBatch [data-suite-op=all]").isVisible(),true);
   assert.equal(await batch.locator(".home-card").count(),ids.length);
+  await batch.evaluate(async () => {
+    updateCards([{id:"luma",state:"error",message:"Connexion interrompue"}]);
+    await homeAction("homeFilter","updates");
+  });
+  assert.match(await batch.locator(".home-empty").textContent(),/Vérification incomplète/);
+  await batch.evaluate(()=>homeAction("homeFilter","attention"));
+  assert.equal(await batch.locator(".home-card").count(),1);
+  assert.match(await batch.locator(".home-note").textContent(),/Connexion interrompue/);
+  await batch.evaluate(async () => {
+    updateCards(window.suiteBatch.rows());
+    await homeAction("homeFilter","all");
+  });
+  assert.equal(await batch.locator('#homeFilters [data-id="attention"]').isVisible(),false);
   assert.equal(await batch.locator('[data-app=aurora] [data-suite-icon=aurora]').count(),1);
   // Decode the release catalogue with a real DOM, including the CSS override and sort order.
   const published = JSON.parse(read("docs/suite-identities-v2.json"));
@@ -318,7 +346,7 @@ try {
   assert.equal(await batch.locator(control("luma","homeChange")).count(),0);
   assert.equal(await batch.locator("[data-act=homeStart]").count(),0);
   assert.deepEqual(errors,[]);
-  console.log("Accueil et mode avancé · 9 icônes décodées · 9 formats · 2 thèmes · lancement simulé, tri, mises à jour et mode hors ligne validés.");
+  console.log(`Accueil et mode avancé · 9 icônes décodées · ${layouts.length} formats · 2 thèmes · lancement simulé, tri, mises à jour et mode hors ligne validés.`);
 }finally{
   await browser.close();
 }

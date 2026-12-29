@@ -268,6 +268,47 @@ test("une première installation passe par RustPilot, la proposition de retrait 
   assert.equal(modal.open,false);
 });
 
+test("mettre à jour le logiciel d’origine ne lance jamais la mise à jour du client Rust", async () => {
+  const home = source("home.js");
+  const calls = [];
+  const ctx = {
+    window:{addEventListener(){}, suiteBatch:{update(){ assert.fail("Mauvais installateur"); }}},
+    M:{open:false,close(){this.open=false;}}, toast(){},
+    async call(action, {id}) { calls.push([action,id]); return {message:"Version vérifiée"}; },
+  };
+  runInNewContext(home.slice(0,home.indexOf('by("modeAdvanced").insertAdjacentHTML')) +
+    "\ndrawHome=()=>{}; this.set=app=>collection=[app];",ctx);
+  for (const id of ["aurora","dorion","rustify"]) {
+    const app = {id, installed:true, batch:{state:"available",commit:"test"}};
+    ctx.set(app);
+    await ctx.homeAction("homeOriginal",id);
+    ctx.M.open = true;
+    app.locked = true;
+    await ctx.homeAction("homeOriginal",id);
+    app.locked = false;
+    await ctx.homeAction("homeOriginal",id);
+    assert.equal(ctx.M.open,false);
+    assert.equal(app.batch.state,"available");
+  }
+  assert.deepEqual(calls,["aurora","dorion","rustify"].map(id=>["suite.original",id]));
+});
+
+test("un relevé partiel ne propose pas de relancer une session encore ouverte", async () => {
+  const home = source("home.js");
+  const app = {id:"rustify",installed:true,batch:{state:"current",running:true}};
+  const ctx = {app,window:{addEventListener(){}},async call(){return ctx.rows;}};
+  runInNewContext(home.slice(0,home.indexOf('by("modeAdvanced").insertAdjacentHTML')) +
+    "\ndrawHome=()=>{}; collection=[app];homeReady=true;this.launchable=()=>canLaunch(app);",ctx);
+  for (const rows of [[],[{app:"rustify",running:null}],[{app:"rustify",running:true}],[]]) {
+    ctx.rows = rows;
+    await ctx.syncRunning(true);
+    assert.equal(ctx.launchable(),false);
+  }
+  ctx.rows = [{app:"rustify",installed:true,running:false}];
+  await ctx.syncRunning(true);
+  assert.equal(ctx.launchable(),true);
+});
+
 test("une fermeture pour mise à jour attend les opérations et les confirmations", async () => {
   const ui = source("app.js");
   const calls=[];

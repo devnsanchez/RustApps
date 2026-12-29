@@ -6,6 +6,7 @@ let winRust = null;
 const homeList = () => winRust ? [...collection, winRust] : collection;
 const homeLabels = [
   ["all", "Toutes"], ["installed", "Installées"], ["running", "Ouvertes"], ["updates", "Mises à jour"],
+  ["attention", "À vérifier"],
 ];
 const descriptions = {
   aurora: "Comptes Steam", chroma: "Éclairage RGB", dorion: "Messagerie Discord et partage",
@@ -25,7 +26,7 @@ async function syncRunning(force = false) {
   if (advanced || !homeReady || !collection.length || collection[0].pilotMissing ||
       checkingStatus || window.localDiagnostic || (!force && Date.now() - lastStatus < 3000)) return;
   const gen = generation;
-  // RustIfy reports running state in its update plan, not in suite.status.
+  // Some older pilots return only eight entries. Missing data cannot confirm a stop.
   const targets = collection.map(a => [a, a.live]);
   checkingStatus = true;
   try {
@@ -36,8 +37,9 @@ async function syncRunning(force = false) {
       // A newer launch confirmation always wins over an older status query.
       if (previous !== a.live || launching.has(a.id)) continue;
       const row = rows.find(r => r.app === a.id);
-      if (!previous || previous.running !== row?.running || previous.installed !== row?.installed) {
-        a.live = row || {};
+      if (!row || typeof row.running !== "boolean") continue;
+      if (!previous || previous.running !== row.running || previous.installed !== row.installed) {
+        a.live = row;
         changed = true;
       }
     }
@@ -81,8 +83,10 @@ function updateCards(rows) {
   if (homeReady && !advanced) drawHome();
 }
 window.addEventListener("suite-batch-change", ev => updateCards(ev.detail));
+const needsReview = a => !!a.failure || ["manual","error"].includes(a.batch?.state) ||
+  (a.installed && !a.locked && (a.remote?.offline || a.remote?.comparison === "unknown"));
 const filteredHome = (key) => homeList().filter(a =>
-  key === "all" || (key === "running" ? isRunning(a) : key === "updates"
+  key === "all" || (key === "attention" ? needsReview(a) : key === "running" ? isRunning(a) : key === "updates"
     ? isNew(a) || (inBatch(a) && (a.batch.job || a.batch.message || a.batch.state !== "checking")) || (a.batch?.state === "error" && a.batch.job)
     : hostInstalled(a)));
 const homeItem = id => homeList().find(a => a.id === id);
@@ -196,7 +200,10 @@ function homeCard(a) {
   const note = a.batch?.message || a.failure || "";
   const progress = own ? window.suiteBatch?.progress({ id, state: "checking" }) :
     installing(a) ? window.suiteBatch?.progress(a.batch) : "";
+  if (!own && !locked && !a.batch && !a.failure && installed && r?.offline)
+    state = "Hors ligne · non vérifiée";
   const error = a.batch?.state === "error" || a.failure;
+  if (!own && !locked && needsReview(a)) tone = "waiting";
   const detail = error ? note : ["waiting","done"].includes(a.batch?.state)
     ? window.suiteBatch.note(a.batch) : "";
   const starting = launching.has(id);
@@ -227,32 +234,53 @@ function homeCard(a) {
 }
 function drawHome() {
   const refresh = by("homeRefresh");
-  refresh.disabled = homeLoading || !!operation;
-  refresh.innerHTML = I("refresh-cw", homeLoading ? "spin" : "") +
-    (homeLoading ? "Vérification…" : "Vérifier les mises à jour");
-  by("modeAdvanced").disabled = !!operation;
+  const disabled = homeLoading || !!operation;
+  if (refresh.disabled !== disabled) refresh.disabled = disabled;
+  if (refresh.dataset.loading !== String(homeLoading)) {
+    refresh.dataset.loading = String(homeLoading);
+    refresh.innerHTML = I("refresh-cw", homeLoading ? "spin" : "") +
+      (homeLoading ? "Vérification…" : "Vérifier les mises à jour");
+  }
+  const mode = by("modeAdvanced");
+  if (mode.disabled !== !!operation) mode.disabled = !!operation;
+  const groups = new Map(homeLabels.map(([key]) => [key, filteredHome(key)]));
   for (const [key] of homeLabels) {
     const tab = $(`#homeFilters [data-id="${key}"]`);
-    tab.hidden = key === "installed" && homeReady && homeFilter !== key && homeList().every(hostInstalled);
-    tab.setAttribute("aria-pressed", String(key === homeFilter));
-    tab.querySelector("span").textContent = homeReady ? filteredHome(key).length : "–";
+    const count = groups.get(key).length;
+    const hidden = homeFilter !== key && ((key === "installed" && homeReady && count === groups.get("all").length) ||
+      (key === "attention" && !count));
+    if (tab.hidden !== hidden) tab.hidden = hidden;
+    const active = String(key === homeFilter);
+    if (tab.getAttribute("aria-pressed") !== active) tab.setAttribute("aria-pressed", active);
+    const badge = tab.querySelector("span");
+    const value = homeReady ? String(count) : "–";
+    if (badge.textContent !== value) badge.textContent = value;
   }
   const info = by("homeInfo");
-  const failed = collection.find(a => a.failure);
-  const stale = collection.some(a => a.remote?.offline);
-  info.textContent = homeError || (failed ? "Vérification incomplète. " + failed.failure :
+  const failed = groups.get("all").find(a => a.failure);
+  const stale = groups.get("all").some(a => a.remote?.offline);
+  const message = homeError || (failed ? "Vérification incomplète. " + failed.failure :
     stale ? "Vérification en ligne indisponible. Seules les versions locales sont affichées pour les applications concernées." : "");
+  if (info.textContent !== message) info.textContent = message;
   const grid = by("homeGrid");
-  grid.setAttribute("aria-busy", String(homeLoading));
+  if (grid.getAttribute("aria-busy") !== String(homeLoading)) grid.setAttribute("aria-busy", String(homeLoading));
   if (!homeReady) {
     grid.innerHTML = homeError ? "" : '<div class="home-loading" aria-label="Chargement"></div>'.repeat(suite.length);
     return;
   }
-  const items = filteredHome(homeFilter);
+  const items = groups.get(homeFilter);
   if (!items.length) {
-    const text = homeLoading ? "Vérification en cours…" : homeFilter === "updates"
-      ? "Aucune mise à jour détectée" : homeFilter === "running" ? "Aucune application ouverte" : "Aucune application installée";
-    grid.innerHTML = `<div class="home-empty">${I(homeLoading ? "clock" : "circle-check")}${text}${btn("homeFilter","Voir toutes les applications","","text","all")}</div>`;
+    const incomplete = homeFilter === "updates" && groups.get("attention").length > 0;
+    const text = homeLoading ? "Vérification en cours…" : incomplete ? "Vérification incomplète" :
+      homeFilter === "attention" ? "Aucune application à vérifier" :
+      homeFilter === "updates" ? "Aucune mise à jour détectée" :
+      homeFilter === "running" ? "Aucune application ouverte" : "Aucune application installée";
+    const review = incomplete && !homeLoading;
+    const html = `<div class="home-empty">${I(homeLoading ? "clock" : review ? "circle-alert" : "circle-check")}${text}${btn("homeFilter",review ? "Voir les applications à vérifier" : "Voir toutes les applications","","text",review ? "attention" : "all")}</div>`;
+    if (grid.firstElementChild?.lastMarkup !== html) {
+      grid.innerHTML = html;
+      grid.firstElementChild.lastMarkup = html;
+    }
     return;
   }
   reconcileHomeCards(grid, items);
@@ -406,7 +434,6 @@ async function homeAction(key, id) {
   if (key === "homeOriginal") {
     if (!M.open || !a.installed || !originals.has(id) || a.pilotMissing || installing(a)) return;
     M.close();
-    if (a.batch?.state === "available") return window.suiteBatch.update(id);
     operation = {id, message:"Vérification de " + originals.get(id) + "…"};
     drawHome();
     try {
