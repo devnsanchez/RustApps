@@ -4,11 +4,11 @@
 
 [Licence MIT](LICENSE) · [Code signing policy](CODE_SIGNING.md) · [Confidentialité](PRIVACY.md) · [Composants tiers](THIRD_PARTY.md)
 
-Les anciennes versions peuvent être non signées. La nouvelle version destinée aux essais est en préparation. Vérifiez la signature de l’éditeur et les contrôles de diffusion avant toute installation.
+**[RustApps 1.2.14 pour Windows x64](https://github.com/devnsanchez/RustApps/releases/tag/windows-c8a893f3b27841f93a95984e66c9d2e9c9de87f8)** est disponible en MSI non signé. Cette version nécessite une installation manuelle. Les contrôles de signature de l’assistant restent actifs et peuvent bloquer les installations automatiques. Consultez les [conditions d’installation](docs/INSTALLATION.md).
 
-La révision 1.2.14 en préparation regroupe les neuf nouvelles icônes. Les mises à jour distinguent les applications verrouillées des applications à jour. Vous pouvez relancer une vérification qui a échoué depuis l’accueil. La signature et les essais de migration restent à valider avant publication.
+La bibliothèque et le guide hors ligne reprennent les neuf nouvelles icônes. Les mises à jour distinguent les applications occupées des applications à jour. Vous pouvez relancer une vérification depuis l’accueil.
 
-[Versions historiques de RustApps pour Windows x64](https://github.com/devnsanchez/RustApps/releases/latest) · Consultez les [conditions d’installation](docs/INSTALLATION.md).
+Les [essais Windows](https://github.com/devnsanchez/RustApps/actions/runs/52737742655) ont validé une installation neuve et la mise à niveau depuis les versions publiques 1.2.1 et 1.2.9 sur Windows Server 2025 x64.
 
 RustApps rassemble neuf applications de [devnsanchez](https://github.com/devnsanchez). L’accueil **Mes applications** présente les installations et leurs mises à jour. Les applications dotées d’un connecteur RustPilot proposent aussi le lancement et le suivi de la session. La détection locale et les [icônes intégrées](assets/suite/README.md) fonctionnent hors ligne. La bibliothèque est enregistrée dans `%LOCALAPPDATA%\RustApps`.
 

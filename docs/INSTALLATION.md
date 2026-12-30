@@ -2,6 +2,18 @@
 
 [Code signing policy](../CODE_SIGNING.md) · [Licence MIT](../LICENSE) · [Confidentialité](../PRIVACY.md)
 
+## RustApps 1.2.14 pour Windows x64
+
+Le [MSI 1.2.14](https://github.com/devnsanchez/RustApps/releases/tag/windows-c8a893f3b27841f93a95984e66c9d2e9c9de87f8) est publié sans signature Authenticode. L’assistant de mise à jour et le script de maintenance conservent leurs contrôles de signature. Ils peuvent refuser un paquet non signé.
+
+1. Attendez la fin des opérations en cours et quittez RustApps normalement.
+2. Vérifiez le nom du fichier et son empreinte avant de l’ouvrir sous le même compte Windows. Conservez votre profil et votre installation existante.
+3. En cas d’alerte, arrêtez l’installation et laissez les protections Windows actives. Si votre poste exige un éditeur vérifié, attendez un MSI signé.
+
+`RustApps-1.2.14-x64.msi` · SHA-256 `cd5a2023b5eeabbaeccd762ce5505f6122be14ee653e1b9caf474b4f1252a4ca`
+
+Les [trois essais sur Windows Server 2025 x64](https://github.com/devnsanchez/RustApps/actions/runs/52737742655) ont vérifié l’installation neuve, la migration depuis 1.2.1 et 1.2.9, les fichiers installés et le démarrage en mode diagnostic. Les icônes du catalogue peuvent être actualisées avant la mise à niveau du logiciel.
+
 ## Diagnostiquer une application sans outil de développement
 
 Dans **Mes applications**, ouvrez le menu **…** de la fiche puis **Diagnostic et réparation**. Copiez le bilan affiché seulement après relecture. **Revérifier les installations et mises à jour** actualise les informations sans demander d’installation. Si une mise à jour est proposée, enregistrez votre travail puis utilisez **Mettre à jour**. Gardez les applications occupées ouvertes jusqu’à la fin de leurs opérations. Sur un PC sans réseau, la vérification distante peut échouer.
