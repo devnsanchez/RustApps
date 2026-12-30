@@ -1,8 +1,8 @@
 # Signature publique des mises à jour Windows
 
-Consultez la [Code signing policy](../CODE_SIGNING.md) pour connaître le statut de la candidature à SignPath Foundation. L’accès à son certificat dépend d’une admission, de la vérification de l’origine des fichiers et d’une approbation manuelle pour chaque version. Le workflow actuel prend en charge eSigner. Les accès et le mode de signature SignPath seront configurés uniquement après admission. La candidature gratuite ne nécessite aucun achat eSigner.
+Le MSI actuellement distribué est fourni sans signature Windows. Aucun paquet ne porte la signature de SignPath Foundation. Consultez le [guide d’installation](INSTALLATION.md) et la [politique de signature](../CODE_SIGNING.md) avant de le télécharger.
 
-À partir de la version 1.2.11, chaque MSI de distribution doit être signé et horodaté. Le certificat de signature de code doit être reconnu par Windows. Son identité est publique et peut comporter le nom civil du développeur. La compilation de développement et les tests restent accessibles sans certificat.
+Sur le canal signé décrit ci-dessous, chaque MSI doit être signé et horodaté. Le certificat de signature de code doit être reconnu par Windows. Son identité est publique et peut comporter le nom civil du développeur. La compilation de développement et les tests restent accessibles sans certificat.
 
 ## Activer la signature
 

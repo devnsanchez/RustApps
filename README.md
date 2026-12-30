@@ -1,5 +1,9 @@
 # <img src="assets/suite/rustapps.png" width="40" height="40" alt="" align="absmiddle"> RustApps
 
+<!-- rustapps-community -->
+[English](README.en.md) · [Site officiel](https://devnsanchez.github.io/RustApps/#RustApps) · [Discussions](https://github.com/devnsanchez/RustApps/discussions) · [Signaler un bug](https://github.com/devnsanchez/RustApps/issues/new?template=bug.md) · [Contribuer](CONTRIBUTING.md)
+<!-- /rustapps-community -->
+
 RustApps réunit **neuf applications Windows** dans une bibliothèque. Depuis **Mes applications**, vous pouvez installer un logiciel, le lancer ou vérifier sa version. Le filtre **Ouvertes** vous montre les sessions déjà en cours.
 
 [Découvrir la suite](#les-neuf-applications) · [Démarrer](#démarrer) · [Mises à jour](#mettre-à-jour-une-application-rust) · [Guide hors ligne](docs/index.html)
@@ -34,7 +38,7 @@ Les [essais Windows de la 1.2.14](https://github.com/devnsanchez/RustApps/action
 
 Les applications dotées d’un connecteur RustPilot proposent aussi le lancement et le suivi de la session. La détection locale et les [icônes intégrées](assets/suite/README.md) fonctionnent hors ligne. La bibliothèque est enregistrée dans `%LOCALAPPDATA%\RustApps`.
 
-Le code original de [devnsanchez](https://github.com/devnsanchez) est publié sous [licence MIT](LICENSE). RustApps prépare sa candidature à [SignPath Foundation](https://signpath.org/) pour les prochaines versions Windows. Aucune version actuelle ne porte sa signature. Consultez la [Code signing policy](CODE_SIGNING.md) avant de télécharger un MSI.
+Le code original de [devnsanchez](https://github.com/devnsanchez) est publié sous [licence MIT](LICENSE). Aucune version actuelle ne porte la signature de [SignPath Foundation](https://signpath.org/). Consultez la [Code signing policy](CODE_SIGNING.md) avant de télécharger un MSI.
 
 ### Noms et icônes
 

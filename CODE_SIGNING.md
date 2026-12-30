@@ -4,7 +4,7 @@ RustApps is a Windows x64 application library. Its [source code](https://github.
 
 ## Status
 
-RustApps is preparing an application to the SignPath Foundation program. No existing release carries a SignPath Foundation signature. The repository blocks production packaging without a configured publisher certificate. The proposed attribution, applicable only to future releases signed under the program, is “Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).”
+RustApps currently distributes an unsigned Windows installer. No existing release carries a SignPath Foundation signature. Check the [release notes](https://github.com/devnsanchez/RustApps/releases/latest) and the [installation guide](README.en.md#install-rustapps) before installing. The certificate requirements below apply to the signed release channel.
 
 ## People and responsibilities
 

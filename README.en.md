@@ -1,0 +1,39 @@
+# <img src="assets/suite/rustapps.png" width="40" height="40" alt="" align="absmiddle"> RustApps
+
+[Français](README.md) · [Official site](https://devnsanchez.github.io/RustApps/en/#RustApps) · [Discussions](https://github.com/devnsanchez/RustApps/discussions) · [Report a bug](https://github.com/devnsanchez/RustApps/issues/new?template=bug.md) · [Contribute](CONTRIBUTING.md)
+
+RustApps brings nine Windows apps into one library. See which ones are installed, find a running session and check for updates.
+
+> **Windows x64** · [Release notes and installers](https://github.com/devnsanchez/RustApps/releases/latest)
+>
+> The installer described in the French guide is unsigned. Check the release notes and SHA-256 checksum before running it. A matching checksum alone does not establish publisher identity. If Windows warns you, stop and keep protection enabled.
+
+![Sample library with six apps installed and three running. The other three have an Install button.](docs/apercus/bibliotheque.png)
+
+## Install RustApps
+
+1. On the [official release page](https://github.com/devnsanchez/RustApps/releases/latest), find the Windows x64 MSI under **Assets**. Check the release notes for upgrade instructions.
+2. Before opening the installer, run `Get-FileHash -Algorithm SHA256 -LiteralPath 'path-to-your-downloaded-msi'` in PowerShell, replacing the example path with the file you saved. Compare all 64 characters with the published SHA-256 digest. Stop if the digest is missing, differs or Windows raises an alert.
+3. Run the verified MSI and open RustApps from the Start menu. Review the [two demos](https://devnsanchez.github.io/RustApps/en/#demos) to find installed apps and check for updates.
+
+## Read the update queue
+
+1. In **Mes applications** (My apps), choose **Ouvertes** (Open) to see which sessions are running.
+2. Select **Vérifier les mises à jour** (Check for updates). Checking the catalogue alone leaves your software unchanged.
+3. Review each proposed update. An active transfer can delay an update. Let it finish before closing the app.
+
+![Sample queue with RustFlix downloading, RustSteam waiting for a transfer and RustChrome showing a connection error](docs/apercus/mises-a-jour.png)
+
+In this example, **En attente** means RustSteam is waiting. **Échec** means the RustChrome check or update failed. Check the connection before retrying.
+
+## Requirements and limits
+
+The library uses Microsoft Edge WebView2. RustPilot handles updates for supported apps. New releases of RustCord, RustSteam and RustIfy are on hold. The [installation guide in French](docs/INSTALLATION.md) covers manual upgrades and file checks.
+
+## Give feedback without installing
+
+In the [sample queue](docs/apercus/mises-a-jour.png), how can you tell a delayed update from a failed one? [Share your answer in RustApps Discussions](https://github.com/devnsanchez/RustApps/discussions) and mention **RustApps**. English and French are both welcome.
+
+Check the version in the release notes before testing an upgrade. For a code change, see the [build instructions in French](README.md#recompiler-et-tester) and the [contribution guide](CONTRIBUTING.md).
+
+[Privacy](PRIVACY.md) · [Report a security issue privately](SECURITY.md) · [License](LICENSE)
