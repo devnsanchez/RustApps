@@ -2,6 +2,7 @@
 /Livraison/
 /PROMPT-*.md
 /target/
+/pilot/local/
 /update-out/
 /node_modules/
 /evidence/local/

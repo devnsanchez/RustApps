@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import updater as u
+import repair_rustapps as local
 import rustify_msi as reader
 
 
@@ -179,6 +180,81 @@ class NativeInstallerTests(unittest.TestCase):
             u.main()
         validate.assert_called_once()
         self.run.assert_called_once_with(u.PILOT, "list", "rustapps", "state")
+
+    def local_fixture(self):
+        base = self.prepare_missing_desktop()
+        for key in (u.BATCH_ENV, "RUSTPILOT_UPDATE_STARTUP", "RUSTAPPS_DATA", "RUSTPILOT_CLOSED_ONLY"):
+            u.os.environ.pop(key, None)
+        path = self.root / "RustApps-1.2.8-x64.msi"
+        path.write_bytes(b"fixture")
+        self.registration.return_value = self.msi.return_value = "1.2.7"
+        self.status.return_value = dict(running=False, installed=False, online=True)
+        self.enterContext(patch.object(u, "latest", side_effect=AssertionError("Accès réseau imprévu")))
+        self.enterContext(patch.object(u, "wait_for_exit", side_effect=AssertionError("Fermeture imprévue")))
+        self.enterContext(patch.object(u, "disk_version", return_value="1.2.8"))
+
+        def command(exe, *args, **kwargs):
+            if exe.name == "powershell.exe":
+                self.assertEqual(kwargs["env"], {"RP_INSTALLER": str(path)})
+                return "{" + u.MSI["rustapps"] + "}\n1.2.8"
+            self.assertEqual(exe.name, "msiexec.exe")
+            self.assertEqual(args, ("/i", path, "/qn", "/norestart", "REBOOT=ReallySuppress",
+                                    "MSIRESTARTMANAGERCONTROL=Disable"))
+            self.assertEqual(u.os.environ["RUSTPILOT_CLOSED_ONLY"], "1")
+            self.registration.return_value = self.msi.return_value = "1.2.8"
+            self.status.return_value["installed"] = True
+            (base / "RustApps.exe").write_bytes(b"new")
+        self.run.side_effect = command
+        return path, u.digest(path)
+
+    def test_local_repair_plan_confirmation_and_offline_receipt(self):
+        path, sha = self.local_fixture()
+        plan = local.main(["--plan-repair-msi", str(path), sha.upper()])
+        self.assertEqual((plan["action"], plan["current"], plan["version"], plan["sha256"]),
+                         ("updates.plan", "1.2.7", "1.2.8", sha))
+        self.assertFalse(plan["reopen"])
+        self.assertTrue(plan["closed_only"])
+        self.assertEqual(self.run.call_count, 1)
+        self.assertFalse((self.root / "rustapps/installed.json").exists())
+        result = local.main(["--repair-msi", str(path), sha, plan["confirm"]])
+        self.assertTrue(result["installed"])
+        self.assertFalse(result["running"])
+        self.assertFalse(result["reboot_required"])
+        receipt = json.loads((self.root / "rustapps/installed.json").read_text())
+        self.assertEqual((receipt["source"], receipt["commit"], receipt["published"],
+                          receipt["asset_sha256"]), ("local-msi", None, "", sha))
+
+    def test_local_repair_rejects_changes_to_file_confirmation_version_or_session(self):
+        path, sha = self.local_fixture()
+        token = local.repair(path, sha)["confirm"]
+        with patch.object(u, "install_native") as install:
+            with self.assertRaisesRegex(RuntimeError, "Confirmation"):
+                local.repair(path, sha, "invalid")
+            self.registration.return_value = self.msi.return_value = "1.2.6"
+            with self.assertRaisesRegex(RuntimeError, "Confirmation"):
+                local.repair(path, sha, token)
+            self.registration.return_value = self.msi.return_value = "1.2.7"
+            self.status.return_value["running"] = True
+            with self.assertRaisesRegex(RuntimeError, "fermé"):
+                local.repair(path, sha, token)
+            self.status.return_value["running"] = False
+            path.write_bytes(b"changed")
+            with self.assertRaisesRegex(RuntimeError, "modifié"):
+                local.repair(path, sha, token)
+            with self.assertRaisesRegex(RuntimeError, "Confirmation"):
+                local.repair(path, u.digest(path), token)
+            install.assert_not_called()
+
+    def test_local_repair_refuses_embedded_automatic_and_incomplete_commands(self):
+        path, sha = self.local_fixture()
+        with self.assertRaises(RuntimeError):
+            local.main(["--repair-msi", str(path), sha])
+        with patch.object(u, "FROZEN", True), self.assertRaises(RuntimeError):
+            local.repair(path, sha)
+        for name in (u.BATCH_ENV, "RUSTPILOT_UPDATE_STARTUP", "RUSTAPPS_DATA"):
+            with patch.dict(u.os.environ, {name: "1"}), self.assertRaises(RuntimeError):
+                local.repair(path, sha)
+        self.run.assert_not_called()
 
     def test_stale_receipt_after_restore_does_not_mask_a_verified_upgrade(self):
         for key in ("luma", "sillage", "chroma", "rustapps"):

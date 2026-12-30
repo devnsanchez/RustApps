@@ -168,7 +168,7 @@ class OfficialSuite(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Authenticode"):
                 u.native_update(plan, path.parent, report, threading.Event(), False)
             wait.assert_not_called()
-            self.command.side_effect = ["NotSigned", "{" + u.MSI["luma"] + "}\n1.0.0", "NotSigned", "wrong"]
+            self.command.side_effect = ["NotSigned", "{" + u.MSI["luma"] + "}\n" + plan["version"], "NotSigned", "wrong"]
             with self.assertRaisesRegex(RuntimeError, "Produit ou version"):
                 u.native_update(plan, path.parent, report, threading.Event(), False)
             wait.assert_called_once()

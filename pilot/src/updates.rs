@@ -25,6 +25,50 @@ pub fn original(app: &str) -> Reply {
     run_update(app, true, false, true)
 }
 
+fn development_command(script: &str, check: bool) -> Result<Command, String> {
+    if cfg!(feature = "embedded") {
+        return Err("Assistant manquant. Réinstallez RustApps.".into());
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let script = root.join("tools").join(script);
+    let config = std::fs::read_to_string(root.join("local/python-dir.txt"))
+        .map_err(|_| "Installation de l’assistant de mise à jour incomplète.")?;
+    let python = Path::new(config.trim()).join(if check { "python.exe" } else { "pythonw.exe" });
+    if !python.is_absolute() || !python.is_file() || !script.is_file() {
+        return Err("Installation de l’assistant de mise à jour incomplète.".into());
+    }
+    let mut command = Command::new(python);
+    command
+        .current_dir(root)
+        .args(["-I", "-B", "-X", "utf8"])
+        .arg(script);
+    Ok(command)
+}
+
+fn read_reply(cmd: &mut Command) -> Reply {
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
+}
+
+// Exclusivement depuis la CLI de développement, sans passer par le worker distribué.
+#[cfg(not(feature = "embedded"))]
+pub fn local_rustapps_msi(mode: &str, msi: &str, sha: &str, confirm: Option<&str>) -> Reply {
+    let mut cmd = development_command("repair_rustapps.py", true)?;
+    let package = std::path::absolute(msi).map_err(|e| e.to_string())?;
+    cmd.arg(mode)
+        .arg(package)
+        .arg(sha)
+        .stdin(Stdio::null())
+        .creation_flags(0x08000000);
+    if let Some(token) = confirm {
+        cmd.arg(token);
+    }
+    read_reply(&mut cmd)
+}
+
 fn run_update(app: &str, check: bool, install: bool, original: bool) -> Reply {
     // RustIfy expose son état et son lancement uniquement dans la CLI.
     if app != "rustify" && !APPS.contains(&app) {
@@ -53,24 +97,7 @@ fn run_update(app: &str, check: bool, install: bool, original: bool) -> Reply {
         command.current_dir(std::env::temp_dir());
         command
     } else {
-        if cfg!(feature = "embedded") {
-            return Err("Assistant manquant. Réinstallez RustApps.".into());
-        }
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let script = root.join("tools/updater.py");
-        let config = std::fs::read_to_string(root.join("local/python-dir.txt"))
-            .map_err(|_| "Installation de l’assistant de mise à jour incomplète.")?;
-        let python =
-            Path::new(config.trim()).join(if check { "python.exe" } else { "pythonw.exe" });
-        if !python.is_absolute() || !python.is_file() || !script.is_file() {
-            return Err("Installation de l’assistant de mise à jour incomplète.".into());
-        }
-        let mut command = Command::new(python);
-        command
-            .current_dir(root)
-            .args(["-I", "-B", "-X", "utf8"])
-            .arg(script);
-        command
+        development_command("updater.py", check)?
     };
     cmd.arg(app).stdin(Stdio::null()).creation_flags(0x08000000);
     if check {
@@ -81,11 +108,7 @@ fn run_update(app: &str, check: bool, install: bool, original: bool) -> Reply {
         } else {
             "--check"
         };
-        let out = cmd.arg(mode).output().map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
-        }
-        return serde_json::from_slice(&out.stdout).map_err(|e| e.to_string());
+        return read_reply(cmd.arg(mode));
     }
     let mut child = cmd
         .stdout(Stdio::null())
@@ -116,5 +139,39 @@ mod tests {
             assert!(protocol(url).is_err());
         }
         assert!(launch("../unknown", false).is_err());
+    }
+
+    #[test]
+    fn repair_is_never_an_app_action_or_url() {
+        for option in [
+            "--plan-repair-msi",
+            "--repair-msi",
+            "--plan-update-msi",
+            "--update-msi",
+        ] {
+            assert!(schema("rustapps", option).is_err());
+            assert!(protocol(&format!("rustpilot-update://rustapps/{option}")).is_err());
+            let args = ["update", "luma", option, "package", "sha"].map(String::from);
+            assert!(cli(&args).is_err());
+        }
+        for option in ["--repair-msi", "--update-msi"] {
+            let incomplete = ["update", "rustapps", option, "package", "sha"].map(String::from);
+            assert!(cli(&incomplete).is_err());
+        }
+    }
+
+    #[cfg(feature = "embedded")]
+    #[test]
+    fn repair_is_not_distributed() {
+        for operation in ["repair", "update"] {
+            let plan = format!("--plan-{operation}-msi");
+            let apply = format!("--{operation}-msi");
+            let planning = ["update", "rustapps", &plan, "package", "sha"].map(String::from);
+            let applying =
+                ["update", "rustapps", &apply, "package", "sha", "confirm"].map(String::from);
+            for args in [planning.as_slice(), applying.as_slice()] {
+                assert_eq!(cli(args), catalog("update"));
+            }
+        }
     }
 }

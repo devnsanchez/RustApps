@@ -12,13 +12,13 @@ RustApps réunit **neuf applications Windows** dans une bibliothèque. Depuis **
 
 *Bibliothèque de démonstration. Six applications sont installées et trois sont ouvertes. Le bouton **Lancer** apparaît sur les fiches des applications installées qui sont fermées.*
 
-**[RustApps 1.2.15 pour Windows x64](https://github.com/devnsanchez/RustApps/releases/latest)** permet de mettre à jour les applications depuis la bibliothèque. Son MSI est fourni sans signature Windows. Depuis la 1.2.10 ou la 1.2.14, prévoyez une mise à niveau manuelle. [Vérifiez le fichier avant de l’ouvrir](docs/INSTALLATION.md).
+**[RustApps pour Windows x64](https://github.com/devnsanchez/RustApps/releases/latest)** permet de mettre à jour les applications depuis la bibliothèque. Son MSI est fourni sans signature Windows. Depuis la 1.2.10 ou la 1.2.14, prévoyez une mise à niveau manuelle. [Vérifiez le fichier avant de l’ouvrir](docs/INSTALLATION.md).
 
 [Signaler un problème de sécurité](SECURITY.md) · [Licence MIT](LICENSE) · [Code signing policy](CODE_SIGNING.md) · [Confidentialité](PRIVACY.md) · [Composants tiers](THIRD_PARTY.md)
 
 ## Les neuf applications
 
-Le filtre **Stables** regroupe RustApps 1.2.15 et les versions 1.0.0 de RustChrome, RustCore Chroma, RustFlix, RustMeeter et RustSynapse. La diffusion de nouvelles versions de RustCord, RustSteam et RustIfy reste suspendue.
+Commencez par mettre à jour RustApps, puis relancez **Vérifier les mises à jour**. La [liste des installateurs reconnus](docs/INSTALLATION.md#paquets-admis-temporairement) précise les versions vérifiées. Les fiches **Services tiers** indiquent les restrictions applicables aux clients indépendants RustCord, RustSteam et RustIfy.
 
 | Application | À quoi sert-elle ? |
 | --- | --- |
@@ -106,7 +106,7 @@ RustApps contrôle sa propre version au démarrage. Il ouvre l’assistant uniqu
 
 Sélectionnez **Mettre à jour** sur une fiche ou **Tout mettre à jour** pour le lot affiché. Après vérification du paquet, RustPilot demande à l’application concernée de quitter dès qu’elle est au repos. Il réessaie si une lecture, un transfert, un mix ou une modification la retient. Après installation, il vérifie la version et tente de rouvrir l’application qu’il a fermée.
 
-Dans la 1.2.15, RustPilot accepte temporairement [huit paquets officiels non signés](docs/INSTALLATION.md#paquets-admis-temporairement) dont les empreintes SHA-256 sont intégrées à l’assistant. Une modification du fichier annule cette exception. Pour RustApps lui-même, le MSI doit être signé ou figurer dans le [registre de contrôle](docs/rustapps-msi-v1.txt) de la branche principale et réussir les contrôles de Microsoft Defender.
+Dans la 1.2.20, RustPilot accepte temporairement [les installateurs non signés de la suite](docs/INSTALLATION.md#paquets-admis-temporairement) dont les empreintes SHA-256 sont intégrées à l’assistant. Une modification du fichier annule cette exception. Pour RustApps lui-même, le MSI doit être signé ou figurer dans le [registre de contrôle](docs/rustapps-msi-v1.txt) de la branche principale et réussir les contrôles de Microsoft Defender.
 
 Si une session a changé ou si RustPilot ne peut pas vérifier son activité, l’installation attend. Le panneau précise quand quitter le navigateur, le client RustCord, un lecteur ou un aperçu. Les paquets tiers du mode avancé conservent leurs propres règles. Une action verrouillée peut être réactivée dans **Mode avancé → Pilotage Codex**.
 

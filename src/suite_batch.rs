@@ -230,7 +230,9 @@ fn automatic_job(row: &Value, enabled: bool, installed: bool, locked: bool) -> O
 fn native(id: &str, p: &Value) -> Result<Value> {
     if personal::withdrawn(id, p) {
         if id == "dorion" {
-            bail!("Conflit System.dll dans l’installateur RustCord. Recherchez la version 7.1.7 ou une version plus récente.");
+            bail!(
+                "Conflit System.dll dans l’installateur RustCord. Recherchez la version 7.1.7 ou une version plus récente."
+            );
         }
         bail!("Publication retirée pour vérification de sécurité.");
     }

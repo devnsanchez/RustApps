@@ -78,9 +78,15 @@ def installer_pattern(key):
         "rustmeeter": rf"RustMeeter-{ver}-windows-x64-setup\.exe",
         "sillage": rf"RustChrome-Setup-{ver}-x64\.exe",
         "dorion": rf"RustPilot-dorion-{ver}-windows-x64-setup\.exe",
+        "chroma": rf"RustPilot-chroma-{ver}-windows-x64(?:\.msi|-setup\.exe)",
         "rustapps": rf"RustApps-{ver}-x64\.msi",
         "rustify": rf"RustIfy-v{ver}-x86_64-pc-windows-msvc\.msi",
     }.get(key, rf"RustPilot-{key}-{ver}-windows-x64\.msi")
+
+
+def chroma_bundle(key, name):
+    # Le bundle installe toujours le MSI utilisateur avec son inscription HKCU.
+    return key == "chroma" and name.endswith("-setup.exe") and bool(re.fullmatch(installer_pattern(key), name))
 
 
 def registration(key, field=None):
@@ -222,10 +228,11 @@ def obsolete_setup(key, name):
 class InstallerError(RuntimeError):
     """Diagnostic partageable. La sortie de l'installateur reste privée."""
 
-    def __init__(self, key, code, *, windows=False):
+    def __init__(self, key, code, *, windows=False, bundle=False):
         self.code = code
         self.windows = windows
-        self.msi = not windows and key in MSI
+        self.bundle = bundle and not windows
+        self.msi = not windows and not bundle and key in MSI
         if windows:
             hints = {
                 2: "Fichier introuvable. Vérifiez l’historique de protection et relancez la recherche.",
@@ -278,7 +285,8 @@ def run(*args, cwd=LOCAL if FROZEN else ROOT, timeout=90, env=None, installer=No
         raise
     if proc.returncode:
         if installer:
-            raise InstallerError(installer, proc.returncode) from None
+            bundle = chroma_bundle(installer, Path(args[0]).name)
+            raise InstallerError(installer, proc.returncode, bundle=bundle) from None
         detail = (proc.stderr or proc.stdout).decode("utf-8", "replace").strip()
         label = f"{Path(args[0]).name} ({proc.returncode})"
         raise RuntimeError(f"{label} — {detail[-700:]}" if detail else f"{label} sans précision.")
@@ -451,7 +459,8 @@ def public_release(key):
     for row in re.findall(r"<li\b[^>]*>(.*?)</li>", listing, re.S):
         links = re.findall(r'<a\b[^>]*\bhref="([^"]+)"', row)
         extensions = (".msi", "/checksums.txt") if key == "rustify" else (".zip", ".exe", ".msi")
-        packages = [link for link in links if link.endswith(extensions) and "/download/" in link]
+        packages = [link for link in links if "/download/" in link and
+                    (link.lower() if key == "chroma" else link).endswith(extensions)]
         if not packages:
             continue
         require(len(links) == 1 and packages[0].startswith(prefix), "Origine du paquet non conforme.")
@@ -589,6 +598,9 @@ def release(key, data):
         pattern = rf"RustPilot-{key}-(\d+\.\d+\.\d+(?:-rc\d+)?)-windows-x64\.zip"
     if len(data["assets"]) == 1 and obsolete_setup(key, data["assets"][0]["name"]):
         return None  # Ancien installateur. Ne pas réintroduire l’ancien moteur.
+    if key == "chroma":
+        packages = [a for a in data["assets"] if a["name"].lower().endswith((".msi", ".exe", ".zip"))]
+        require(len(packages) == 1, "Installateur Windows absent ou ambigu.")
     native = [a for a in data["assets"] if re.fullmatch(installer_pattern(key), a["name"])]
     if key == "rustify" or (native and not any(a["name"].endswith(".zip") for a in data["assets"])):
         require(len(native) == 1, "Installateur Windows absent ou ambigu.")
@@ -1250,6 +1262,8 @@ def wait_for_exit(plan, report, cancel, batch):
     """Attendre sans toucher aux sessions ouvertes ou remplacées après l'accord."""
     key = plan["app"]
     pid = plan.get("close_pid", 0) if plan["running"] else 0
+    if chroma_bundle(key, plan.get("asset", "")):
+        pid = 0  # Attendre la fermeture manuelle, sans envoyer de demande de fermeture.
     info = status(key)
     if os.environ.get("RUSTPILOT_CLOSED_ONLY") == "1":
         require(not info["running"], "Session ouverte. Installation annulée.")
@@ -1351,21 +1365,21 @@ class OfficialInstaller:
 # signée. Aucun certificat, dépôt, fichier ou paramètre local ne les étend.
 OFFICIAL_INSTALLERS = {
     "rustify": OfficialInstaller(
-        "RustIfy", "v0.19.6", "0.19.6",
-        "RustIfy-v0.19.6-x86_64-pc-windows-msvc.msi", 22429853,
-        "ef0814e7e63e088fc1acb77628d3ac3906aec8c771c3a3fc0e38d39ee50566e1"),
+        "RustIfy", "v1.0.0", "1.0.0",
+        "RustIfy-v1.0.0-x86_64-pc-windows-msvc.msi", 20406427,
+        "3ca7330f6e01599aed1401309652a3252f539332e34586d080cbae9bc72f0589"),
     "aurora": OfficialInstaller(
-        "RustSteam", "windows-95c7cc79b870a3903e631cc70ae93dc8a5a989a7", "1.0.7",
-        "RustPilot-aurora-1.0.7-windows-x64.msi", 23961600,
-        "e28079661590eea5005e08d75e14ac272ef081d713d54bbd87e2c5c74d7a7eca"),
+        "RustSteam", "windows-be9f86c2b53d3163488bd6619cf98cca76502bd6", "1.0.9",
+        "RustPilot-aurora-1.0.9-windows-x64.msi", 24064000,
+        "bb3a5fd1654c4101dcfd31cdbd215613ef78729181646c780569eb87d844a3c8"),
     "dorion": OfficialInstaller(
-        "RustCord", "windows-3ad2444c7aa01e6f12398c1e6d08d388aa628776", "7.1.8",
-        "RustPilot-dorion-7.1.8-windows-x64-setup.exe", 5249489,
-        "565b8e55bbf7858aeba46a9c88a3725b0d7f5cc97a46135bca822a1ec45a13f7"),
+        "RustCord", "windows-d77ac29d6a6b782458a90db649afe1b118cde0f8", "7.1.14",
+        "RustPilot-dorion-7.1.14-windows-x64-setup.exe", 5258285,
+        "aa86a461557cb37762d61c661f5a088a42373403811a608c3c7b075b0c19bd55"),
     "luma": OfficialInstaller(
-        "RustFlix", "windows-0968f5cf57ebe69d8669c900404251d714be1cb9", "1.0.0",
-        "RustPilot-luma-1.0.0-windows-x64.msi", 49852416,
-        "deba8b886ac853b232b094f479fd6c598c5e3ff163fefd2f8f675dec6e3628e3"),
+        "RustFlix", "windows-4098fe4d684a0ba1c5cf9072c502ab3728d21eb0", "1.1.1",
+        "RustPilot-luma-1.1.1-windows-x64.msi", 49864704,
+        "bdb04d9c335bffdc5a80839612bbbfcda237f4f6e47d75c6fcecc6712a7eebe9"),
     "rustmeeter": OfficialInstaller(
         "RustMeeter", "v1.0.0", "1.0.0",
         "RustMeeter-1.0.0-windows-x64-setup.exe", 2959405,
@@ -1379,10 +1393,18 @@ OFFICIAL_INSTALLERS = {
         "RustPilot-rustsynapse-1.0.0-windows-x64.msi", 4407296,
         "feeafbeff42376c375195072b67feec4e010fabd85013bde990791dc56fcce0f"),
     "sillage": OfficialInstaller(
-        "RustChrome", "windows-6b6d5ddec31ce41181fa0ca703842b8812dbf0c4", "1.0.0",
-        "RustChrome-Setup-1.0.0-x64.exe", 213757753,
-        "b3590d1dfbb48c5219079cb500591e8d66e8e8aaae1826922e4d3f0e7641f650"),
+        "RustChrome", "windows-27f43cab4821abfc2d0e88bb0d8696bf163befa2", "1.0.1",
+        "RustChrome-Setup-1.0.1-x64.exe", 213756950,
+        "2d223749d598c9c3be52c706a23120e97e39d3d9ebde5861ad6364031bb4b504"),
 }
+
+
+# Transition contrôlée pour ce bundle uniquement. Le MSI 1.0.0 reste
+# épinglé séparément pour les installations historiques.
+OFFICIAL_CHROMA_BUNDLE = OfficialInstaller(
+    "RustCore-Chroma", "windows-f449c0abab8ff3e60d38d616652cab0b567b8548", "1.0.5",
+    "RustPilot-chroma-1.0.5-windows-x64-setup.exe", 3517518,
+    "9365c0534672d0ef8b0c4ef46f21076c8fff0654ce915620cde73c25f31a1710")
 
 
 def system_powershell():
@@ -1404,7 +1426,7 @@ def installed_suite_worker():
 
 def verify_official_installer(plan, path):
     key = plan["app"]
-    package = OFFICIAL_INSTALLERS.get(key)
+    package = OFFICIAL_CHROMA_BUNDLE if chroma_bundle(key, path.name) else OFFICIAL_INSTALLERS.get(key)
     require(FROZEN and package and package.matches(plan, path),
             "Paquet non signé hors de la liste des publications officielles autorisées.")
     worker = installed_suite_worker()
@@ -1424,8 +1446,9 @@ def verify_suite_publisher(plan, path):
     require(key in SUITE_SIGNED_FROM and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version),
             "Produit ou version inconnus.")
     check_installer_release(key, version, plan.get("sha256"))
+    bundle = chroma_bundle(key, path.name)
     # Uniquement pour la maintenance des anciennes installations de développement.
-    if (not FROZEN and tuple(map(int, version.split("."))) < SUITE_SIGNED_FROM[key]
+    if (not bundle and not FROZEN and tuple(map(int, version.split("."))) < SUITE_SIGNED_FROM[key]
             and (key not in OFFICIAL_INSTALLERS or version != OFFICIAL_INSTALLERS[key].version)):
         return
     check = r"""
@@ -1463,7 +1486,7 @@ if ($pin -ceq 'NotSigned') { 'NotSigned' } else { 'OK' }
                      env={"RP_INSTALLER": str(path), **reference})
     except (RuntimeError, OSError, subprocess.SubprocessError):
         result = ""
-    if result == "NotSigned":
+    if result == "NotSigned" and (not bundle or OFFICIAL_CHROMA_BUNDLE.matches(plan, path)):
         verify_official_installer(plan, path)
         return "NotSigned"
     require(result == "OK", "Installation suspendue. Signature Authenticode, horodatage "
@@ -1483,7 +1506,17 @@ def validate_installer(plan, path):
 
 
 def verify_native_identity(key, version, path):
-    if key in MSI:
+    bundle = chroma_bundle(key, path.name)
+    if bundle:
+        command = r"""
+$ErrorActionPreference = 'Stop'
+$info = (Get-Item -LiteralPath $env:RP_INSTALLER).VersionInfo
+$info.ProductName
+$info.CompanyName
+$info.ProductVersion
+"""
+        expected = [APPS[key].title, "RustCore", version]
+    elif key in MSI:
         command = r"""
 $ErrorActionPreference = 'Stop'
 $installer = New-Object -ComObject WindowsInstaller.Installer
@@ -1502,6 +1535,8 @@ foreach ($field in 'UpgradeCode', 'ProductVersion') {
     values = run(system_powershell(),
                  "-NoProfile", "-NonInteractive", "-Command", command,
                  env={"RP_INSTALLER": str(path)}).splitlines()
+    if bundle and values and values[-1] == version + ".0":
+        values[-1] = version
     require(values == expected, "Produit ou version du programme d’installation incorrects.")
 
 
@@ -1584,6 +1619,8 @@ def launch_installer(plan, path, registered, *, reviewed_msi=None):
             "REBOOT=ReallySuppress", "MSIRESTARTMANAGERCONTROL=Disable", timeout=900, installer=key)
     elif key == "rustapps" and plan["before"] and registered:
         rustapps_msi(path, apply=True)
+    elif chroma_bundle(key, path.name):
+        run(path, "/quiet", "/norestart", cwd=path.parent, timeout=900, installer=key)
     elif key in MSI:
         run(Path(os.environ["SystemRoot"]) / "System32/msiexec.exe", "/i", path, "/qn",
             "/norestart", "REBOOT=ReallySuppress", "MSIRESTARTMANAGERCONTROL=Disable", timeout=900,
@@ -1621,7 +1658,7 @@ def install_native(plan, path, *, cancel=None, report=None, proof=None):
                 program = launch_installer(plan, path, registered)
             break
         except InstallerError as error:
-            if error.msi and error.code == 3010:
+            if (error.msi or error.bundle) and error.code == 3010:
                 reboot = True
                 program = program_path(key)
                 break

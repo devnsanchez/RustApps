@@ -360,6 +360,22 @@ fn cli(args: &[String]) -> Reply {
         [a, b, mode] if a == "update" && mode == "--original" => updates::original(b),
         [a, b, mode] if a == "update" && mode == "--check" => updates::launch(b, true),
         [a, b, mode] if a == "update" && mode == "--install-closed" => updates::install_closed(b),
+        #[cfg(not(feature = "embedded"))]
+        [a, b, mode, msi, sha]
+            if a == "update"
+                && b == "rustapps"
+                && matches!(mode.as_str(), "--plan-repair-msi" | "--plan-update-msi") =>
+        {
+            updates::local_rustapps_msi(mode, msi, sha, None)
+        }
+        #[cfg(not(feature = "embedded"))]
+        [a, b, mode, msi, sha, confirm]
+            if a == "update"
+                && b == "rustapps"
+                && matches!(mode.as_str(), "--repair-msi" | "--update-msi") =>
+        {
+            updates::local_rustapps_msi(mode, msi, sha, Some(confirm))
+        }
         [a, url] if a == "update-url" => updates::launch(updates::protocol(url)?, false),
         [a] if a == "status" || a == "apps" => apps(),
         [a, b] if a == "status" && b == "--suite" => {
@@ -386,6 +402,10 @@ fn main() {
         println!(
             "RustPilot — RustMeeter, RustFlix, RustChrome, RustSynapse, RustSteam, RustApps, RustCord et RustCore Chroma\n  rustpilot status [appli]\n  rustpilot start <appli>\n  rustpilot start rustmeeter --autostart\n  rustpilot list <appli> [action]\n  rustpilot update <appli> [--check | --install-closed]\n  rustpilot <appli> <action> [nom=valeur ... | JSON | -]\n  rustpilot rustmeeter mix.get\n  rustpilot rustmeeter mix.set input=1 mute=true\n  rustpilot mcp [--full]\nIdentifiants : {}",
             APPS.join(", ")
+        );
+        #[cfg(not(feature = "embedded"))]
+        println!(
+            "Maintenance locale de développement, installation uniquement avec RustApps fermé\n  rustpilot update rustapps --plan-repair-msi <MSI> <SHA256>\n  rustpilot update rustapps --repair-msi <MSI> <SHA256> <confirmation>\n  rustpilot update rustapps --plan-update-msi <MSI> <SHA256>\n  rustpilot update rustapps --update-msi <MSI> <SHA256> <confirmation>"
         );
         return;
     }

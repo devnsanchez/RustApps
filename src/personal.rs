@@ -8,6 +8,7 @@ use std::{io::Read, time::Duration};
 const OWNER: &str = "devnsanchez";
 const MAX_RESPONSE: u64 = 2 << 20;
 const MAX_PACKAGE: u64 = 1024 << 20;
+const CHROMA_SETUP: &str = "-windows-x64-setup.exe";
 
 pub(crate) fn is_suite_repo(slug: &str) -> bool {
     slug.split_once('/').is_some_and(|(owner, name)| {
@@ -84,6 +85,29 @@ fn asset(repo: &str, release: &Value, matches: impl Fn(&str) -> bool) -> Result<
     Ok(json!({"asset":name, "url":url, "size":size, "sha256":sha256, "tag":tag}))
 }
 
+// Match the updater's release selection. Keep the old standalone ZIP readable
+// without picking a package from a mixed or ambiguous release.
+fn chroma_suffix(assets: &Value) -> Result<&'static str> {
+    let mut installers = crate::rows(assets).iter().filter_map(|file| {
+        let (_, ext) = file["name"].as_str()?.rsplit_once('.')?;
+        if ext.eq_ignore_ascii_case("exe") {
+            Some(CHROMA_SETUP)
+        } else if ext.eq_ignore_ascii_case("msi") {
+            Some("-windows-x64.msi")
+        } else if ext.eq_ignore_ascii_case("zip") {
+            Some("-windows-x64.zip")
+        } else {
+            None
+        }
+    });
+    let suffix = installers.next().context("Paquet Chroma introuvable.")?;
+    ensure!(
+        installers.next().is_none(),
+        "Plusieurs paquets Chroma dans la publication."
+    );
+    Ok(suffix)
+}
+
 fn select(id: &str, publications: &[Value]) -> Result<Value> {
     let repo = pilot::repository(id)?;
     // GitHub orders releases by their commit time. A manual Luma v0.3.x
@@ -112,6 +136,7 @@ fn select(id: &str, publications: &[Value]) -> Result<Value> {
             ("RustMeeter-", "-windows-x64.zip"),
         ],
         "rustapps" => &[("RustApps-", "-x64.msi"), (&prefix, "-windows-x64.zip")],
+        "chroma" => &[(&prefix, chroma_suffix(&latest["assets"])?)],
         "dorion" => &[
             (&prefix, "-windows-x64-setup.exe"),
             (&prefix, "-windows-x64.zip"),
@@ -226,6 +251,9 @@ pub(crate) fn release_metadata(id: &str, info: &Value) -> bool {
     }
     let version = info["version"].as_str().unwrap_or_default();
     let expected = match id {
+        "chroma" if info["asset"].as_str().is_some_and(|s| s.ends_with(".exe")) => {
+            format!("RustPilot-chroma-{version}{CHROMA_SETUP}")
+        }
         "chroma" | "luma" => format!("RustPilot-{id}-{version}-windows-x64.msi"),
         "sillage" => format!("RustChrome-Setup-{version}-x64.exe"),
         _ => return true,
@@ -359,6 +387,12 @@ mod tests {
                 "ChromaApps",
                 "RustPilot-chroma-1.0.1-windows-x64.msi",
             ),
+            (
+                "chroma",
+                "RustCore-Chroma",
+                "ChromaApps",
+                "RustPilot-chroma-1.0.1-windows-x64-setup.exe",
+            ),
         ] {
             assert_eq!(pilot::repository(id)?, repo);
             assert!(is_suite_repo(&format!("{OWNER}/{repo}")));
@@ -392,6 +426,43 @@ mod tests {
                 plan["url"] = json!(url);
                 assert!(!pilot_origin(id, &plan));
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn chroma_requires_one_known_native_installer() -> Result<()> {
+        let tag = format!("windows-{}", "a".repeat(40));
+        let release = |name| publication("RustCore-Chroma", &tag, name, &"1".repeat(64));
+        let setup = "RustPilot-chroma-1.0.1-windows-x64-setup.exe";
+        let with_extra = |extra: Value| {
+            let mut item = release(setup);
+            item["assets"]
+                .as_array_mut()
+                .unwrap()
+                .push(extra["assets"][0].clone());
+            item
+        };
+        assert!(select("chroma", &[with_extra(windows("chroma", "1.0.1"))]).is_err());
+        let mut cached = select("chroma", &[with_extra(release("checksums.txt"))])?;
+        cached.as_object_mut().unwrap().remove("url");
+        assert!(release_metadata("chroma", &cached));
+        for extra in [
+            setup,
+            "RustPilot-chroma-1.0.1-windows-x64.msi",
+            "service.msi",
+        ] {
+            assert!(select("chroma", &[with_extra(release(extra))]).is_err());
+        }
+        for bad in [
+            "RustPilot-chroma-1.0.1-windows-x64.exe",
+            "RustPilot-chroma-1.0.1-windows-arm64-setup.exe",
+            "RustPilot-chroma-1.0.1-beta-windows-x64-setup.exe",
+            "RustPilot-luma-1.0.1-windows-x64-setup.exe",
+        ] {
+            assert!(select("chroma", &[release(bad)]).is_err());
+            cached["asset"] = json!(bad);
+            assert!(!release_metadata("chroma", &cached));
         }
         Ok(())
     }

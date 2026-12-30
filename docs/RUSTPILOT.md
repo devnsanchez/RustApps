@@ -1,6 +1,19 @@
 # RustApps et le pilote RustPilot
 
-Sur le poste de développement, le pilote installé reconnaît désormais RustApps. Commencez par `rustpilot status`, `rustpilot list rustapps`, puis par exemple `rustpilot rustapps apps.list rust=true`. Le pilote recherche la paire d’exécutables dans le dossier installé, puis dans `dist` et dans `target\release`. Un processus MCP démarré avant la mise à jour conserve son ancien catalogue jusqu’à sa prochaine ouverture. L’intégration distincte `rustapps-cli.exe mcp` fonctionne aussi sans le pilote des autres applications.
+Commencez par `rustpilot status`, `rustpilot list rustapps`, puis par exemple `rustpilot rustapps apps.list rust=true`. Le pilote recherche la paire d’exécutables dans le dossier installé. Seuls les tests avec `RUSTAPPS_DATA` peuvent utiliser `dist` ou `target\release`. Un processus MCP démarré avant la mise à jour conserve son ancien catalogue jusqu’à sa prochaine ouverture. L’intégration distincte `rustapps-cli.exe mcp` fonctionne aussi sans le pilote des autres applications.
+
+## Réparer une installation incomplète
+
+Si `installed=false` et `online=true`, la CLI peut encore répondre alors que `RustApps.exe` manque. Vérifiez le dossier installé et l’historique de protection Windows. Conservez les fichiers signalés en quarantaine. Le raccourci Démarrer doit cibler `%LOCALAPPDATA%\Programs\RustApps\RustApps.exe` sans argument.
+
+La CLI de développement du sous-dossier `pilot` peut réparer une inscription MSI existante avec un MSI local de version strictement supérieure. Elle requiert le chemin absolu du dossier de Python dans `pilot/local/python-dir.txt`. Ce mode reste hors du serveur MCP et du pilote distribué.
+
+1. Vérifiez le [MSI et les sept fichiers extraits](INSTALLATION.md#vérifier-la-distribution). Ne poursuivez pas en cas d’alerte.
+2. Utilisez `rustpilot update rustapps --plan-repair-msi <MSI> <SHA256>` avec la CLI de développement. Vérifiez le produit, les deux versions, le chemin, l’empreinte et la fermeture de RustApps.
+3. Après accord sur ce plan, utilisez `rustpilot update rustapps --repair-msi <MSI> <SHA256> <confirmation>` avec le champ `confirm` du plan. Toute modification du plan invalide cette confirmation. Le reçu indique `source=local-msi`.
+4. Relisez `rustpilot status rustapps`, `rustpilot list rustapps state` et `rustpilot rustapps state`. Contrôlez les fichiers et les raccourcis. Le profil reste en place et la réparation ne rouvre aucune application.
+
+Pour une installation complète, utilisez `rustpilot update rustapps --plan-update-msi <MSI> <SHA256>` avec cette même CLI de développement. Le plan est consultable quand la bibliothèque est ouverte. Une fois le plan approuvé et la session fermée naturellement, `rustpilot update rustapps --update-msi <MSI> <SHA256> <confirmation>` vérifie de nouveau le paquet, les versions et les sept fichiers locaux. Le pilote refuse une installation modifiée ou en cours d’utilisation.
 
 ## Compatibilité avec l’ancien pilote à cinq applications
 

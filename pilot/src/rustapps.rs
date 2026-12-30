@@ -99,7 +99,6 @@ mod tests {
     #[test]
     #[ignore = "Réservé au contrôle du MSI sur le poste Windows jetable"]
     fn isolated_msi_diagnostic() {
-        use std::os::windows::process::CommandExt;
         assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
         assert_eq!(
             std::env::var("RUNNER_ENVIRONMENT").as_deref(),
@@ -107,15 +106,40 @@ mod tests {
         );
         assert!(std::env::var_os("RUSTAPPS_DATA").is_none());
         let exe = crate::path("rustapps").unwrap();
-        let state = status(&exe).unwrap();
+        let temp = PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap());
+        diagnostic(&exe, &temp);
+    }
+
+    #[test]
+    #[ignore = "Vérifier le MSI et ses fichiers avant le diagnostic local sans affichage"]
+    fn isolated_candidate_diagnostic() {
+        let target = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("target");
+        let candidate = PathBuf::from(std::env::var_os("RUSTAPPS_TEST_DIR").unwrap())
+            .canonicalize()
+            .unwrap();
+        // Restrict local runs to the checked build or the exact MSI directory.
+        let installed =
+            PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()).join(r"Programs\RustApps");
+        assert!(
+            candidate.starts_with(target.canonicalize().unwrap())
+                || installed.canonicalize().as_ref().ok() == Some(&candidate)
+        );
+        diagnostic(&candidate.join("RustApps.exe"), &target);
+    }
+
+    fn diagnostic(exe: &Path, temp: &Path) {
+        use std::os::windows::process::CommandExt;
+        let state = status(exe).unwrap();
         assert_eq!(state["installed"], true);
         assert_eq!(state["running"], false);
         assert_eq!(state["online"], true);
-        check_contract(&exe, "state").unwrap();
-        let root = PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
-            .join(format!("rustapps-diagnostic-{}", std::process::id()));
+        check_contract(exe, "state").unwrap();
+        let root = temp.join(format!("rustapps-diagnostic-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
-        let mut process = Command::new(&exe)
+        let mut process = Command::new(exe)
             .arg("--diagnostic")
             .env("RUSTAPPS_DATA", &root)
             .current_dir(exe.parent().unwrap())
@@ -131,7 +155,12 @@ mod tests {
                 assert!(result.success());
                 break;
             }
-            assert!(start.elapsed() < Duration::from_secs(130));
+            if start.elapsed() >= Duration::from_secs(130) {
+                // Only this disposable test child, never a user's session.
+                process.kill().unwrap();
+                process.wait().unwrap();
+                panic!("Le diagnostic isolé n’a pas répondu.");
+            }
             thread::sleep(Duration::from_millis(250));
         }
         assert!(!root.join("diagnostic.error.json").exists());

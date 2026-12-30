@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Banc manuel pour le seul brouillon non signé de RustApps 1.2.15.
+# Banc manuel pour le seul brouillon non signé de RustApps 1.2.20.
 # Aucun réglage de sécurité, aucune publication et aucun poste local.
 [CmdletBinding()]
 param()
@@ -22,13 +22,13 @@ $registry = 'HKCU:\Software\RustApps\Installer'
 if ((Test-Path -LiteralPath $installDir) -or (Test-Path -LiteralPath $profileDir) -or
     (Test-Path -LiteralPath $registry)) { throw 'Poste déjà utilisé.' }
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-if ($version -cne '1.2.15' -or $env:EXPECTED -in @(
+if ($version -cne '1.2.20' -or $env:EXPECTED -in @(
         '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
         'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
         'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
         '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
     )) { throw 'Version ou empreinte non admissible.' }
-$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.15-x64.msi'
+$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.20-x64.msi'
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
 $fresh = $env:BASELINE -ceq 'fresh'
 switch -CaseSensitive -Exact ($env:BASELINE) {
@@ -44,6 +44,10 @@ switch -CaseSensitive -Exact ($env:BASELINE) {
     '1.2.14' {
         $baselineHash = 'cd5a2023b5eeabbaeccd762ce5505f6122be14ee653e1b9caf474b4f1252a4ca'
         $baselineRevision = 'c8a893f3b27841f93a95984e66c9d2e9c9de87f8'
+    }
+    '1.2.15' {
+        $baselineHash = '14a645da41aeac4fb5c19908ed20edd8805be24fd983a6db5278c4a1b6ef4e0c'
+        $baselineRevision = '41a28ec87fe4912e2bd4b1c5b9a68dd24727a1f9'
     }
     default { throw 'Version de départ inconnue.' }
 }
@@ -199,7 +203,7 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
         PilotNotices='RustPilot\Python-Tcl-Tk.txt'
     }
     $webview = 'RustPilot\MicrosoftEdgeWebview2Setup.exe'
-    if ($ExpectedVersion -in '1.2.14', $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
+    if ($ExpectedVersion -in '1.2.14', '1.2.15', $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
     else { $files.WebViewInstaller = $webview }
     $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
     try {
@@ -267,19 +271,19 @@ if ($fresh -and (Test-Path -LiteralPath $marker)) { throw 'Fichier inattendu dan
 # une seule fois chaque paquet de la suite, sans demander d'installation.
 $packages = [ordered]@{
     aurora = @{
-        baseline='fresh'; repo='RustSteam'; version='1.0.7'; tag='windows-95c7cc79b870a3903e631cc70ae93dc8a5a989a7'
-        asset='RustPilot-aurora-1.0.7-windows-x64.msi'; size=23961600
-        sha256='e28079661590eea5005e08d75e14ac272ef081d713d54bbd87e2c5c74d7a7eca'
+        baseline='fresh'; repo='RustSteam'; version='1.0.9'; tag='windows-be9f86c2b53d3163488bd6619cf98cca76502bd6'
+        asset='RustPilot-aurora-1.0.9-windows-x64.msi'; size=24064000
+        sha256='bb3a5fd1654c4101dcfd31cdbd215613ef78729181646c780569eb87d844a3c8'
     }
     rustify = @{
-        baseline='fresh'; repo='RustIfy'; version='0.19.6'; tag='v0.19.6'
-        asset='RustIfy-v0.19.6-x86_64-pc-windows-msvc.msi'; size=22429853
-        sha256='ef0814e7e63e088fc1acb77628d3ac3906aec8c771c3a3fc0e38d39ee50566e1'
+        baseline='fresh'; repo='RustIfy'; version='1.0.0'; tag='v1.0.0'
+        asset='RustIfy-v1.0.0-x86_64-pc-windows-msvc.msi'; size=20406427
+        sha256='3ca7330f6e01599aed1401309652a3252f539332e34586d080cbae9bc72f0589'
     }
     dorion = @{
-        baseline='fresh'; repo='RustCord'; version='7.1.8'; tag='windows-3ad2444c7aa01e6f12398c1e6d08d388aa628776'
-        asset='RustPilot-dorion-7.1.8-windows-x64-setup.exe'; size=5249489
-        sha256='565b8e55bbf7858aeba46a9c88a3725b0d7f5cc97a46135bca822a1ec45a13f7'
+        baseline='fresh'; repo='RustCord'; version='7.1.14'; tag='windows-d77ac29d6a6b782458a90db649afe1b118cde0f8'
+        asset='RustPilot-dorion-7.1.14-windows-x64-setup.exe'; size=5258285
+        sha256='aa86a461557cb37762d61c661f5a088a42373403811a608c3c7b075b0c19bd55'
     }
     rustmeeter = @{
         baseline='1.2.1'; repo='RustMeeter'; version='1.0.0'; tag='v1.0.0'
@@ -292,19 +296,19 @@ $packages = [ordered]@{
         sha256='feeafbeff42376c375195072b67feec4e010fabd85013bde990791dc56fcce0f'
     }
     luma = @{
-        baseline='1.2.9'; repo='RustFlix'; version='1.0.0'; tag='windows-0968f5cf57ebe69d8669c900404251d714be1cb9'
-        asset='RustPilot-luma-1.0.0-windows-x64.msi'; size=49852416
-        sha256='deba8b886ac853b232b094f479fd6c598c5e3ff163fefd2f8f675dec6e3628e3'
+        baseline='1.2.9'; repo='RustFlix'; version='1.1.1'; tag='windows-4098fe4d684a0ba1c5cf9072c502ab3728d21eb0'
+        asset='RustPilot-luma-1.1.1-windows-x64.msi'; size=49864704
+        sha256='bdb04d9c335bffdc5a80839612bbbfcda237f4f6e47d75c6fcecc6712a7eebe9'
     }
     chroma = @{
-        baseline='1.2.9'; repo='RustCore-Chroma'; version='1.0.0'; tag='windows-3b91e319171230ee85fa0b86dab07e6c411822a3'
-        asset='RustPilot-chroma-1.0.0-windows-x64.msi'; size=2019328
-        sha256='3a38451719788c7ce87eb6178f2ccb818c91144e6c46b5380b2f90a794995935'
+        baseline='1.2.14'; repo='RustCore-Chroma'; version='1.0.5'; tag='windows-f449c0abab8ff3e60d38d616652cab0b567b8548'
+        asset='RustPilot-chroma-1.0.5-windows-x64-setup.exe'; size=3517518
+        sha256='9365c0534672d0ef8b0c4ef46f21076c8fff0654ce915620cde73c25f31a1710'
     }
     sillage = @{
-        baseline='1.2.14'; repo='RustChrome'; version='1.0.0'; tag='windows-6b6d5ddec31ce41181fa0ca703842b8812dbf0c4'
-        asset='RustChrome-Setup-1.0.0-x64.exe'; size=213757753
-        sha256='b3590d1dfbb48c5219079cb500591e8d66e8e8aaae1826922e4d3f0e7641f650'
+        baseline='1.2.15'; repo='RustChrome'; version='1.0.1'; tag='windows-27f43cab4821abfc2d0e88bb0d8696bf163befa2'
+        asset='RustChrome-Setup-1.0.1-x64.exe'; size=213756950
+        sha256='2d223749d598c9c3be52c706a23120e97e39d3d9ebde5861ad6364031bb4b504'
     }
 }
 function Assert-OfficialOffer([string]$Id, $Result) {
