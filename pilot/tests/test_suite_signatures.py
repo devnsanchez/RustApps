@@ -101,6 +101,26 @@ class OfficialSuite(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     u.release(key, dict(published, prerelease=True))
 
+    def test_rustmeeter_native_with_checksum_sidecar_requires_the_exact_exe(self):
+        plan = self.plan("rustmeeter")
+        asset = dict(name=plan["asset"], size=plan["size"], state="uploaded",
+                     digest="sha256:" + plan["sha256"], browser_download_url=plan["url"])
+        sums = dict(asset, name="SHA256SUMS.txt", size=128,
+                    browser_download_url=plan["url"].replace(plan["asset"], "SHA256SUMS.txt"))
+        published = dict(draft=False, prerelease=False, assets=[sums, asset],
+                         tag_name=plan["tag"], published_at="2026-12-30T00:00:00Z")
+        path = self.root / plan["asset"]
+        pin = u.OFFICIAL_INSTALLERS["rustmeeter"]
+
+        def accepted():
+            offer = u.release("rustmeeter", published)
+            self.assertTrue(offer["native"])
+            return pin.matches(dict(app="rustmeeter", repo=pin.repo, **offer), path)
+
+        self.assertTrue(accepted())
+        asset["digest"] = "sha256:" + "f" * 64
+        self.assertFalse(accepted())
+
     def test_refus_si_un_seul_champ_change(self):
         for key in u.OFFICIAL_INSTALLERS:
             plan = self.plan(key)
