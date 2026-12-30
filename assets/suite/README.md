@@ -7,9 +7,9 @@ Chaque fichier PNG porte le nom de son produit. Dans `src/main.rs`, la fonction
 | --- | --- | --- | --- |
 | `ruststeam.png` | RustSteam | Catalogue public, fiche `aurora` | 128 × 128 |
 | `rustcorechroma.png` | RustCore Chroma | Catalogue public, fiche `chroma` | 128 × 128 |
-| `rustflix.png` | RustFlix | Catalogue public, fiche `luma` | 128 × 128 |
+| `rustflix.png` | RustFlix | Miniature issue de `assets/rustflix.png`, fiche `luma` | 128 × 128 |
 | `rustapps.png` | RustApps | `RustApps/assets/RustApps.ico` | 128 × 128 |
-| `rustify.png` | RustIfy | `RustIfy/packaging/windows/RustIfy.ico`, trame PNG d’origine | 128 × 128 |
+| `rustify.png` | RustIfy | `packaging/windows/RustIfy.ico` des sources publiques, trame réencodée | 128 × 128 |
 | `rustcord.png` | RustCord | `Dorion Client/src-tauri/icons/icon.ico`, trame Windows de 64 px | 64 × 64 |
 | `rustmeeter.png` | RustMeeter | `RustMeeter/assets/RustMeeter.ico` | 128 × 128 |
 | `rustsynapse.png` | RustSynapse | `RustSynapse/assets/RustSynapse.ico`, produit par `tools/icons.cjs` depuis `RustSynapse.svg` | 128 × 128 |
@@ -18,8 +18,8 @@ Chaque fichier PNG porte le nom de son produit. Dans `src/main.rs`, la fonction
 ## Remplacer une icône
 
 Pour les neuf produits, synchroniser chaque PNG intégré avec le champ `icon`
-de sa fiche. Le générateur du catalogue utilise la trame carrée de l’ICO la
-plus proche de 128 px, puis réencode uniquement les pixels. Pour RustCord,
+de sa fiche. Lorsque la source est un ICO, le générateur du catalogue utilise
+la trame carrée la plus proche de 128 px et réencode les pixels. Pour RustCord,
 l’ICO passe de 64 à 256 px. La trame retenue mesure donc 64 px. Le fichier
 `128x128.png` est une ressource distincte de Tauri. Conserver l’icône
 d’origine dans `dorion.png`.
