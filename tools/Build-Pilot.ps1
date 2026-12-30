@@ -24,9 +24,13 @@ try {
     if ($version -notmatch '\A\d{1,3}\.\d{1,3}\.\d{1,5}\z') { throw 'Version de produit incorrecte.' }
     $numbers = $version.Replace('.',',') + ',0'
     $rcPath = Join-Path $target 'pilot.rc'
-    $resPath = Join-Path $target 'pilot.res'
+    $icon = Join-Path $root 'assets\RustApps.ico'
+    # Cargo ne surveille pas le contenu du .res fourni en argument à l'éditeur de liens.
+    $iconHash = (Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash.Substring(0,16)
+    $resPath = Join-Path $target "pilot-$version-$iconHash.res"
     $workerVersion = Join-Path $target 'worker-version.txt'
     @"
+1 ICON "assets\\RustApps.ico"
 1 VERSIONINFO
 FILEVERSION $numbers
 PRODUCTVERSION $numbers
@@ -67,9 +71,8 @@ VSVersionInfo(
     $rc = Get-ChildItem -Path (Join-Path $kits 'bin\10.*\x64\rc.exe') -File |
         Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
     if (!$rc) { throw 'Compilateur de ressources du SDK Windows absent.' }
-    & $rc.FullName /nologo /fo $resPath $rcPath
-    if ($LASTEXITCODE) { throw 'Ressource de version du pilote manquante.' }
-    $icon = Join-Path $root 'assets\RustApps.ico'
+    & $rc.FullName /nologo /i $root /fo $resPath $rcPath
+    if ($LASTEXITCODE) { throw 'Version ou icône du pilote manquante.' }
     & $py -m PyInstaller --clean --noconfirm --onefile --console --noupx --log-level WARN --name RustApps-Update --icon $icon --version-file $workerVersion --specpath $target --workpath "$target\build" --distpath $Dist --add-data "$root\assets\suite\rust*.png:icons" --add-data "$root\pilot\tools\Test-RustAppsPackage.ps1:." "$root\pilot\tools\updater.py" | Out-Host
     if ($LASTEXITCODE) { throw 'Échec de compilation du module de mise à jour.' }
     $flags = $env:CARGO_ENCODED_RUSTFLAGS
