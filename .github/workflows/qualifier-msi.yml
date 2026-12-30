@@ -1,0 +1,76 @@
+name: Qualification ponctuelle du MSI RustApps 1.2.14
+
+on:
+  workflow_dispatch:
+    inputs:
+      verified_sha256:
+        description: SHA-256 du MSI 1.2.14 non signé déjà contrôlé avec Defender
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  qualify:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'devnsanchez/RustApps' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: ['fresh', '1.2.1', '1.2.9']
+    # GitHub réserve les brouillons aux comptes pouvant publier.
+    # Seule l'étape de lecture reçoit le jeton. Aucun identifiant Git persistant.
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      EXPECTED: ${{ inputs.verified_sha256 }}
+    steps:
+      - name: Contrôler la révision publique de main sans authentification
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
+              $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_REF -cne 'refs/heads/main' -or
+              $env:GITHUB_SHA -cnotmatch '\A[a-f0-9]{40}\z' -or $env:EXPECTED -notmatch '\A[a-f0-9]{64}\z') {
+              throw 'Poste, révision ou empreinte incorrects.'
+          }
+          git -c credential.helper= -c credential.interactive=false clone --depth 1 --no-tags --single-branch --branch main https://github.com/devnsanchez/RustApps.git .
+          if ($LASTEXITCODE) { throw 'Sources publiques indisponibles.' }
+          $revision = git rev-parse HEAD
+          if ($LASTEXITCODE -or $revision -cne $env:GITHUB_SHA) { throw 'La branche main a changé.' }
+          $version = (Select-String -LiteralPath Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($version -cne '1.2.14') { throw 'Qualification strictement réservée à RustApps 1.2.14.' }
+      - name: Lire le seul MSI du brouillon de cette révision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "windows-$env:GITHUB_SHA"
+          $name = 'RustApps-1.2.14-x64.msi'
+          $package = Join-Path $env:RUNNER_TEMP $name
+          if (Test-Path -LiteralPath $package) { throw 'Destination déjà utilisée.' }
+          $releases = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw 'Lecture des brouillons impossible.' }
+          $draft = @($releases | Where-Object { $_.tag_name -ceq $tag })
+          if ($draft.Count -ne 1 -or $draft[0].draft -ne $true -or $draft[0].prerelease -ne $false -or
+              $draft[0].target_commitish -cne $env:GITHUB_SHA -or $draft[0].assets.Count -ne 1) {
+              throw 'Brouillon absent, ambigu ou incompatible.'
+          }
+          $asset = $draft[0].assets[0]
+          if ($asset.name -cne $name -or $asset.state -cne 'uploaded' -or $asset.size -le 0 -or
+              $asset.id -notmatch '\A[1-9][0-9]*\z' -or $asset.digest -cne "sha256:$($env:EXPECTED.ToLowerInvariant())") {
+              throw 'MSI inattendu.'
+          }
+          gh api -H 'Accept: application/octet-stream' "repos/$env:GITHUB_REPOSITORY/releases/assets/$($asset.id)" > $package
+          if ($LASTEXITCODE -or (Get-Item -LiteralPath $package).Length -ne $asset.size -or
+              (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash -ne $env:EXPECTED) {
+              throw 'Téléchargement non vérifié.'
+          }
+          Write-Output "$tag $name $($asset.id) $($asset.digest)"
+      - name: Contrôler le contenu, le profil, RustPilot et les dépôts
+        env:
+          BASELINE: ${{ matrix.baseline }}
+        run: ./tools/Qualify-Msi.ps1

@@ -3,6 +3,21 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { updateGuide } from "../tools/sync-guide.mjs";
+
+test("les neuf fiches, l’en-tête et le favicon du guide suivent le catalogue hors ligne", () => {
+  const asset = name => readFileSync(new URL("../docs/" + name, import.meta.url), "utf8");
+  const guide = asset("index.html");
+  const catalogue = JSON.parse(asset("suite-identities-v2.json"));
+  assert.ok(updateGuide(guide, catalogue) === guide, "Actualiser le guide avec node tools/sync-guide.mjs");
+  const app = catalogue.apps.find(row => row.id === "rustapps");
+  assert.equal(guide.split(app.icon).length - 1, 3);
+  const stale = guide.replaceAll(app.icon, "ancien");
+  assert.ok(updateGuide(stale, catalogue) === guide);
+  assert.throws(() => updateGuide(guide.replace('id="luma"', 'id="chroma"'), catalogue));
+  app.icon = "https://example.invalid/";
+  assert.throws(() => updateGuide(guide, catalogue));
+});
 
 const source = name => readFileSync(new URL("../ui/" + name, import.meta.url), "utf8");
 const app = source("app.js"), home = source("home.js");
