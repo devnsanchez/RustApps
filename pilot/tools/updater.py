@@ -1369,9 +1369,9 @@ OFFICIAL_INSTALLERS = {
         "RustIfy-v1.0.0-x86_64-pc-windows-msvc.msi", 20406427,
         "3ca7330f6e01599aed1401309652a3252f539332e34586d080cbae9bc72f0589"),
     "aurora": OfficialInstaller(
-        "RustSteam", "windows-be9f86c2b53d3163488bd6619cf98cca76502bd6", "1.0.9",
-        "RustPilot-aurora-1.0.9-windows-x64.msi", 24064000,
-        "bb3a5fd1654c4101dcfd31cdbd215613ef78729181646c780569eb87d844a3c8"),
+        "RustSteam", "windows-2ac9d86a3ac8692d0c7120e5d8b099718fe7c0a6", "1.0.10",
+        "RustPilot-aurora-1.0.10-windows-x64.msi", 24043520,
+        "246151a292ba25ed1b5205b2fd337fc76189dea99cfd9b9bae2a69d7b73a0d59"),
     "dorion": OfficialInstaller(
         "RustCord", "windows-d77ac29d6a6b782458a90db649afe1b118cde0f8", "7.1.14",
         "RustPilot-dorion-7.1.14-windows-x64-setup.exe", 5258285,

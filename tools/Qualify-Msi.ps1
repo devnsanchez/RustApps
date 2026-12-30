@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Banc manuel pour le seul brouillon non signé de RustApps 1.2.21.
+# Banc manuel pour le seul brouillon non signé de RustApps 1.2.22.
 # Aucun réglage de sécurité, aucune publication et aucun poste local.
 [CmdletBinding()]
 param()
@@ -22,13 +22,13 @@ $registry = 'HKCU:\Software\RustApps\Installer'
 if ((Test-Path -LiteralPath $installDir) -or (Test-Path -LiteralPath $profileDir) -or
     (Test-Path -LiteralPath $registry)) { throw 'Poste déjà utilisé.' }
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-if ($version -cne '1.2.21' -or $env:EXPECTED -in @(
+if ($version -cne '1.2.22' -or $env:EXPECTED -in @(
         '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
         'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
         'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
         '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
     )) { throw 'Version ou empreinte non admissible.' }
-$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.21-x64.msi'
+$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.22-x64.msi'
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
 $fresh = $env:BASELINE -ceq 'fresh'
 switch -CaseSensitive -Exact ($env:BASELINE) {
@@ -52,6 +52,10 @@ switch -CaseSensitive -Exact ($env:BASELINE) {
     '1.2.20' {
         $baselineHash = '952c85502995f88ae00f5df15bdf09d3f4d43b474e178b14c54b852a30879c85'
         $baselineRevision = '884b2a6efcc22ee514ef285dc6bfbd1a7212c3c9'
+    }
+    '1.2.21' {
+        $baselineHash = '8ba2eb1d8480413352698822067a94b9f863a76c7f948ff2a85c052597952349'
+        $baselineRevision = 'b5d6a3824a081d03accd4e08fb9b7d35f7d22225'
     }
     default { throw 'Version de départ inconnue.' }
 }
@@ -207,7 +211,7 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
         PilotNotices='RustPilot\Python-Tcl-Tk.txt'
     }
     $webview = 'RustPilot\MicrosoftEdgeWebview2Setup.exe'
-    if ($ExpectedVersion -in '1.2.14', '1.2.15', '1.2.20', $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
+    if ($ExpectedVersion -in '1.2.14', '1.2.15', '1.2.20', '1.2.21', $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
     else { $files.WebViewInstaller = $webview }
     $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
     try {
@@ -275,9 +279,9 @@ if ($fresh -and (Test-Path -LiteralPath $marker)) { throw 'Fichier inattendu dan
 # une seule fois chaque paquet de la suite, sans demander d'installation.
 $packages = [ordered]@{
     aurora = @{
-        baseline='fresh'; repo='RustSteam'; version='1.0.9'; tag='windows-be9f86c2b53d3163488bd6619cf98cca76502bd6'
-        asset='RustPilot-aurora-1.0.9-windows-x64.msi'; size=24064000
-        sha256='bb3a5fd1654c4101dcfd31cdbd215613ef78729181646c780569eb87d844a3c8'
+        baseline='1.2.21'; repo='RustSteam'; version='1.0.10'; tag='windows-2ac9d86a3ac8692d0c7120e5d8b099718fe7c0a6'
+        asset='RustPilot-aurora-1.0.10-windows-x64.msi'; size=24043520
+        sha256='246151a292ba25ed1b5205b2fd337fc76189dea99cfd9b9bae2a69d7b73a0d59'
     }
     rustify = @{
         baseline='fresh'; repo='RustIfy'; version='1.0.0'; tag='v1.0.0'
