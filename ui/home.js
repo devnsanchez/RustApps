@@ -6,14 +6,14 @@ let winRust = null;
 const homeList = () => winRust ? [...collection, winRust] : collection;
 const homeLabels = [
   ["all", "Toutes"], ["installed", "Installées"], ["running", "Ouvertes"], ["updates", "Mises à jour"],
-  ["attention", "À vérifier"], ["beta", "Bêtas ciblées"],
+  ["attention", "À vérifier"], ["stable", "Stables"],
 ];
 const descriptions = {
   aurora: "Comptes Steam", chroma: "Éclairage RGB", dorion: "Messagerie Discord et partage",
   luma: "Client Plex", rustapps: "Bibliothèque", rustmeeter: "Mixage audio",
   rustsynapse: "Clavier et souris", sillage: "Navigateur web", rustify: "Client Spotify",
 };
-const betaIds = new Set(["luma","rustsynapse","rustmeeter"]);
+const stableIds = new Set(["rustapps","luma","rustmeeter","rustsynapse","sillage","chroma"]);
 const caution = {
   aurora:"Confidentialité des comptes à vérifier. Évitez les comptes personnels pour vos essais.",
   dorion:"Client modifié. Vérifiez les règles de Discord avant toute utilisation.",
@@ -23,11 +23,10 @@ const caution = {
   luma:"Sur un PC partagé, vérifiez la protection des copies avant la déconnexion.",
   rustmeeter:"Vérifiez le pilote et les sources envoyées au micro virtuel.",
   rustsynapse:"Sauvegardez les réglages matériels avant toute écriture.",
-  rustapps:"Vérifiez la signature de chaque nouvel installateur et conservez votre profil.",
+  rustapps:"Le MSI 1.2.15 est non signé. Vérifiez son empreinte SHA-256 avant de l’ouvrir.",
 };
 function channel(id) {
-  return betaIds.has(id) ? "Bêta ciblée" : ["aurora","dorion","rustify"].includes(id)
-    ? "Diffusion à revoir" : "Essais privés";
+  return stableIds.has(id) ? "Canal stable" : "Diffusion suspendue";
 }
 function supportSummary(a) {
   // A fixed vocabulary only. Never copy errors, repository metadata or device names.
@@ -42,7 +41,7 @@ function supportSummary(a) {
 }
 function repairGuide(a) {
   const advice = a.locked ? "La gestion est verrouillée. Vérifiez les autorisations du mode avancé."
-    : a.pilotMissing ? "RustPilot est absent. Utilisez un MSI signé et vérifié de RustApps."
+    : a.pilotMissing ? "RustPilot est absent. Vérifiez l’empreinte du MSI officiel de RustApps avant de le réinstaller."
     : a.migration ? "Une ancienne copie est présente. Conservez-la pendant la migration."
     : installing(a) ? "Une opération est en cours. Attendez la fin avant toute réparation."
     : a.failure || a.batch?.state === "error" ? "Le contrôle a échoué. Vérifiez la connexion et les alertes dans Sécurité Windows."
@@ -127,7 +126,7 @@ window.addEventListener("suite-batch-change", ev => updateCards(ev.detail));
 const needsReview = a => !!a.failure || ["manual","error"].includes(a.batch?.state) ||
   (a.installed && !a.locked && (a.remote?.offline || a.remote?.comparison === "unknown"));
 const filteredHome = (key) => homeList().filter(a =>
-  key === "all" || (key === "beta" ? betaIds.has(a.id) : key === "attention" ? needsReview(a) : key === "running" ? isRunning(a) : key === "updates"
+  key === "all" || (key === "stable" ? stableIds.has(a.id) : key === "attention" ? needsReview(a) : key === "running" ? isRunning(a) : key === "updates"
     ? isNew(a) || (inBatch(a) && (a.batch.job || a.batch.message || a.batch.state !== "checking")) || (a.batch?.state === "error" && a.batch.job)
     : hostInstalled(a)));
 const homeItem = id => homeList().find(a => a.id === id);
@@ -315,7 +314,7 @@ function drawHome() {
   if (!items.length) {
     const incomplete = homeFilter === "updates" && groups.get("attention").length > 0;
     const text = homeLoading ? "Vérification en cours…" : incomplete ? "Vérification incomplète" :
-      homeFilter === "beta" ? "Aucune bêta disponible" :
+      homeFilter === "stable" ? "Aucune application sur le canal stable" :
       homeFilter === "attention" ? "Aucune application à vérifier" :
       homeFilter === "updates" ? "Aucune mise à jour détectée" :
       homeFilter === "running" ? "Aucune application ouverte" : "Aucune application installée";

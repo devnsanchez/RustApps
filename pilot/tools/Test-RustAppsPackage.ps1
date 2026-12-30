@@ -179,6 +179,71 @@ function Get-ExpectedRustAppsSigner {
     return $pin.ToLowerInvariant()
 }
 
+function Get-ApprovedUnsignedRevision {
+    # Exception de transition limitée au pilote de mise à jour et au canal
+    # non signé. Les vérifications de fabrication restent intégralement signées.
+    if (!$Update -or $Version -notmatch '\A1\.2\.(1[5-9]|[2-9][0-9])\z') { return }
+    $signature = Get-AuthenticodeSignature -LiteralPath $Msi
+    if ($signature.Status -ne 'NotSigned') { return }
+    $current = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\RustApps\Installer' -Name Version
+    if ($current -notin '1.2.10','1.2.14','1.2.15' -or [version]$current -ge [version]$Version) {
+        throw 'Installation de départ non autorisée.'
+    }
+    $local = [Environment]::GetFolderPath('LocalApplicationData')
+    $root = Join-Path $local 'Programs\RustApps'
+    $expectedScript = if ($current -eq '1.2.10') {
+        '7b2aebe4c7d2d877864f9e92bca267aab24fb2766f830dfc92a8384f7a859525'
+    } else {
+        'fb0e98da0298d8e82f3cccd437a272a86879c62aa25a61750a64e8d2f5dee4b6'
+    }
+    foreach ($rel in 'self-update.ps1','RustPilot\RustApps-Update.exe','rustapps-cli.exe') {
+        $path = Get-ReleasePath (Join-Path $root $rel) $false
+        if ((Get-AuthenticodeSignature -LiteralPath $path).Status -ne 'NotSigned') {
+            throw 'Mise à jour non signée interdite sur cette installation.'
+        }
+        if ($rel -eq 'self-update.ps1' -and (Get-FileHash -LiteralPath $path).Hash -ne $expectedScript) {
+            throw 'Script de départ non reconnu.'
+        }
+    }
+    foreach ($id in 'DesktopExe','CliExe','PilotExe','PilotWorker','UpdateScript') {
+        $path = Get-ReleasePath (Join-Path $Extracted $names[$id]) $false
+        if ((Get-AuthenticodeSignature -LiteralPath $path).Status -ne 'NotSigned') {
+            throw 'Signature absente, invalide ou partielle.'
+        }
+    }
+    # Cette permission distincte du canal des Releases est écrite après revue
+    # du MSI exact. Aucun chemin, hôte, argument ou réglage fourni par le client.
+    $endpoint = 'https://raw.githubusercontent.com/devnsanchez/RustApps/main/docs/rustapps-msi-v1.txt'
+    $request = [Net.HttpWebRequest]::Create($endpoint)
+    $request.AllowAutoRedirect = $false
+    $request.UseDefaultCredentials = $false
+    $request.Timeout = 15000
+    $request.ReadWriteTimeout = 15000
+    $response = $request.GetResponse()
+    try {
+        if ([int]$response.StatusCode -ne 200 -or $response.ResponseUri.AbsoluteUri -cne $endpoint) {
+            throw 'Source du contrôle indisponible.'
+        }
+        $stream = $response.GetResponseStream()
+        $buffer = New-Object byte[] 257
+        $count = 0
+        do {
+            $n = $stream.Read($buffer, $count, $buffer.Length - $count)
+            $count += $n
+            if ($count -gt 256) { throw 'Réponse de contrôle trop longue.' }
+        } while ($n -gt 0)
+        $text = [Text.Encoding]::ASCII.GetString($buffer,0,$count)
+    } finally { $response.Dispose() }
+    if ($text -cnotmatch '\A(1\.2\.[0-9]{2}) windows-([0-9a-f]{40}) ([1-9][0-9]{0,9}) ([0-9a-f]{64})\r?\n?\z') {
+        throw 'Référence du MSI absente.'
+    }
+    if ($Matches[1] -cne $Version -or [long]$Matches[3] -ne (Get-Item -LiteralPath $Msi).Length -or
+        $Matches[4] -ne $Sha256 -or $Matches[4] -ne (Get-FileHash -LiteralPath $Msi).Hash) {
+        throw 'Aucune autorisation pour ce MSI.'
+    }
+    return $Matches[2]
+}
+
 function Assert-RustAppsSignatures($Hashes) {
     $pin = Get-ExpectedRustAppsSigner
     foreach ($id in 'Msi', 'DesktopExe', 'CliExe', 'PilotExe', 'PilotWorker', 'UpdateScript') {
@@ -382,7 +447,8 @@ try {
     $before = Get-ReleaseHashes
     if ($requiresSignature) {
         $stage = 'signature Authenticode, horodatage ou certificat de RustApps'
-        $signer = Assert-RustAppsSignatures $before
+        $approvedRevision = Get-ApprovedUnsignedRevision
+        if (!$approvedRevision) { $signer = Assert-RustAppsSignatures $before }
     }
     $stage = 'identité, version, actions ou table des fichiers du MSI'
     Assert-ReleaseDatabase
@@ -414,7 +480,10 @@ try {
         SignatureVersion = $state.AntivirusSignatureVersion
         VerifiedUtc = [DateTime]::UtcNow.ToString('o')
     }
-    if ($requiresSignature) {
+    if ($requiresSignature -and $approvedRevision) {
+        $proof | Add-Member -NotePropertyName Authenticode -NotePropertyValue 'NotSigned'
+        $proof | Add-Member -NotePropertyName ApprovedRevision -NotePropertyValue $approvedRevision
+    } elseif ($requiresSignature) {
         $proof | Add-Member -NotePropertyName Authenticode -NotePropertyValue 'OK'
         $proof | Add-Member -NotePropertyName SignerSHA256 -NotePropertyValue $signer
     }

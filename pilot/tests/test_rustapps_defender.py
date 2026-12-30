@@ -321,3 +321,59 @@ Assert-Rejected { Get-ExpectedRustAppsSigner }
             window.assert_not_called()
         self.install.assert_not_called()
         self.wait.assert_not_called()
+
+    def test_temporary_msi_requires_reviewed_revision_and_identical_history(self):
+        version = "1.2.15"
+        tag = "windows-" + "7" * 40
+        name = f"RustApps-{version}-x64.msi"
+        url = f"https://github.com/devnsanchez/RustApps/releases/download/{tag}/{name}"
+        self.plan.update(version=version, repo="RustApps", tag=tag, commit=tag[8:], asset=name, url=url)
+        msi = self.mock_extraction()
+        proof = dict(self.proof, Version=version, Hashes=self.expected_hashes(version),
+                     Authenticode="NotSigned", ApprovedRevision=tag[8:])
+        self.run.return_value = json.dumps(proof)
+        self.assertEqual(u.scan_rustapps(self.plan, msi), proof)
+        self.assertEqual(u.scan_rustapps(self.plan, msi, proof), proof)
+        for extra in (dict(source="local-msi"), dict(size=1), dict(repo="other"), dict(tag="latest"),
+                      dict(url="https://example.invalid"), dict(commit="0" * 40),
+                      dict(asset="other.msi"), dict(native=False)):
+            with self.subTest(extra=extra), self.assertRaisesRegex(RuntimeError, "Defender"):
+                u.scan_rustapps(dict(self.plan, **extra), msi)
+        for extra in (dict(Defender="alert"), dict(ApprovedRevision="3" * 40),
+                      dict(SignerSHA256="a" * 64), dict(Authenticode="HashMismatch")):
+            self.run.return_value = json.dumps(dict(proof, **extra))
+            with self.subTest(extra=extra), self.assertRaisesRegex(RuntimeError, "Defender"):
+                u.scan_rustapps(self.plan, msi)
+        self.run.return_value = json.dumps(proof)
+        for previous in (dict(proof, Authenticode="OK"), dict(proof, ApprovedRevision="b" * 40)):
+            with self.assertRaisesRegex(RuntimeError, "Defender"):
+                u.scan_rustapps(self.plan, msi, previous)
+        self.install.assert_not_called()
+        self.wait.assert_not_called()
+
+    def test_verify_only_uses_native_policy_without_activation_or_profile_writes(self):
+        key = "luma"
+        offer = dict(self.plan, asset="RustPilot-luma-1.0.0-windows-x64.msi", version="1.0.0",
+                     tag="windows-" + "3" * 40, commit="3" * 40)
+        del offer["app"]
+        with patch.object(u, "latest", return_value={}) as latest, \
+             patch.object(u, "release", return_value=offer), \
+             patch.object(u, "validate_installer", return_value="NotSigned") as check, \
+             patch.object(u, "save") as save, patch.object(u, "window") as window, \
+             patch.dict(os.environ, {}, clear=False), \
+             patch.object(sys, "argv", ["worker", "--verify-official-only", key]), \
+             patch.object(sys, "stdout", io.StringIO()) as out:
+            os.environ.pop(u.BATCH_ENV, None)
+            os.environ.pop("RUSTPILOT_UPDATE_STARTUP", None)
+            u.main()
+            reply = json.loads(out.getvalue())
+            self.assertTrue(reply["verified"])
+            self.assertFalse(reply["signed"] or reply["installed"])
+            self.assertEqual((reply["size"], reply["sha256"]), (3, offer["sha256"]))
+            latest.assert_called_once_with(key, record_limit=False)
+            check.assert_called_once()
+            self.assertFalse(check.call_args.args[1].exists())
+            window.assert_not_called()
+            save.assert_not_called()
+        self.install.assert_not_called()
+        self.wait.assert_not_called()

@@ -474,7 +474,7 @@ def public_release(key):
     return dict(tag_name=tag, draft=False, prerelease=False, published_at=dates[0], assets=assets)
 
 
-def latest(key):
+def latest(key, *, record_limit=True):
     # Les vérifications partagent le même quota anonyme. Mémoriser
     # uniquement son échéance, jamais une ancienne offre d'installation.
     retry = CACHE / "github-api-reset.json"
@@ -496,7 +496,7 @@ def latest(key):
             return None
         if error.code == 403 and error.headers and error.headers.get("X-RateLimit-Remaining") == "0":
             reset = error.headers.get("X-RateLimit-Reset", "")
-            if re.fullmatch(r"[0-9]{10}", reset) and time.time() < int(reset) <= time.time() + 3600:
+            if record_limit and re.fullmatch(r"[0-9]{10}", reset) and time.time() < int(reset) <= time.time() + 3600:
                 with contextlib.suppress(OSError):
                     CACHE.mkdir(parents=True, exist_ok=True)
                     save(retry, int(reset))
@@ -910,6 +910,24 @@ def remember(plan):
     save(CACHE / key / "installed.json", receipt)
 
 
+def approved_unsigned_update(plan, path, proof, previous):
+    """Relier la permission du catalogue MSI au tag public exact et au fichier sous verrou."""
+    revision = proof.get("ApprovedRevision")
+    version = plan["version"]
+    name = f"RustApps-{version}-x64.msi"
+    tag = f"windows-{revision}"
+    return (re.fullmatch(r"1\.2\.(?:1[5-9]|[2-9][0-9])", version)
+            and isinstance(revision, str) and re.fullmatch(r"[a-f0-9]{40}", revision)
+            and proof.get("Authenticode") == "NotSigned" and "SignerSHA256" not in proof
+            and plan.get("app") == "rustapps" and plan.get("repo") == "RustApps"
+            and plan.get("native") is True and not plan.get("source")
+            and plan.get("commit") == revision and plan.get("tag") == tag
+            and plan.get("asset") == path.name == name and plan.get("size") == path.stat().st_size
+            and plan.get("url") == f"https://github.com/devnsanchez/RustApps/releases/download/{tag}/{name}"
+            and (previous is None or (previous.get("Authenticode") == "NotSigned"
+                                      and previous.get("ApprovedRevision") == revision)))
+
+
 def scan_rustapps(plan, path, previous=None):
     """Analyse hors installation. Le verrou du MSI reste détenu par l'appelant."""
     check_rustapps_release("rustapps", plan["version"], plan["sha256"])
@@ -926,13 +944,17 @@ def scan_rustapps(plan, path, previous=None):
             expected = {name: digest(file) for name, file in files.items()}
             require(len(expected) == 7 and set(expected) == set(reader.rustapps_files(plan["version"]).values())
                     and all(expected.values()), "Extraction incomplète.")
-            shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+            shell = system_powershell()
             history = ("-PreviousEvent", str(previous["FirstEvent"]),
                        "-PreviousTime", str(previous["FirstTime"])) if previous else ()
             proof = json.loads(run(shell, "-NoProfile", "-NonInteractive", "-File", script,
                                    "-Update", "-Msi", path, "-Extracted", temp,
                                    "-Version", plan["version"], "-Sha256", plan["sha256"], *history, timeout=180))
-            if tuple(map(int, plan["version"].split("."))) > (1, 2, 10):
+            require(isinstance(proof, dict), "Preuve de contrôle absente.")
+            if proof.get("Authenticode") == "NotSigned":
+                require(approved_unsigned_update(plan, path, proof, previous),
+                        "MSI sans autorisation de transition.")
+            elif tuple(map(int, plan["version"].split("."))) > (1, 2, 10):
                 require(proof["Authenticode"] == "OK" and re.fullmatch(r"[a-f0-9]{64}", proof["SignerSHA256"])
                         and (previous is None or (previous["Authenticode"] == "OK"
                                                   and previous["SignerSHA256"] == proof["SignerSHA256"])),
@@ -1299,13 +1321,99 @@ def locked_installer(path, expected):
         kernel.CloseHandle(handle)
 
 
-# Le MSI public fournit un assistant signé. Son propre certificat est la
-# référence, jamais le contenu du dépôt téléchargé ni une variable du poste.
+# Pour les distributions signées, le certificat de l’assistant reste
+# la référence. La liste transitoire ci-dessous ne remplace aucun éditeur.
 SUITE_SIGNED_FROM = {
     "chroma": (0, 3, 21), "luma": (0, 5, 8), "aurora": (1, 0, 8),
     "sillage": (0, 4, 11), "dorion": (7, 1, 9), "rustmeeter": (0, 2, 22),
     "rustsynapse": (0, 10, 10), "rustify": (0, 19, 7),
 }
+
+
+@dataclass(frozen=True)
+class OfficialInstaller:
+    repo: str
+    tag: str
+    version: str
+    asset: str
+    size: int
+    sha256: str
+
+    def matches(self, plan, path):
+        return (plan.get("native") is True and APPS[plan["app"]].repo == self.repo == plan.get("repo")
+                and plan.get("tag") == self.tag and plan.get("commit") == self.tag.removeprefix("windows-")
+                and plan.get("version") == self.version and plan.get("asset") == path.name == self.asset
+                and plan.get("url") == f"https://github.com/devnsanchez/{self.repo}/releases/download/{self.tag}/{self.asset}"
+                and type(plan.get("size")) is int and plan["size"] == self.size and plan.get("sha256") == self.sha256)
+
+
+# Transition limitée à ces huit fichiers. Retirer les entrées à la relève
+# signée. Aucun certificat, dépôt, fichier ou paramètre local ne les étend.
+OFFICIAL_INSTALLERS = {
+    "rustify": OfficialInstaller(
+        "RustIfy", "v0.19.6", "0.19.6",
+        "RustIfy-v0.19.6-x86_64-pc-windows-msvc.msi", 22429853,
+        "ef0814e7e63e088fc1acb77628d3ac3906aec8c771c3a3fc0e38d39ee50566e1"),
+    "aurora": OfficialInstaller(
+        "RustSteam", "windows-95c7cc79b870a3903e631cc70ae93dc8a5a989a7", "1.0.7",
+        "RustPilot-aurora-1.0.7-windows-x64.msi", 23961600,
+        "e28079661590eea5005e08d75e14ac272ef081d713d54bbd87e2c5c74d7a7eca"),
+    "dorion": OfficialInstaller(
+        "RustCord", "windows-3ad2444c7aa01e6f12398c1e6d08d388aa628776", "7.1.8",
+        "RustPilot-dorion-7.1.8-windows-x64-setup.exe", 5249489,
+        "565b8e55bbf7858aeba46a9c88a3725b0d7f5cc97a46135bca822a1ec45a13f7"),
+    "luma": OfficialInstaller(
+        "RustFlix", "windows-0968f5cf57ebe69d8669c900404251d714be1cb9", "1.0.0",
+        "RustPilot-luma-1.0.0-windows-x64.msi", 49852416,
+        "deba8b886ac853b232b094f479fd6c598c5e3ff163fefd2f8f675dec6e3628e3"),
+    "rustmeeter": OfficialInstaller(
+        "RustMeeter", "v1.0.0", "1.0.0",
+        "RustMeeter-1.0.0-windows-x64-setup.exe", 2959405,
+        "59c8b6fe515976ad21bce2145b930476a3758ec7c96c608774eb41d1e088d566"),
+    "chroma": OfficialInstaller(
+        "RustCore-Chroma", "windows-3b91e319171230ee85fa0b86dab07e6c411822a3", "1.0.0",
+        "RustPilot-chroma-1.0.0-windows-x64.msi", 2019328,
+        "3a38451719788c7ce87eb6178f2ccb818c91144e6c46b5380b2f90a794995935"),
+    "rustsynapse": OfficialInstaller(
+        "RustSynapse", "windows-9dfce1a06124c5bcbdd619106df6efd39bed3fc7", "1.0.0",
+        "RustPilot-rustsynapse-1.0.0-windows-x64.msi", 4407296,
+        "feeafbeff42376c375195072b67feec4e010fabd85013bde990791dc56fcce0f"),
+    "sillage": OfficialInstaller(
+        "RustChrome", "windows-6b6d5ddec31ce41181fa0ca703842b8812dbf0c4", "1.0.0",
+        "RustChrome-Setup-1.0.0-x64.exe", 213757753,
+        "b3590d1dfbb48c5219079cb500591e8d66e8e8aaae1826922e4d3f0e7641f650"),
+}
+
+
+def system_powershell():
+    import ctypes
+    directory = ctypes.create_unicode_buffer(32768)
+    length = ctypes.windll.kernel32.GetSystemDirectoryW(directory, len(directory))
+    require(0 < length < len(directory), "Répertoire système Windows introuvable.")
+    return Path(directory.value) / "WindowsPowerShell/v1.0/powershell.exe"
+
+
+def installed_suite_worker():
+    import ctypes
+    directory = ctypes.create_unicode_buffer(260)
+    # CSIDL_LOCAL_APPDATA du compte Windows, sans reprendre LOCALAPPDATA du processus.
+    require(ctypes.windll.shell32.SHGetFolderPathW(None, 0x001C, None, 0, directory) == 0 and directory.value,
+            "Dossier d’installation de RustApps introuvable.")
+    return Path(directory.value) / "Programs/RustApps/RustPilot/RustApps-Update.exe"
+
+
+def verify_official_installer(plan, path):
+    key = plan["app"]
+    package = OFFICIAL_INSTALLERS.get(key)
+    require(FROZEN and package and package.matches(plan, path),
+            "Paquet non signé hors de la liste des publications officielles autorisées.")
+    worker = installed_suite_worker()
+    plain(worker)
+    require(Path(sys.executable) == worker and worker.is_file(), "Assistant RustApps installé requis.")
+    # native_update conserve son verrou de la validation jusqu'à la fin de
+    # l’installation. Revérifier les octets épinglés à chaque tentative MSI.
+    with locked_installer(path, package.sha256):
+        require(path.stat().st_size == package.size, "Taille de l’installateur officiel incorrecte.")
 
 
 def verify_suite_publisher(plan, path):
@@ -1315,14 +1423,18 @@ def verify_suite_publisher(plan, path):
     version = plan["version"]
     require(key in SUITE_SIGNED_FROM and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version),
             "Produit ou version inconnus.")
+    check_installer_release(key, version, plan.get("sha256"))
     # Uniquement pour la maintenance des anciennes installations de développement.
-    if not FROZEN and tuple(map(int, version.split("."))) < SUITE_SIGNED_FROM[key]:
+    if (not FROZEN and tuple(map(int, version.split("."))) < SUITE_SIGNED_FROM[key]
+            and (key not in OFFICIAL_INSTALLERS or version != OFFICIAL_INSTALLERS[key].version)):
         return
     check = r"""
 $ErrorActionPreference = 'Stop'
 function Get-Publisher([string]$Path) {
     $s = Get-AuthenticodeSignature -LiteralPath $Path
     $c = $s.SignerCertificate
+    if ($s.Status -eq 'NotSigned' -and !$c -and !$s.TimeStamperCertificate -and
+        $s.SignatureType -eq 'None') { return 'NotSigned' }
     if ($s.Status -ne 'Valid' -or $s.SignatureType -ne 'Authenticode' -or
         !$s.TimeStamperCertificate -or !$c -or $c.Subject -eq $c.Issuer) { throw 'Signature' }
     $eku = $c.Extensions['2.5.29.37']
@@ -1341,15 +1453,22 @@ function Get-Publisher([string]$Path) {
                 "Empreinte de référence absente. Utilisez l’assistant RustApps signé.")
         check += "$pin = $env:RP_EXPECTED\n"
         reference = {"RP_EXPECTED": pin.lower()}
-    check += "if ((Get-Publisher $env:RP_INSTALLER) -cne $pin) { throw 'Publisher' }\n'OK'"
+    check += """
+if ((Get-Publisher $env:RP_INSTALLER) -cne $pin) { throw 'Publisher' }
+if ($pin -ceq 'NotSigned') { 'NotSigned' } else { 'OK' }
+"""
     try:
-        result = run(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe",
+        result = run(system_powershell(),
                      "-NoProfile", "-NonInteractive", "-Command", check,
                      env={"RP_INSTALLER": str(path), **reference})
     except (RuntimeError, OSError, subprocess.SubprocessError):
         result = ""
+    if result == "NotSigned":
+        verify_official_installer(plan, path)
+        return "NotSigned"
     require(result == "OK", "Installation suspendue. Signature Authenticode, horodatage "
             "ou éditeur différent de celui de RustApps.")
+    return "Valid"
 
 
 def validate_installer(plan, path):
@@ -1358,7 +1477,12 @@ def validate_installer(plan, path):
     check_installer_release(key, version, plan.get("sha256"))
     match = re.fullmatch(installer_pattern(key), path.name)
     require(match and match[1] == version, "Nom de l’installateur incohérent.")
-    verify_suite_publisher(plan, path)
+    publisher = verify_suite_publisher(plan, path)
+    verify_native_identity(key, version, path)
+    return publisher
+
+
+def verify_native_identity(key, version, path):
     if key in MSI:
         command = r"""
 $ErrorActionPreference = 'Stop'
@@ -1375,7 +1499,7 @@ foreach ($field in 'UpgradeCode', 'ProductVersion') {
     else:
         command = "(Get-Item -LiteralPath $env:RP_INSTALLER).VersionInfo.ProductVersion"
         expected = [version]
-    values = run(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe",
+    values = run(system_powershell(),
                  "-NoProfile", "-NonInteractive", "-Command", command,
                  env={"RP_INSTALLER": str(path)}).splitlines()
     require(values == expected, "Produit ou version du programme d’installation incorrects.")
@@ -1430,7 +1554,7 @@ def update_local_rustify(plan, path, program):
             raise
 
 
-def launch_installer(plan, path, registered):
+def launch_installer(plan, path, registered, *, reviewed_msi=None):
     key = plan["app"]
     app = APPS[key]
     program = program_path(key)
@@ -1448,6 +1572,16 @@ def launch_installer(plan, path, registered):
         require(bool(registered) == bool(plan["before"]), "Installation RustIfy modifiée.")
     if key == "rustify" and program.parent != app.target:
         update_local_rustify(plan, path, program)
+    elif key == "rustapps" and reviewed_msi is not None:
+        # Les scripts des anciennes versions ne connaissent pas ce format de
+        # preuve. Seul le MSI validé par le contrôle complet sous verrou est admis.
+        require(registered == plan.get("disk_version") and registered and plan["before"]
+                and reviewed_msi.get("Defender") == "OK" and reviewed_msi.get("Version") == plan["version"]
+                and reviewed_msi.get("SHA256") == plan["sha256"] == digest(path)
+                and approved_unsigned_update(plan, path, reviewed_msi, None),
+                "MSI RustApps différent du contrôle.")
+        run(system_powershell().parents[2] / "msiexec.exe", "/i", path, "/qn", "/norestart",
+            "REBOOT=ReallySuppress", "MSIRESTARTMANAGERCONTROL=Disable", timeout=900, installer=key)
     elif key == "rustapps" and plan["before"] and registered:
         rustapps_msi(path, apply=True)
     elif key in MSI:
@@ -1478,9 +1612,13 @@ def install_native(plan, path, *, cancel=None, report=None, proof=None):
                 if report:
                     report("Installation", "Installation Windows et contrôle de la version…")
             else:
-                verify_suite_publisher(plan, path)
+                if verify_suite_publisher(plan, path) == "NotSigned":
+                    verify_native_identity(key, plan["version"], path)
                 require(not (cancel and cancel.is_set()), "Mise à jour annulée.")
-            program = launch_installer(plan, path, registered)
+            if key == "rustapps" and proof and proof.get("Authenticode") == "NotSigned":
+                program = launch_installer(plan, path, registered, reviewed_msi=proof)
+            else:
+                program = launch_installer(plan, path, registered)
             break
         except InstallerError as error:
             if error.msi and error.code == 3010:
@@ -1770,7 +1908,33 @@ def suite_icon(key):
     return preferred
 
 
+def verify_official_only(key):
+    """Contrôler le fichier qu'utiliserait le parcours normal, sans installer ni fermer."""
+    require(key in OFFICIAL_INSTALLERS and BATCH_ENV not in os.environ
+            and not os.environ.get("RUSTPILOT_UPDATE_STARTUP"), "Demande non compatible.")
+    with tempfile.TemporaryDirectory(prefix="RustApps-Verify-") as temp:
+        # latest() ne doit pas mémoriser le quota GitHub dans le profil pendant ce test.
+        offer = release(key, latest(key, record_limit=False))
+        require(offer and offer.get("native") is True, "Aucune publication native.")
+        plan = dict(app=key, repo=APPS[key].repo, **offer)
+        path = Path(temp) / plan["asset"]
+        download(plan, path, threading.Event(), lambda *args: None)
+        with locked_installer(path, plan["sha256"]):
+            status = validate_installer(plan, path)
+            require(status in ("Valid", "NotSigned"), "Éditeur non confirmé.")
+            if key == "rustify":
+                check_rustify_sums(plan)
+            checksum, size = digest(path), path.stat().st_size
+            require(checksum == plan["sha256"] and size == plan["size"], "Fichier modifié.")
+            return dict(app=key, repo=plan["repo"], version=plan["version"], commit=plan["commit"],
+                        asset=path.name, url=plan["url"], sha256=checksum, size=size,
+                        verified=True, signed=status == "Valid", installed=False)
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--verify-official-only":
+        print(json.dumps(verify_official_only(sys.argv[2])))
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", choices=APPS)
     parser.add_argument("--check", action="store_true")

@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Banc manuel pour le seul brouillon non signé de RustApps 1.2.14.
+# Banc manuel pour le seul brouillon non signé de RustApps 1.2.15.
 # Aucun réglage de sécurité, aucune publication et aucun poste local.
 [CmdletBinding()]
 param()
@@ -22,13 +22,13 @@ $registry = 'HKCU:\Software\RustApps\Installer'
 if ((Test-Path -LiteralPath $installDir) -or (Test-Path -LiteralPath $profileDir) -or
     (Test-Path -LiteralPath $registry)) { throw 'Poste déjà utilisé.' }
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-if ($version -cne '1.2.14' -or $env:EXPECTED -in @(
+if ($version -cne '1.2.15' -or $env:EXPECTED -in @(
         '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
         'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
         'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
         '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
     )) { throw 'Version ou empreinte non admissible.' }
-$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.14-x64.msi'
+$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.15-x64.msi'
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
 $fresh = $env:BASELINE -ceq 'fresh'
 switch -CaseSensitive -Exact ($env:BASELINE) {
@@ -40,6 +40,10 @@ switch -CaseSensitive -Exact ($env:BASELINE) {
     '1.2.9' {
         $baselineHash = 'dfba37ee488e1fd0b8bb8eccf980f5da7714600bfaec48ed1a39dc4f6e308c4f'
         $baselineRevision = '855592f3259747ebf9c623b7db682ccd8e84352e'
+    }
+    '1.2.14' {
+        $baselineHash = 'cd5a2023b5eeabbaeccd762ce5505f6122be14ee653e1b9caf474b4f1252a4ca'
+        $baselineRevision = 'c8a893f3b27841f93a95984e66c9d2e9c9de87f8'
     }
     default { throw 'Version de départ inconnue.' }
 }
@@ -96,6 +100,14 @@ function Get-PackageContent([string]$Path, [string]$ExpectedVersion, [hashtable]
                 if (!$row -or $row.StringData(1) -cne $identity[$key]) { throw "Propriété incorrecte : $key." }
             } finally { [void]$view.Close() }
         }
+        $view = $db.OpenView("SELECT Value FROM Property WHERE Property='ProductCode'")
+        try {
+            [void]$view.Execute()
+            $code = $view.Fetch().StringData(1)
+            if ($code -notmatch '\A\{[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\}\z') {
+                throw 'ProductCode absent ou incorrect.'
+            }
+        } finally { [void]$view.Close() }
         $view = $db.OpenView('SELECT `Name` FROM `_Tables` WHERE `Name`=''CustomAction''')
         try {
             [void]$view.Execute()
@@ -158,10 +170,10 @@ function Get-PackageContent([string]$Path, [string]$ExpectedVersion, [hashtable]
         if ($item.PSIsContainer -or $item.Name -cne $id -or $item.Length -ne $sizes[$id] -or
             ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Entrée non conforme pour $id." }
         $hashes[$id] = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash
-        if ($ExpectedVersion -ceq $version -and $Files[$id].EndsWith('.exe')) {
+        if ($Files.ContainsKey('RustAppsLicense') -and $Files[$id].EndsWith('.exe')) {
             $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($item.FullName)
-            if ($info.FileVersion -notin @($version, "$version.0") -or $info.ProductName -cne 'RustApps' -or
-                $info.ProductVersion -cne $version) { throw "Version incorrecte pour $id." }
+            if ($info.FileVersion -notin @($ExpectedVersion, "$ExpectedVersion.0") -or $info.ProductName -cne 'RustApps' -or
+                $info.ProductVersion -cne $ExpectedVersion) { throw "Version incorrecte pour $id." }
         }
     }
     if ($ExpectedVersion -ceq $version) {
@@ -177,7 +189,7 @@ function Get-PackageContent([string]$Path, [string]$ExpectedVersion, [hashtable]
             throw 'Notices de distribution incomplètes.'
         }
     }
-    return $hashes
+    return @{ ProductCode=$code; Hashes=$hashes }
 }
 
 function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVersion) {
@@ -187,18 +199,33 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
         PilotNotices='RustPilot\Python-Tcl-Tk.txt'
     }
     $webview = 'RustPilot\MicrosoftEdgeWebview2Setup.exe'
-    if ($ExpectedVersion -ceq $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
+    if ($ExpectedVersion -in '1.2.14', $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
     else { $files.WebViewInstaller = $webview }
     $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
     try {
         if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne $Digest) { throw 'Empreinte MSI incohérente.' }
-        $hashes = Get-PackageContent $Path $ExpectedVersion $files
+        $content = Get-PackageContent $Path $ExpectedVersion $files
+        $hashes = $content.Hashes
+        if ($ExpectedVersion -ne $version) { $script:baselineProduct = $content.ProductCode }
+        elseif (!$fresh -and $content.ProductCode -eq $baselineProduct) { throw 'ProductCode réutilisé.' }
         $argsMsi = @('/i', ('"' + $Path + '"'), '/qn', '/norestart', 'REBOOT=ReallySuppress', 'MSIRESTARTMANAGERCONTROL=Disable')
         $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $argsMsi -WindowStyle Hidden -Wait -PassThru
         if ($process.ExitCode -ne 0) { throw "Échec MSI $($process.ExitCode)" }
     } finally { $stream.Dispose() }
+    # 5 = installé pour ce compte, -1 = produit inconnu de Windows Installer.
+    # Vérifier la suppression réelle de la version de départ avant le diagnostic.
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    try {
+        if ($installer.ProductState($content.ProductCode) -ne 5 -or
+            $installer.ProductInfo($content.ProductCode, 'VersionString') -cne $ExpectedVersion) {
+            throw 'Enregistrement Windows Installer incorrect.'
+        }
+        if ($ExpectedVersion -ceq $version -and !$fresh -and $installer.ProductState($baselineProduct) -ne -1) {
+            throw 'Ancien produit toujours enregistré après la mise à niveau.'
+        }
+    } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer) }
     if ((Get-ItemPropertyValue -LiteralPath $registry -Name Version) -ne $ExpectedVersion) { throw 'Registre MSI incohérent.' }
-    if ($ExpectedVersion -ceq $version -and (Test-Path -LiteralPath (Join-Path $installDir $webview))) {
+    if ($files.ContainsKey('RustAppsLicense') -and (Test-Path -LiteralPath (Join-Path $installDir $webview))) {
         throw 'Ancien installateur WebView encore présent.'
     }
     $installed = @(Get-ChildItem -LiteralPath $installDir -Recurse -Force -File)
@@ -211,6 +238,7 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
         }
         Write-Output "$ExpectedVersion $id $($hashes[$id])"
     }
+    if ($ExpectedVersion -ceq $version) { $script:workerHash = $hashes.PilotWorker }
     $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'RustApps.lnk'
     if (!(Test-Path -LiteralPath $link -PathType Leaf)) { throw 'Raccourci Démarrer absent.' }
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
@@ -234,24 +262,102 @@ if (!$fresh) {
 Install-TestPackage $msi $env:EXPECTED $version
 if (!$fresh -and (Get-Content -LiteralPath $marker -Raw) -cne $proof) { throw 'Profil non conservé.' }
 if ($fresh -and (Test-Path -LiteralPath $marker)) { throw 'Fichier inattendu dans le profil neuf.' }
-$repos = @{ luma='RustFlix'; sillage='RustChrome'; chroma='RustCore-Chroma' }
-foreach ($id in $repos.Keys) {
-    $status = & $pilot status $id | ConvertFrom-Json
-    if ($LASTEXITCODE -or $status.app -ne $id -or $status.running) { throw "État incorrect pour $id" }
-    $null = & $pilot list $id state
-    if ($LASTEXITCODE) { throw "Catalogue absent pour $id" }
-    $p = & $pilot update $id --check | ConvertFrom-Json
-    if ($LASTEXITCODE) { throw "Contrôle impossible pour $id" }
-    $repo = $repos[$id]
-    $file = if ($id -eq 'sillage') { "RustChrome-Setup-$($p.version)-x64.exe" } else { "RustPilot-$id-$($p.version)-windows-x64.msi" }
-    if ($p.app -cne $id -or $p.repo -cne $repo -or !$p.native -or $p.pending -or !$p.install -or
-        $p.version -notmatch '^\d+\.\d+\.\d+$' -or $p.sha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $p.commit -cnotmatch '^[a-f0-9]{40}$' -or $p.asset -cne $file -or
-        $p.url -cne "https://github.com/devnsanchez/$repo/releases/download/windows-$($p.commit)/$file") {
-        throw "Offre non conforme pour $id"
+# Les huit installateurs publics et le MSI testé sont verrouillés indépendamment.
+# Chaque job consulte les trois dépôts renommés. Le worker télécharge et vérifie
+# une seule fois chaque paquet de la suite, sans demander d'installation.
+$packages = [ordered]@{
+    aurora = @{
+        baseline='fresh'; repo='RustSteam'; version='1.0.7'; tag='windows-95c7cc79b870a3903e631cc70ae93dc8a5a989a7'
+        asset='RustPilot-aurora-1.0.7-windows-x64.msi'; size=23961600
+        sha256='e28079661590eea5005e08d75e14ac272ef081d713d54bbd87e2c5c74d7a7eca'
     }
-    Write-Output "$repo $($p.version) $($p.sha256)"
+    rustify = @{
+        baseline='fresh'; repo='RustIfy'; version='0.19.6'; tag='v0.19.6'
+        asset='RustIfy-v0.19.6-x86_64-pc-windows-msvc.msi'; size=22429853
+        sha256='ef0814e7e63e088fc1acb77628d3ac3906aec8c771c3a3fc0e38d39ee50566e1'
+    }
+    dorion = @{
+        baseline='fresh'; repo='RustCord'; version='7.1.8'; tag='windows-3ad2444c7aa01e6f12398c1e6d08d388aa628776'
+        asset='RustPilot-dorion-7.1.8-windows-x64-setup.exe'; size=5249489
+        sha256='565b8e55bbf7858aeba46a9c88a3725b0d7f5cc97a46135bca822a1ec45a13f7'
+    }
+    rustmeeter = @{
+        baseline='1.2.1'; repo='RustMeeter'; version='1.0.0'; tag='v1.0.0'
+        asset='RustMeeter-1.0.0-windows-x64-setup.exe'; size=2959405
+        sha256='59c8b6fe515976ad21bce2145b930476a3758ec7c96c608774eb41d1e088d566'
+    }
+    rustsynapse = @{
+        baseline='1.2.1'; repo='RustSynapse'; version='1.0.0'; tag='windows-9dfce1a06124c5bcbdd619106df6efd39bed3fc7'
+        asset='RustPilot-rustsynapse-1.0.0-windows-x64.msi'; size=4407296
+        sha256='feeafbeff42376c375195072b67feec4e010fabd85013bde990791dc56fcce0f'
+    }
+    luma = @{
+        baseline='1.2.9'; repo='RustFlix'; version='1.0.0'; tag='windows-0968f5cf57ebe69d8669c900404251d714be1cb9'
+        asset='RustPilot-luma-1.0.0-windows-x64.msi'; size=49852416
+        sha256='deba8b886ac853b232b094f479fd6c598c5e3ff163fefd2f8f675dec6e3628e3'
+    }
+    chroma = @{
+        baseline='1.2.9'; repo='RustCore-Chroma'; version='1.0.0'; tag='windows-3b91e319171230ee85fa0b86dab07e6c411822a3'
+        asset='RustPilot-chroma-1.0.0-windows-x64.msi'; size=2019328
+        sha256='3a38451719788c7ce87eb6178f2ccb818c91144e6c46b5380b2f90a794995935'
+    }
+    sillage = @{
+        baseline='1.2.14'; repo='RustChrome'; version='1.0.0'; tag='windows-6b6d5ddec31ce41181fa0ca703842b8812dbf0c4'
+        asset='RustChrome-Setup-1.0.0-x64.exe'; size=213757753
+        sha256='b3590d1dfbb48c5219079cb500591e8d66e8e8aaae1826922e4d3f0e7641f650'
+    }
 }
+function Assert-OfficialOffer([string]$Id, $Result) {
+    $expected = $packages[$Id]
+    $url = "https://github.com/devnsanchez/$($expected.repo)/releases/download/$($expected.tag)/$($expected.asset)"
+    if ($Result -isnot [pscustomobject] -or $Result.app -cne $Id -or $Result.repo -cne $expected.repo -or
+        $Result.version -cne $expected.version -or $Result.asset -cne $expected.asset -or $Result.url -cne $url -or
+        $Result.size -isnot [long] -or $Result.size -ne $expected.size -or $Result.sha256 -cne $expected.sha256) {
+        throw "Offre officielle incorrecte pour $Id."
+    }
+    if ($Id -in 'rustmeeter','rustify') {
+        if ($Result.commit -cnotin @('', $expected.tag)) { throw "Tag incorrect pour $Id." }
+    } elseif ($Result.commit -cne $expected.tag.Substring(8)) { throw "Révision incorrecte pour $Id." }
+}
+
+function Assert-AppAbsent([string]$Id) {
+    $status = & $pilot status $Id | ConvertFrom-Json
+    if ($LASTEXITCODE -or $status.app -cne $Id -or $status.installed -isnot [bool] -or $status.installed -or
+        $status.running -isnot [bool] -or $status.running) { throw "État inattendu pour $Id." }
+}
+
+$worker = Join-Path $installDir 'RustPilot\RustApps-Update.exe'
+$lock = [IO.File]::Open($worker, 'Open', 'Read', 'Read')
+try {
+    if ((Get-FileHash -InputStream $lock -Algorithm SHA256).Hash -cne $workerHash) {
+        throw 'Le worker installé a changé.'
+    }
+    $verifiedCount = 0
+    foreach ($id in $packages.Keys) {
+        $verify = $packages[$id].baseline -ceq $env:BASELINE
+        if (!$verify -and $id -notin 'luma','sillage','chroma') { continue }
+        Assert-AppAbsent $id
+        $catalog = & $pilot list $id state | ConvertFrom-Json
+        if ($LASTEXITCODE -or $catalog.name -cne 'state') { throw "Catalogue absent pour $id." }
+        $plan = & $pilot update $id --check | ConvertFrom-Json
+        if ($LASTEXITCODE -or !$plan.native -or $plan.pending -or !$plan.install -or $plan.current) {
+            throw "Installation native indisponible pour $id."
+        }
+        Assert-OfficialOffer $id $plan
+        if (!$verify) { continue }
+
+        $result = & $worker --verify-official-only $id | ConvertFrom-Json
+        if ($LASTEXITCODE -or $result.verified -isnot [bool] -or !$result.verified -or
+            $result.signed -isnot [bool] -or $result.signed -or $result.installed -isnot [bool] -or $result.installed) {
+            throw "Contrôle de préinstallation non confirmé pour $id."
+        }
+        Assert-OfficialOffer $id $result
+        Assert-AppAbsent $id
+        $verifiedCount++
+        Write-Output "$($result.url) $($result.size) octets SHA-256 $($result.sha256) vérifié sans installation"
+    }
+    if (!$verifiedCount) { throw 'Aucun paquet officiel testé sur ce poste.' }
+} finally { $lock.Dispose() }
 $diagnostic = & cargo test --locked --release --manifest-path pilot/Cargo.toml --target-dir target/pilot-tests -- rustapps::tests::isolated_msi_diagnostic --ignored --exact
 if ($LASTEXITCODE -or !($diagnostic -match 'test result: ok\. 1 passed; 0 failed;')) {
     throw 'Diagnostic de démarrage absent ou en échec.'

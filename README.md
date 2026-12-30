@@ -8,29 +8,29 @@ RustApps réunit **neuf applications Windows** dans une bibliothèque. Depuis **
 
 *Bibliothèque de démonstration. Six applications sont installées et trois sont ouvertes. Le bouton **Lancer** apparaît sur les fiches des applications installées qui sont fermées.*
 
-**[RustApps 1.2.14 pour Windows x64](https://github.com/devnsanchez/RustApps/releases/tag/windows-c8a893f3b27841f93a95984e66c9d2e9c9de87f8)** est disponible en MSI non signé. Cette version nécessite une installation manuelle. Les contrôles de signature de l’assistant restent actifs et peuvent bloquer les installations automatiques. Consultez les [conditions d’installation](docs/INSTALLATION.md).
+**[RustApps 1.2.15 pour Windows x64](https://github.com/devnsanchez/RustApps/releases/latest)** permet de mettre à jour les applications depuis la bibliothèque. Son MSI est fourni sans signature Windows. Depuis la 1.2.10 ou la 1.2.14, prévoyez une mise à niveau manuelle. [Vérifiez le fichier avant de l’ouvrir](docs/INSTALLATION.md).
 
 [Signaler un problème de sécurité](SECURITY.md) · [Licence MIT](LICENSE) · [Code signing policy](CODE_SIGNING.md) · [Confidentialité](PRIVACY.md) · [Composants tiers](THIRD_PARTY.md)
 
 ## Les neuf applications
 
-Ouvrez une fiche pour voir l’interface, les prérequis et les limites de la version présentée.
+Le filtre **Stables** regroupe RustApps 1.2.15 et les versions 1.0.0 de RustChrome, RustCore Chroma, RustFlix, RustMeeter et RustSynapse. La diffusion de nouvelles versions de RustCord, RustSteam et RustIfy reste suspendue.
 
 | Application | À quoi sert-elle ? |
 | --- | --- |
-| [RustApps](#démarrer) | Installer et mettre à jour les applications de la suite. |
-| [RustChrome](https://github.com/devnsanchez/RustChrome#readme) | Retrouver les fenêtres et les onglets d’un projet. |
-| [RustCord](https://github.com/devnsanchez/RustCord#readme) | Utiliser Discord Web et choisir les réglages du partage d’écran. |
-| [RustCore Chroma](https://github.com/devnsanchez/RustCore-Chroma#readme) | Préparer l’éclairage du PC et surveiller les températures. |
-| [RustFlix](https://github.com/devnsanchez/RustFlix#readme) | Parcourir un serveur Plex et reprendre une série. |
-| [RustIfy](https://github.com/devnsanchez/RustIfy#readme) | Écouter des playlists Spotify et préparer les prochains titres. |
-| [RustMeeter](https://github.com/devnsanchez/RustMeeter#readme) | Régler le son de chaque application et choisir ses sorties. |
-| [RustSteam](https://github.com/devnsanchez/RustSteam#readme) | Gérer plusieurs comptes Steam et leurs téléchargements. |
-| [RustSynapse](https://github.com/devnsanchez/RustSynapse#readme) | Configurer les périphériques Razer compatibles. |
+| <img src="assets/suite/rustapps.png" width="24" height="24" alt="" align="absmiddle"> [RustApps](#démarrer) | Installer et mettre à jour les applications de la suite. |
+| <img src="assets/suite/rustchrome.png" width="24" height="24" alt="" align="absmiddle"> [RustChrome](https://github.com/devnsanchez/RustChrome#readme) | Retrouver les fenêtres et les onglets d’un projet. |
+| <img src="assets/suite/rustcord.png" width="24" height="24" alt="" align="absmiddle"> [RustCord](https://github.com/devnsanchez/RustCord#readme) | Utiliser Discord Web et choisir les réglages du partage d’écran. |
+| <img src="assets/suite/rustcorechroma.png" width="24" height="24" alt="" align="absmiddle"> [RustCore Chroma](https://github.com/devnsanchez/RustCore-Chroma#readme) | Préparer l’éclairage du PC et surveiller les températures. |
+| <img src="assets/suite/rustflix.png" width="24" height="24" alt="" align="absmiddle"> [RustFlix](https://github.com/devnsanchez/RustFlix#readme) | Parcourir un serveur Plex et reprendre une série. |
+| <img src="assets/suite/rustify.png" width="24" height="24" alt="" align="absmiddle"> [RustIfy](https://github.com/devnsanchez/RustIfy#readme) | Écouter des playlists Spotify et préparer les prochains titres. |
+| <img src="assets/suite/rustmeeter.png" width="24" height="24" alt="" align="absmiddle"> [RustMeeter](https://github.com/devnsanchez/RustMeeter#readme) | Régler le son de chaque application et choisir ses sorties. |
+| <img src="assets/suite/ruststeam.png" width="24" height="24" alt="" align="absmiddle"> [RustSteam](https://github.com/devnsanchez/RustSteam#readme) | Gérer plusieurs comptes Steam et leurs téléchargements. |
+| <img src="assets/suite/rustsynapse.png" width="24" height="24" alt="" align="absmiddle"> [RustSynapse](https://github.com/devnsanchez/RustSynapse#readme) | Configurer les périphériques Razer compatibles. |
 
 ## Installation et confidentialité
 
-Les [essais Windows](https://github.com/devnsanchez/RustApps/actions/runs/52737742655) ont validé une installation neuve et la mise à niveau depuis les versions publiques 1.2.1 et 1.2.9 sur Windows Server 2025 x64.
+Les [essais Windows de la 1.2.14](https://github.com/devnsanchez/RustApps/actions/runs/52737742655) ont validé une installation neuve et la mise à niveau depuis les versions publiques 1.2.1 et 1.2.9 sur Windows Server 2025 x64.
 
 Les applications dotées d’un connecteur RustPilot proposent aussi le lancement et le suivi de la session. La détection locale et les [icônes intégrées](assets/suite/README.md) fonctionnent hors ligne. La bibliothèque est enregistrée dans `%LOCALAPPDATA%\RustApps`.
 
@@ -102,6 +102,8 @@ RustApps contrôle sa propre version au démarrage. Il ouvre l’assistant uniqu
 
 Sélectionnez **Mettre à jour** sur une fiche ou **Tout mettre à jour** pour le lot affiché. Après vérification du paquet, RustPilot demande à l’application concernée de quitter dès qu’elle est au repos. Il réessaie si une lecture, un transfert, un mix ou une modification la retient. Après installation, il vérifie la version et tente de rouvrir l’application qu’il a fermée.
 
+Dans la 1.2.15, RustPilot accepte temporairement [huit paquets officiels non signés](docs/INSTALLATION.md#paquets-admis-temporairement) dont les empreintes SHA-256 sont intégrées à l’assistant. Une modification du fichier annule cette exception. Pour RustApps lui-même, le MSI doit être signé ou figurer dans le [registre de contrôle](docs/rustapps-msi-v1.txt) de la branche principale et réussir les contrôles de Microsoft Defender.
+
 Si une session a changé ou si RustPilot ne peut pas vérifier son activité, l’installation attend. Le panneau précise quand quitter le navigateur, le client RustCord, un lecteur ou un aperçu. Les paquets tiers du mode avancé conservent leurs propres règles. Une action verrouillée peut être réactivée dans **Mode avancé → Pilotage Codex**.
 
 La progression indique les octets reçus et le pourcentage lorsqu’ils sont disponibles. La vérification et l’installation n’ont pas de durée fixe. L’état d’attente, les erreurs et la confirmation de la version sont distincts.
@@ -156,7 +158,7 @@ Sur une autre machine, la commande `rustapps-cli.exe mcp` permet d’enregistrer
 
 ## Recompiler et tester
 
-À partir de la 1.2.11, la préparation des mises à jour exige une [signature Authenticode publique et horodatée](docs/SIGNATURE.md). GitHub Actions et `./tools/Build-Update.ps1` vérifient les signatures et les empreintes des fichiers. Les tests et la compilation de développement restent disponibles sans certificat.
+La chaîne de fabrication signée utilise une [signature Authenticode publique et horodatée](docs/SIGNATURE.md). GitHub Actions et `./tools/Build-Update.ps1` vérifient les signatures et les empreintes des fichiers dans ce mode. Les tests et la compilation de développement restent disponibles sans certificat.
 
 L’interface, l’icône et les pictogrammes sont fournis avec les sources. Le poste de développement requiert la chaîne Rust MSVC et les outils de compilation Windows. L’installateur utilise WiX 5. Node.js sert uniquement à reconstruire les ressources et aux tests de l’interface. Les tests Node des mises à jour emploient des données synthétiques en mémoire. Le test de mise en page utilise un DOM isolé sans fenêtre.
 
