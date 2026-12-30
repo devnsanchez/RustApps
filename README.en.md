@@ -28,7 +28,7 @@ In this example, **En attente** means RustSteam is waiting. **Échec** means the
 
 ## Requirements and limits
 
-The library uses Microsoft Edge WebView2. RustPilot handles updates for supported apps. New releases of RustCord, RustSteam and RustIfy are on hold. The [installation guide in French](docs/INSTALLATION.md) covers manual upgrades and file checks.
+The library uses Microsoft Edge WebView2. If you already use the library, update RustApps first, then check the other apps. Older versions of RustPilot may reject newer installer formats. For RustCord, RustSteam and RustIfy, see each project’s guide for service restrictions. The [installation guide in French](docs/INSTALLATION.md) covers manual upgrades and file checks.
 
 ## Give feedback without installing
 

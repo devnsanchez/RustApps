@@ -27,8 +27,8 @@ APPS = [
         "RustCore Chroma", "hardware",
         "Prévisualisez l’éclairage de votre PC et suivez ses températures.",
         "Preview your PC lighting and keep an eye on temperatures.",
-        "Sur Windows 11 x64, les zones lumineuses, la pompe et les ventilateurs disponibles dépendent des contrôleurs et des sondes reconnus.",
-        "On Windows 11 x64, available lighting zones, pump controls and fans depend on the controllers and sensors detected.",
+        "Sur Windows 11 x64, les réglages dépendent des contrôleurs et des sondes reconnus. Le service de lecture des sondes CPU nécessite les droits administrateur à l’installation.",
+        "On Windows 11 x64, settings depend on the controllers and sensors detected. Installing the CPU sensor service requires administrator rights.",
     ),
     (
         "RustSynapse", "hardware",
@@ -48,23 +48,27 @@ APPS = [
         "RustCord", "desktop",
         "Retrouvez Discord Web avec les menus en français et les réglages de partage.",
         "Use Discord Web with French menus and screen sharing controls.",
-        "Ce client indépendant nécessite un compte Discord. Lors du partage, sélectionnez une fenêtre et la source audio à transmettre.",
-        "This independent client requires a Discord account. When sharing, choose a window and the audio source to send.",
+        "Discord interdit les modifications de son client. Le guide de ce projet indépendant présente les réglages de partage avec des données fictives.",
+        "Discord prohibits modifications to its client. This independent project’s guide illustrates sharing settings with sample data.",
     ),
     (
         "RustSteam", "desktop",
         "Séparez les bibliothèques et les téléchargements de vos comptes Steam.",
         "Keep each Steam account’s library and downloads separate.",
-        "Chaque profil conserve ses préférences. Certains jeux nécessitent le client Steam officiel.",
-        "Each profile keeps its own preferences. Some games require the official Steam client.",
+        "Chaque profil conserve ses préférences. Certains jeux nécessitent le client Steam officiel. Consultez les conditions de Valve avant de connecter un compte.",
+        "Each profile keeps its own preferences. Some games require the official Steam client. Review Valve’s terms before connecting an account.",
     ),
     (
         "RustIfy", "media",
         "Préparez vos playlists Spotify et choisissez où les écouter.",
         "Queue your Spotify playlists and choose where they play.",
-        "Ce lecteur indépendant nécessite une configuration Spotify personnelle. Les fonctions de lecture dépendent de votre compte et des appareils disponibles.",
-        "This independent player needs your own Spotify configuration. Playback features depend on your account and available devices.",
+        "Ce projet indépendant ne dispose pas d’une autorisation écrite de Spotify. Consultez la politique développeur et les limites décrites dans le guide.",
+        "This independent project has no written approval from Spotify. Review the developer policy and the limitations in the guide.",
     ),
 ]
 
-PAUSED = {"RustCord", "RustSteam", "RustIfy"}
+GUIDE_ONLY = {
+    "RustCord": "https://discord.com/safety/platform-manipulation-policy-explainer",
+    "RustSteam": "https://store.steampowered.com/subscriber_agreement/",
+    "RustIfy": "https://developer.spotify.com/policy",
+}

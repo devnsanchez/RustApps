@@ -4,7 +4,7 @@ from pathlib import Path
 from shutil import copyfile
 import sys
 
-from catalog import APPS, PAUSED
+from catalog import APPS, GUIDE_ONLY
 
 SOURCE = Path(__file__).resolve().parent
 SITE = 'https://devnsanchez.github.io/RustApps/'
@@ -64,9 +64,12 @@ def render(lang):
         repo = slug(name)
         base = GITHUB + repo
         guide = base + ('/blob/main/README.en.md' if en else '#readme')
-        hold = name in PAUSED
-        state = tr('Diffusion suspendue', 'Releases paused') if hold else tr('Stable', 'Stable')
-        release = '' if hold else f'<a href="{base}/releases/latest">{tr("Version Windows", "Windows release")}{icon("out")}</a>'
+        hold = name in GUIDE_ONLY
+        state = tr('Conditions du service', 'Service restrictions') if hold else tr('Stable', 'Stable')
+        if hold:
+            action = f'<a href="{GUIDE_ONLY[name]}">{tr("Conditions", "Service terms")}{icon("out")}</a>'
+        else:
+            action = f'<a href="{base}/releases/latest">{tr("Version Windows", "Windows release")}{icon("out")}</a>'
         links.append(f'<a href="#{repo}" aria-label="{name}" title="{name}">{img(name) if name != "RustApps" else ""}</a>')
         cards.append(f"""<article id="{repo}" data-category="{cat}">
         <div class="identity">{img(name)}<div><h3>{name}</h3>
@@ -74,7 +77,7 @@ def render(lang):
         <p>{tr(fr, eng)}</p>
         <details><summary>{tr('En savoir plus', 'Learn more')}<span class="sr"> · {name}</span>{icon('add')}</summary>
           <p>{tr(note_fr, note_en)}</p>
-          <div class="links"><a href="{guide}">{tr("Guide GitHub", "GitHub guide")}{icon("out")}</a>{release}</div>
+          <div class="links"><a href="{guide}">{tr("Guide GitHub", "GitHub guide")}{icon("out")}</a>{action}</div>
         </details></article>""")
     # Clockwise order around the library.
     orbit = ''.join(links[i] for i in [0, 1, 2, 4, 5, 6, 8, 7, 3])
@@ -151,7 +154,9 @@ def render(lang):
 </div></section>
 <section class="wrap band notes" id="install">
 <h2>{tr('Avant d’installer', 'Before installing')}</h2>
-<div><p>{tr('Les installateurs Windows de la suite ne sont pas signés. Sur la page de publication GitHub, vérifiez le dépôt, le nom du fichier et sa version. Comparez son empreinte SHA-256 avec celle publiée avant de l’ouvrir.',
+<div><p>{tr('Mettez d’abord RustApps à jour si vous utilisez déjà la bibliothèque. Vérifiez ensuite les versions disponibles pour les autres applications.',
+'If you already use the library, update RustApps first. Then check for updates to the other apps.')}</p>
+<p>{tr('Les installateurs Windows de la suite ne sont pas signés. Sur la page de publication GitHub, vérifiez le dépôt, le nom du fichier et sa version. Comparez son empreinte SHA-256 avec celle publiée avant de l’ouvrir.',
 'The suite’s Windows installers are unsigned. On the GitHub release page, check the repository, file name and version. Compare the file’s SHA-256 checksum with the published value before opening it.')}</p>
 <p>{tr('En cas d’alerte de sécurité ou de différence, arrêtez l’installation. Gardez les protections Windows actives.',
 'If you see a security alert or the checksums differ, stop the installation. Keep Windows protections enabled.')}</p>
