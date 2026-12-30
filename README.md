@@ -6,6 +6,8 @@
 
 Les anciennes versions peuvent être non signées. La nouvelle version destinée aux essais est en préparation. Vérifiez la signature de l’éditeur et les contrôles de diffusion avant toute installation.
 
+La révision 1.2.14 en préparation regroupe les neuf nouvelles icônes. Les mises à jour distinguent les applications verrouillées des applications à jour. Vous pouvez relancer une vérification qui a échoué depuis l’accueil. La signature et les essais de migration restent à valider avant publication.
+
 [Versions historiques de RustApps pour Windows x64](https://github.com/devnsanchez/RustApps/releases/latest) · Consultez les [conditions d’installation](docs/INSTALLATION.md).
 
 RustApps rassemble neuf applications de [devnsanchez](https://github.com/devnsanchez). L’accueil **Mes applications** présente les installations et leurs mises à jour. Les applications dotées d’un connecteur RustPilot proposent aussi le lancement et le suivi de la session. La détection locale et les [icônes intégrées](assets/suite/README.md) fonctionnent hors ligne. La bibliothèque est enregistrée dans `%LOCALAPPDATA%\RustApps`.

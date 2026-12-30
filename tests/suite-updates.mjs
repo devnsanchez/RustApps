@@ -29,6 +29,7 @@ function fixture(products = suite) {
     changes = [],
     scheduled = new Set();
   const window = { dispatchEvent: (ev) => changes.push(ev.detail) };
+  let icons = 0;
   const host = () => ({
     innerHTML: "",
     isConnected: true,
@@ -48,7 +49,7 @@ function fixture(products = suite) {
     window,
     D,
     suite: products,
-    suiteIcon: id => id,
+    suiteIcon: id => { icons++; return id; },
     e: (v) => String(v).replaceAll("<", "&lt;"),
     I: () => "",
     bytes: String,
@@ -78,7 +79,7 @@ function fixture(products = suite) {
     scheduled.delete(fn);
     return fn();
   }
-  return { api: window.suiteBatch, host, calls, responses, scheduled, changes, D, tick };
+  return { api: window.suiteBatch, host, calls, responses, scheduled, changes, D, tick, countIcons: () => icons };
 }
 
 test("les trois dépôts renommés conservent leurs identifiants après actualisation", async () => {
@@ -307,4 +308,42 @@ test("l’accueil ne produit aucune annonce de lancement si tout est à jour", a
   responses.push(available.map(r=>({...r,state:"current"})));
   await api.mount(el,{compact:true});
   assert.equal(el.innerHTML,"");
+});
+
+test("une vérification partielle ne déclare pas les applications verrouillées à jour", async () => {
+  const {api, host, responses} = fixture();
+  const el = host();
+  responses.push(available.map(r => r.state === "locked" ? r : {...r, state:"current"}));
+  await api.mount(el);
+  assert.match(el.innerHTML, /Vérification partielle/);
+  assert.match(el.innerHTML, /1 application verrouillée/);
+  assert.doesNotMatch(el.innerHTML, /Aucune mise à jour disponible/);
+});
+
+test("une erreur isolée donne accès à une nouvelle vérification sans installation", async () => {
+  const {api, host, responses, calls} = fixture();
+  const el = host();
+  responses.push(available.map((r,i) => ({...r,state:i ? "current" : "error"})));
+  await api.mount(el, {compact:true});
+  assert.match(el.innerHTML, /data-suite-op="refresh"/);
+  assert.match(el.innerHTML, /connexion/);
+  assert.doesNotMatch(el.innerHTML, /data-suite-op="all"/);
+  assert.equal(calls.length, 1);
+});
+
+test("une réponse stable conserve la vue et un nouveau nom invalide son rendu", async () => {
+  const products = suite.map(r => [...r]);
+  const {api, host, responses, countIcons} = fixture(products);
+  const el = host();
+  el.firstElementChild = {};
+  responses.push(available);
+  await api.mount(el);
+  const before = countIcons();
+  assert.ok(before > 0);
+  api.repaint();
+  assert.equal(countIcons(), before);
+  products[0][1] = "Nouveau nom";
+  api.repaint();
+  assert.match(el.innerHTML, /Nouveau nom/);
+  assert.doesNotMatch(el.innerHTML, /RustFlix/);
 });

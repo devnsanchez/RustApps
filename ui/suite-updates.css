@@ -102,7 +102,25 @@
 .suite-batch .sb-row {
   border-top: 1px solid var(--stroke);
   padding-block: 12px;
+  position: relative;
 }
+.suite-batch .sb-row:is([data-state="downloading"],[data-state="installing"],[data-state="waiting"],[data-state="error"])::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -10px;
+  top: calc(50% - 7px);
+  width: 2px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.suite-batch .sb-row[data-state="waiting"]::before { background: var(--warn) }
+.suite-batch .sb-row[data-state="error"]::before { background: var(--bad) }
+.suite-batch .sb-app strong { font-weight: 600 }
+.suite-batch .sb-app p { font-variant-numeric: tabular-nums }
+.suite-batch .sb-row[data-state="current"] { padding-block: 9px }
+.suite-batch .sb-row[data-state="current"] .sb-state { color: var(--sub) }
+.suite-batch :is(button, summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 3px }
 .suite-batch .sb-row:last-child { padding-bottom: 0 }
 .suite-batch .sb-row .sb-icon { width: 34px; height: 34px }
 .suite-batch .sb-state { font-weight: 550; gap: 6px }
@@ -182,6 +200,8 @@
 @keyframes transfer { to { transform: translateX(185.7%) } }
 .sb-meter b { font-weight: 600; color: var(--fg) }
 @media (prefers-reduced-motion: reduce) {
+  .suite-batch :is(button, summary, .i) { transition: none; animation: none }
+  .suite-batch button:active:not(:disabled) { transform: none }
   .sb-meter:has(progress:indeterminate)::before {
     animation: none;
     width: 100%;

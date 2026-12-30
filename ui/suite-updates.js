@@ -85,7 +85,9 @@ window.suiteBatch = (() => {
       Number.isSafeInteger(r.downloaded) && r.downloaded >= 0 && r.downloaded <= r.total;
     const legacy = downloading && r.total == null && r.downloaded == null
       ? /^\s*(100|[1-9]?\d)\s*%/.exec(r.message || "") : null;
-    const percent = measured ? Math.floor(100 * r.downloaded / r.total) : legacy ? Number(legacy[1]) : null;
+    const percent = measured
+      ? r.downloaded === r.total ? 100 : Math.min(99, Math.floor(100 * r.downloaded / r.total))
+      : legacy ? Number(legacy[1]) : null;
     const title = [name(r.id), statuses[r.state][0]].filter(Boolean).join(" · ");
     const amount = measured && typeof bytes === "function"
       ? `${r.downloaded ? e(bytes(r.downloaded)) : "0 o"} / ${e(bytes(r.total))}` : "";
@@ -116,7 +118,8 @@ window.suiteBatch = (() => {
   function note(r) {
     if (ready(r)) return restartNotice([r]);
     if (r.state === "waiting") return r.message || "L’installation reprendra à la fermeture.";
-    if (r.state === "manual" || r.state === "error") return r.message || "";
+    if (r.state === "manual") return r.message || "Version à confirmer.";
+    if (r.state === "error") return r.message || "Vérifiez la connexion puis réessayez.";
     if (r.state === "done" && r.message?.includes(" · ")) return r.message;
     if (r.state === "done" && r.message?.includes("non confirmée")) return "Réouverture non confirmée.";
     return "";
@@ -151,7 +154,8 @@ window.suiteBatch = (() => {
   function summary(list, available, compact) {
     const count = available.length;
     const working = list.filter(active);
-    const manual = list.some((r) => r.state === "manual");
+    const manual = list.filter((r) => r.state === "manual").length;
+    const locked = list.filter((r) => r.state === "locked").length;
     const failed = list.filter((r) => r.state === "error").length;
     const done = list.filter((r) => r.state === "done").length;
     let heading = "Aucune mise à jour disponible";
@@ -178,9 +182,15 @@ window.suiteBatch = (() => {
       heading = "Vérification manuelle";
       glyph = "info";
     } else if (done) heading = done === 1 ? "1 mise à jour installée" : done + " mises à jour installées";
+    else if (locked) {
+      heading = "Vérification partielle";
+      glyph = "lock";
+    }
     else if (list.length && list.every((r) => r.state === "current"))
       heading = "Toutes les applications sont à jour";
     if (failed) notes.push(failed + (failed === 1 ? " échec" : " échecs"));
+    if (manual && (count || working.length || failed || warning)) notes.push(manual + " à vérifier");
+    if (locked) notes.push(locked + (locked === 1 ? " application verrouillée" : " applications verrouillées"));
     const notice = compact ? restartNotice(available) : "";
     const sub = notes.filter(Boolean).join(" · ");
     return `<span class="sb-emblem" data-glyph="${glyph}">${I(glyph)}</span>
@@ -220,7 +230,7 @@ window.suiteBatch = (() => {
     const available = visible.filter(ready);
     const single = compact && visible.length === 1 ? visible[0] : null;
     const actions = [];
-    if (!compact)
+    if (!compact || warning || visible.some((r) => r.state === "error"))
       actions.push(`<button type="button" class="secondary" data-suite-op="refresh" ${busy ? "disabled" : ""}>${I("refresh-cw")}Vérifier</button>`);
     if (single?.state === "manual") actions.push(actionButton(single, false));
     if (available.length > 1 || (compact && available.length))
@@ -255,8 +265,18 @@ window.suiteBatch = (() => {
   function render() {
     const list = rows();
     prune();
-    for (const [element, panel] of panels) draw(element, panel, list);
     const fingerprint = JSON.stringify(list);
+    // Repeated snapshots are normal during a long transfer. Names can change
+    // independently when the catalogue refreshes. Do not lose an open list.
+    const view = JSON.stringify([busy, warning, suite.map(([, title]) => title)]);
+    for (const [element, panel] of panels) {
+      if (panel.rows === fingerprint && panel.view === view && panel.mode === panel.compact &&
+          element.firstElementChild === panel.section && panel.section) continue;
+      draw(element, panel, list);
+      panel.rows = fingerprint;
+      panel.view = view;
+      panel.mode = panel.compact;
+    }
     if (lastChange === fingerprint) return;
     lastChange = fingerprint;
     window.dispatchEvent(new CustomEvent("suite-batch-change", { detail: list }));
@@ -367,6 +387,7 @@ window.suiteBatch = (() => {
       element.addEventListener("click", handle);
     }
     panels.get(element).compact = compact;
+    panels.get(element).rows = undefined;
     if (!started) {
       started = true;
       return request("suite.scan", { refresh: false });

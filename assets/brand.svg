@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-<path fill="#66e5c1" d="M29 4a7 7 0 0 1 6 0l24 12a3.5 3.5 0 0 1 0 6L35 34a7 7 0 0 1-6 0L5 22a3.5 3.5 0 0 1 0-6ZM22 19l10 5 10-5-10-5Z" fill-rule="evenodd"/>
-<path fill="#3ec6ac" d="m4 30 5-2.5 20 10a7 7 0 0 0 6 0l20-10 5 2.5a3 3 0 0 1 0 5L35 47a7 7 0 0 1-6 0L4 35a3 3 0 0 1 0-5Z"/>
-<path fill="#219989" d="m4 43 5-2.5 20 10a7 7 0 0 0 6 0l20-10 5 2.5a3 3 0 0 1 0 5L35 60a7 7 0 0 1-6 0L4 48a3 3 0 0 1 0-5Z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">
+<defs><linearGradient id="rustapps-0" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#24BCAB"/><stop offset="1" stop-color="#087571"/></linearGradient><linearGradient id="rustapps-1" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#79F4D6"/><stop offset="1" stop-color="#24BCAB"/></linearGradient><linearGradient id="rustapps-2" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#79F4D6"/><stop offset="1" stop-color="#24BCAB"/></linearGradient></defs>
+<path fill="url(#rustapps-0)" fill-rule="evenodd" d="M5 43 29 55Q32 57 35 55L59 43Q64 47 58 50L36 61Q32 63 28 61L6 50Q0 47 5 43Z"/>
+<path fill="url(#rustapps-1)" fill-rule="evenodd" d="M5 29 29 41Q32 43 35 41L59 29Q64 33 58 36L36 47Q32 49 28 47L6 36Q0 33 5 29Z"/>
+<path fill="url(#rustapps-2)" fill-rule="evenodd" d="M28 4Q32 2 36 4L59 15Q65 18 59 21L36 32Q32 34 28 32L5 21Q-1 18 5 15ZM20 18 32 24 44 18 32 12Z"/>
+</svg>
