@@ -1,18 +1,40 @@
-# RustApps pour Windows
+# RustApps
 
-[Guide des neuf applications pour Windows](docs/index.html) · [Signaler un problème de sécurité](SECURITY.md)
+RustApps réunit **neuf applications Windows** dans une bibliothèque. Depuis **Mes applications**, vous pouvez installer un logiciel, le lancer ou vérifier sa version. Le filtre **Ouvertes** vous montre les sessions déjà en cours.
 
-[Licence MIT](LICENSE) · [Code signing policy](CODE_SIGNING.md) · [Confidentialité](PRIVACY.md) · [Composants tiers](THIRD_PARTY.md)
+[Découvrir la suite](#les-neuf-applications) · [Démarrer](#démarrer) · [Mises à jour](#mettre-à-jour-une-application-rust) · [Guide hors ligne](docs/index.html)
+
+![Accueil de RustApps avec les neuf applications, leurs versions et les boutons Installer ou Lancer](docs/apercus/bibliotheque.png)
+
+*Bibliothèque de démonstration. Six applications sont installées et trois sont ouvertes. Le bouton **Lancer** apparaît sur les fiches des applications installées qui sont fermées.*
 
 **[RustApps 1.2.14 pour Windows x64](https://github.com/devnsanchez/RustApps/releases/tag/windows-c8a893f3b27841f93a95984e66c9d2e9c9de87f8)** est disponible en MSI non signé. Cette version nécessite une installation manuelle. Les contrôles de signature de l’assistant restent actifs et peuvent bloquer les installations automatiques. Consultez les [conditions d’installation](docs/INSTALLATION.md).
 
-La bibliothèque et le guide hors ligne reprennent les neuf nouvelles icônes. Les mises à jour distinguent les applications occupées des applications à jour. Vous pouvez relancer une vérification depuis l’accueil.
+[Signaler un problème de sécurité](SECURITY.md) · [Licence MIT](LICENSE) · [Code signing policy](CODE_SIGNING.md) · [Confidentialité](PRIVACY.md) · [Composants tiers](THIRD_PARTY.md)
+
+## Les neuf applications
+
+Ouvrez une fiche pour voir l’interface, les prérequis et les limites de la version présentée.
+
+| Application | À quoi sert-elle ? |
+| --- | --- |
+| [RustApps](#démarrer) | Installer et mettre à jour les applications de la suite. |
+| [RustChrome](https://github.com/devnsanchez/RustChrome#readme) | Retrouver les fenêtres et les onglets d’un projet. |
+| [RustCord](https://github.com/devnsanchez/RustCord#readme) | Utiliser Discord Web et choisir les réglages du partage d’écran. |
+| [RustCore Chroma](https://github.com/devnsanchez/RustCore-Chroma#readme) | Préparer l’éclairage du PC et surveiller les températures. |
+| [RustFlix](https://github.com/devnsanchez/RustFlix#readme) | Parcourir un serveur Plex et reprendre une série. |
+| [RustIfy](https://github.com/devnsanchez/RustIfy#readme) | Écouter des playlists Spotify et préparer les prochains titres. |
+| [RustMeeter](https://github.com/devnsanchez/RustMeeter#readme) | Régler le son de chaque application et choisir ses sorties. |
+| [RustSteam](https://github.com/devnsanchez/RustSteam#readme) | Gérer plusieurs comptes Steam et leurs téléchargements. |
+| [RustSynapse](https://github.com/devnsanchez/RustSynapse#readme) | Configurer les périphériques Razer compatibles. |
+
+## Installation et confidentialité
 
 Les [essais Windows](https://github.com/devnsanchez/RustApps/actions/runs/52737742655) ont validé une installation neuve et la mise à niveau depuis les versions publiques 1.2.1 et 1.2.9 sur Windows Server 2025 x64.
 
-RustApps rassemble neuf applications de [devnsanchez](https://github.com/devnsanchez). L’accueil **Mes applications** présente les installations et leurs mises à jour. Les applications dotées d’un connecteur RustPilot proposent aussi le lancement et le suivi de la session. La détection locale et les [icônes intégrées](assets/suite/README.md) fonctionnent hors ligne. La bibliothèque est enregistrée dans `%LOCALAPPDATA%\RustApps`.
+Les applications dotées d’un connecteur RustPilot proposent aussi le lancement et le suivi de la session. La détection locale et les [icônes intégrées](assets/suite/README.md) fonctionnent hors ligne. La bibliothèque est enregistrée dans `%LOCALAPPDATA%\RustApps`.
 
-Le code original est publié sous [licence MIT](LICENSE). RustApps prépare sa candidature à [SignPath Foundation](https://signpath.org/) pour les prochaines versions Windows. Aucune version actuelle ne porte sa signature. Consultez la [Code signing policy](CODE_SIGNING.md) avant de télécharger un MSI.
+Le code original de [devnsanchez](https://github.com/devnsanchez) est publié sous [licence MIT](LICENSE). RustApps prépare sa candidature à [SignPath Foundation](https://signpath.org/) pour les prochaines versions Windows. Aucune version actuelle ne porte sa signature. Consultez la [Code signing policy](CODE_SIGNING.md) avant de télécharger un MSI.
 
 ### Noms et icônes
 
@@ -66,6 +88,15 @@ Le bouton **Lancer** est disponible pour les programmes locaux dont la cible est
 - **Retirer de la bibliothèque** masque l’entrée. **Désinstaller du PC** requiert une confirmation sur la version précise du paquet géré. Les applications tierces déjà installées se désinstallent via les paramètres Windows. **Réafficher** restaure les entrées et suggestions masquées.
 
 ## Mettre à jour une application Rust
+
+<details>
+<summary>Voir le suivi des téléchargements et les opérations en attente</summary>
+
+![Suivi des mises à jour avec téléchargement en cours, transfert en attente et échec de connexion](docs/apercus/mises-a-jour.png)
+
+*Versions et états fictifs. RustFlix est à 30 % du téléchargement. RustSteam attend la fin d’un transfert et RustChrome signale une perte de connexion.*
+
+</details>
 
 RustApps contrôle sa propre version au démarrage. Il ouvre l’assistant uniquement si une mise à jour est disponible. Les autres offres apparaissent dans la bibliothèque. Sans RustPilot, la bibliothèque reste consultable en lecture seule. Si la vérification en ligne échoue, elle conserve les versions installées sans annoncer une ancienne archive comme dernière publication. Les raccourcis des anciennes copies n’installent aucune nouvelle archive.
 
