@@ -22,18 +22,24 @@ test("les neuf fiches, l’en-tête et le favicon du guide suivent le catalogue 
 const source = name => readFileSync(new URL("../ui/" + name, import.meta.url), "utf8");
 const app = source("app.js"), home = source("home.js");
 const section = (file, start, end) => file.slice(file.indexOf(start), file.indexOf(end, file.indexOf(start)));
-test("les quatre icônes de repli suivent le nom du produit et gardent leur identifiant", () => {
+test("les neuf icônes du catalogue sont aussi intégrées à la bibliothèque et aux deux README", () => {
   const asset = path => readFileSync(new URL("../" + path, import.meta.url));
   const catalogue = JSON.parse(asset("docs/suite-identities-v2.json"));
   const rust = asset("src/main.rs").toString("utf8");
   assert.equal(catalogue.apps.length, 9);
-  for (const id of ["aurora", "chroma", "luma", "sillage"]) {
-    const row = catalogue.apps.find(app => app.id === id);
+  const readme = asset("README.md").toString("utf8");
+  const gallery = asset("assets/suite/README.md").toString("utf8");
+  assert.equal(new Set(catalogue.apps.map(row => row.id)).size, 9);
+  for (const row of catalogue.apps) {
+    const {id} = row;
     const file = row.name.toLowerCase().replaceAll(" ", "");
     assert.ok(rust.includes('"' + id + '" => "' + file + '"'));
     const png = asset("assets/suite/" + file + ".png");
     assert.equal("data:image/png;base64," + png.toString("base64"), row.icon);
+    assert.ok(readme.includes('src="assets/suite/' + file + '.png"'), row.name);
+    assert.ok(gallery.includes('src="' + file + '.png"'), row.name);
   }
+  assert.doesNotMatch(source("home.css"), /\[data-suite-icon=[^\]]+\]\s*\{[^}]*background-color/);
 });
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 

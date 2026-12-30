@@ -1,19 +1,19 @@
 # Icônes de la bibliothèque
 
-Chaque fichier PNG porte le nom de son produit. Dans `src/main.rs`, la fonction
+Les neuf fichiers actifs portent le nom de leur produit. Les fichiers historiques `aurora-legacy.png` et `dorion.png` restent hors de la bibliothèque et des deux catalogues. Dans `src/main.rs`, la fonction
 `suite_icons` relie les identifiants RustPilot aux fichiers intégrés. Le [catalogue public](../../docs/suite-identities-v2.json) contient les neuf identités. Le fichier de première génération reste lisible par les versions précédentes.
 
 | Fichier | Application | Source dans son projet | Taille |
 | --- | --- | --- | --- |
-| `ruststeam.png` | RustSteam | Catalogue public, fiche `aurora` | 128 × 128 |
-| `rustcorechroma.png` | RustCore Chroma | Catalogue public, fiche `chroma` | 128 × 128 |
-| `rustflix.png` | RustFlix | Miniature issue de `assets/rustflix.png`, fiche `luma` | 128 × 128 |
-| `rustapps.png` | RustApps | `RustApps/assets/RustApps.ico` | 128 × 128 |
-| `rustify.png` | RustIfy | `packaging/windows/RustIfy.ico` des sources publiques, trame réencodée | 128 × 128 |
-| `rustcord.png` | RustCord | `Dorion Client/src-tauri/icons/icon.ico`, trame Windows de 64 px | 64 × 64 |
-| `rustmeeter.png` | RustMeeter | `RustMeeter/assets/RustMeeter.ico` | 128 × 128 |
-| `rustsynapse.png` | RustSynapse | `RustSynapse/assets/RustSynapse.ico`, produit par `tools/icons.cjs` depuis `RustSynapse.svg` | 128 × 128 |
-| `rustchrome.png` | RustChrome | Catalogue public, fiche `sillage` | 128 × 128 |
+| `ruststeam.png` | <img src="ruststeam.png" width="24" height="24" alt="" align="absmiddle"> RustSteam | Catalogue public, fiche `aurora` | 128 × 128 |
+| `rustcorechroma.png` | <img src="rustcorechroma.png" width="24" height="24" alt="" align="absmiddle"> RustCore Chroma | Catalogue public, fiche `chroma` | 128 × 128 |
+| `rustflix.png` | <img src="rustflix.png" width="24" height="24" alt="" align="absmiddle"> RustFlix | Miniature issue de `assets/rustflix.png`, fiche `luma` | 128 × 128 |
+| `rustapps.png` | <img src="rustapps.png" width="24" height="24" alt="" align="absmiddle"> RustApps | `RustApps/assets/RustApps.ico` | 128 × 128 |
+| `rustify.png` | <img src="rustify.png" width="24" height="24" alt="" align="absmiddle"> RustIfy | `packaging/windows/RustIfy.ico` des sources publiques, trame réencodée | 128 × 128 |
+| `rustcord.png` | <img src="rustcord.png" width="24" height="24" alt="" align="absmiddle"> RustCord | `Dorion Client/src-tauri/icons/icon.ico`, trame Windows de 64 px | 64 × 64 |
+| `rustmeeter.png` | <img src="rustmeeter.png" width="24" height="24" alt="" align="absmiddle"> RustMeeter | `RustMeeter/assets/RustMeeter.ico` | 128 × 128 |
+| `rustsynapse.png` | <img src="rustsynapse.png" width="24" height="24" alt="" align="absmiddle"> RustSynapse | `RustSynapse/assets/RustSynapse.ico`, produit par `tools/icons.cjs` depuis `RustSynapse.svg` | 128 × 128 |
+| `rustchrome.png` | <img src="rustchrome.png" width="24" height="24" alt="" align="absmiddle"> RustChrome | Catalogue public, fiche `sillage` | 128 × 128 |
 
 ## Remplacer une icône
 
@@ -26,7 +26,7 @@ d’origine dans `dorion.png`.
 
 ## Provenance et licences
 
-Les icônes identifient les applications concernées et conservent leurs licences
+Les icônes de la suite sont distinctes des anciennes illustrations de Dorion et d’Aurora. Les ressources historiques conservent leurs licences
 d’origine. Les dépôts de [Dorion](https://github.com/SpikeHD/Dorion/blob/e97914fe7867d194a66bf977576180bb5d687707/LICENSE)
 et de [RustSynapse](https://github.com/devnsanchez/RustSynapse/blob/a3ecbba9916a484bcd62dbf19076b164d8c5f167/LICENSE)
 fournissent respectivement les textes GPL v3 et AGPL v3. Les sources du dessin

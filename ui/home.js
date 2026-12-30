@@ -23,7 +23,7 @@ const caution = {
   luma:"Sur un PC partagé, vérifiez la protection des copies avant la déconnexion.",
   rustmeeter:"Vérifiez le pilote et les sources envoyées au micro virtuel.",
   rustsynapse:"Sauvegardez les réglages matériels avant toute écriture.",
-  rustapps:"Le MSI 1.2.15 est non signé. Vérifiez son empreinte SHA-256 avant de l’ouvrir.",
+  rustapps:"Certains MSI ne sont pas signés. Vérifiez l’empreinte SHA-256 sur la page de téléchargement avant de les ouvrir.",
 };
 function channel(id) {
   return stableIds.has(id) ? "Canal stable" : "Diffusion suspendue";

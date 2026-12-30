@@ -140,7 +140,6 @@ body.simple #rail, body.simple #workspace, body:not(.simple) #home { display:non
   color:var(--accent);
 }
 .winrust-mark .i { width:64%; height:64% }
-[data-suite-icon=luma] { background-color:#171717; border-radius:21% }
 .home-card h2 {
   font-size:17px;
   line-height:22px;

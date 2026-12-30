@@ -1,4 +1,4 @@
-# RustApps
+# <img src="assets/suite/rustapps.png" width="40" height="40" alt="" align="absmiddle"> RustApps
 
 RustApps réunit **neuf applications Windows** dans une bibliothèque. Depuis **Mes applications**, vous pouvez installer un logiciel, le lancer ou vérifier sa version. Le filtre **Ouvertes** vous montre les sessions déjà en cours.
 
