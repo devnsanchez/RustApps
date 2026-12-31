@@ -291,7 +291,13 @@ fn run() -> Result<()> {
         (async()=>{
           const end=Date.now()+90000;
           while((!homeReady||!document.querySelector('.home-card'))&&Date.now()<end)await new Promise(r=>setTimeout(r,200));
-          const summary=()=>({loaded:homeReady,records:collection.length,rows:document.querySelectorAll('.home-card').length,icons:document.querySelectorAll('.home-mark').length,connectors:pilots.length,width:by('home').clientWidth,overflow:by('home').scrollWidth>by('home').clientWidth});
+          const summary=()=>({
+            loaded:homeReady,records:collection.length,
+            rows:document.querySelectorAll('.home-card').length,
+            rustrecord:document.querySelectorAll('.home-card[data-app="rustrecord"]').length,
+            icons:document.querySelectorAll('.home-mark').length,connectors:pilots.length,
+            width:by('home').clientWidth,overflow:by('home').scrollWidth>by('home').clientWidth
+          });
           await call('diagnostic.idle',summary());
           await new Promise(r=>setTimeout(r,12000));
           await call('diagnostic.scanning',summary());

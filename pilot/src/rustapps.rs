@@ -168,7 +168,10 @@ mod tests {
             let file = root.join(format!("diagnostic.{stage}.json"));
             let result: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
             assert_eq!(result["loaded"], true);
-            assert_eq!(result["rows"], 9);
+            let expected = APPS.len() + CLI_ONLY.len();
+            assert_eq!(result["records"], expected, "{stage}: catalogue");
+            assert_eq!(result["rows"], expected, "{stage}: fiches");
+            assert_eq!(result["rustrecord"], 1, "{stage}: RustRecord");
             assert_eq!(result["overflow"], false);
         }
     }
