@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Banc manuel pour le seul brouillon non signé de RustApps 1.2.24.
+# Banc manuel pour le seul brouillon non signé de RustApps 1.2.25.
 # Aucun réglage de sécurité, aucune publication et aucun poste local.
 [CmdletBinding()]
 param()
@@ -22,13 +22,13 @@ $registry = 'HKCU:\Software\RustApps\Installer'
 if ((Test-Path -LiteralPath $installDir) -or (Test-Path -LiteralPath $profileDir) -or
     (Test-Path -LiteralPath $registry)) { throw 'Poste déjà utilisé.' }
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-if ($version -cne '1.2.24' -or $env:EXPECTED -in @(
+if ($version -cne '1.2.25' -or $env:EXPECTED -in @(
         '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
         'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
         'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
         '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
     )) { throw 'Version ou empreinte non admissible.' }
-$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.24-x64.msi'
+$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.25-x64.msi'
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
 $fresh = $env:BASELINE -ceq 'fresh'
 switch -CaseSensitive -Exact ($env:BASELINE) {
@@ -64,6 +64,10 @@ switch -CaseSensitive -Exact ($env:BASELINE) {
     '1.2.23' {
         $baselineHash = 'e0201d6a3916589eb59282ceac15086bd2f1cc60f8d794fc1134a133882a58e8'
         $baselineRevision = '1cbba06e8889f31bedd1951d81fcb8ac5bac15c9'
+    }
+    '1.2.24' {
+        $baselineHash = '57591e03a23a81071314072b06fd03737c93cf4943dc8fca9a7cac15e038e684'
+        $baselineRevision = 'b19a8e7a6414fdcce999e069966dec19815e2834'
     }
     default { throw 'Version de départ inconnue.' }
 }
@@ -219,7 +223,7 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
         PilotNotices='RustPilot\Python-Tcl-Tk.txt'
     }
     $webview = 'RustPilot\MicrosoftEdgeWebview2Setup.exe'
-    if ($ExpectedVersion -in '1.2.14', '1.2.15', '1.2.20', '1.2.21', '1.2.22', '1.2.23', $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
+    if ($ExpectedVersion -in '1.2.14', '1.2.15', '1.2.20', '1.2.21', '1.2.22', '1.2.23', '1.2.24', $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
     else { $files.WebViewInstaller = $webview }
     $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
     try {
@@ -284,7 +288,7 @@ if (!$fresh -and (Get-Content -LiteralPath $marker -Raw) -cne $proof) { throw 'P
 if ($fresh -and (Test-Path -LiteralPath $marker)) { throw 'Fichier inattendu dans le profil neuf.' }
 # Les neuf installateurs publics et le MSI testé sont verrouillés indépendamment.
 # Chaque job consulte les trois dépôts renommés. Le worker télécharge et vérifie
-# une seule fois chaque paquet de la suite, sans demander d'installation.
+# chaque paquet sans l'installer.
 $packages = [ordered]@{
     aurora = @{
         baseline='1.2.21'; repo='RustSteam'; version='1.0.10'; tag='windows-2ac9d86a3ac8692d0c7120e5d8b099718fe7c0a6'
@@ -317,9 +321,9 @@ $packages = [ordered]@{
         sha256='feeafbeff42376c375195072b67feec4e010fabd85013bde990791dc56fcce0f'
     }
     luma = @{
-        baseline='1.2.9'; repo='RustFlix'; version='1.2.0'; tag='windows-d99968995ca210b3b92aac4fecf12d040fff4b63'
-        asset='RustPilot-luma-1.2.0-windows-x64.msi'; size=49991680
-        sha256='b3c6556a07d71d341eb20ed563e8d929b89bdd55ef3a100ce82c564205853e7b'
+        baseline='1.2.9'; repo='RustFlix'; version='1.3.0'; tag='windows-d734e0df2a6232b5b1dd887a280d72db631a3b89'
+        asset='RustPilot-luma-1.3.0-windows-x64.msi'; size=50020352
+        sha256='2e782e1a5acacdc0ee17b0a1c686782b64a5192428086cd8f3f6d6ed6fc6b600'
     }
     chroma = @{
         baseline='1.2.14'; repo='RustCore-Chroma'; version='1.0.5'; tag='windows-f449c0abab8ff3e60d38d616652cab0b567b8548'
@@ -360,6 +364,7 @@ try {
     $verifiedCount = 0
     foreach ($id in $packages.Keys) {
         $verify = $packages[$id].baseline -ceq $env:BASELINE
+        if ($id -ceq 'luma' -and $env:BASELINE -ceq '1.2.24') { $verify = $true }
         if (!$verify -and $id -notin 'luma','sillage','chroma') { continue }
         Assert-AppAbsent $id
         $catalog = & $pilot list $id state | ConvertFrom-Json
