@@ -2,7 +2,8 @@
 //! separate from the suite and never change its IDs or update plans.
 use super::*;
 
-// The v1 identity feed and the launch API cover these eight connectors.
+// The v1 identity feed covers these eight connectors. The other products
+// have a native installer and process status, but no MCP channel.
 pub(crate) const CONNECTORS: [&str; 8] = [
     "chroma",
     "rustapps",
@@ -14,8 +15,11 @@ pub(crate) const CONNECTORS: [&str; 8] = [
     "aurora",
 ];
 
+pub(crate) const CLI_ONLY: [&str; 2] = ["rustify", "rustrecord"];
+pub(crate) const PRODUCT_COUNT: usize = CONNECTORS.len() + CLI_ONLY.len();
+
 pub(crate) fn ids() -> impl Iterator<Item = &'static str> {
-    CONNECTORS.into_iter().chain(["rustify"])
+    CONNECTORS.into_iter().chain(CLI_ONLY)
 }
 
 fn entry(root: &Path, id: &str, native: &[Value], package: &Value) -> Result<Value> {
@@ -133,7 +137,13 @@ mod tests {
         assert_eq!(changed["rustAppsAutoUpdate"], true);
         assert_eq!(changed["theme"], "light");
         assert_eq!(state["locked"]["luma"], true);
-        assert_eq!(rows(&state["apps"]).len(), 9);
+        assert_eq!(rows(&state["apps"]).len(), 10);
+        let record = rows(&state["apps"])
+            .iter()
+            .find(|r| r["id"] == "rustrecord")
+            .unwrap();
+        assert_eq!(record["repo"], "https://github.com/devnsanchez/RustRecord");
+        assert_eq!(record["installed"], false);
         let music = rows(&state["apps"])
             .iter()
             .find(|r| r["id"] == "rustify")

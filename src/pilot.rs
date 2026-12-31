@@ -62,7 +62,7 @@ pub(crate) fn submit_update(id: &str, request: &Value) -> Result<Value> {
         request["app"] == id,
         "Destination de mise à jour incorrecte."
     );
-    if id != "rustify" {
+    if !home::CLI_ONLY.contains(&id) {
         run(&["status", id], None)?;
         run(&["list", id, "state"], None)?;
     }
@@ -167,6 +167,7 @@ pub(crate) fn repository(id: &str) -> Result<&'static str> {
         "chroma" => "RustCore-Chroma",
         "rustapps" => "RustApps",
         "rustify" => "RustIfy",
+        "rustrecord" => "RustRecord",
         "rustsynapse" => "RustSynapse",
         "sillage" => "RustChrome",
         "luma" => "RustFlix",
@@ -243,7 +244,7 @@ pub(crate) fn receipt_stamp(id: &str) -> Result<Value> {
 
 pub fn open_update(id: &str) -> Result<Value> {
     let stamp = receipt_stamp(id)?;
-    if id != "rustify" {
+    if !home::CLI_ONLY.contains(&id) {
         run(&["status", id], None)?;
         run(&["list", id], None)?;
     }
@@ -274,7 +275,8 @@ fn open_project(url: &str) -> Result<Value> {
 
 pub fn catalog(id: &str) -> Result<Value> {
     ensure!(
-        !matches!(id, "rustapps" | "rustify")
+        id != "rustapps"
+            && !home::CLI_ONLY.contains(&id)
             && id.len() <= 64
             && !id.is_empty()
             && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'),
@@ -363,6 +365,7 @@ mod update_tests {
             "chroma",
             "rustapps",
             "rustify",
+            "rustrecord",
             "rustsynapse",
             "sillage",
             "luma",
@@ -372,6 +375,9 @@ mod update_tests {
         ] {
             assert!(repository(id).is_ok());
             assert!(ui.contains(&format!(r#"["{id}", "#)));
+        }
+        for id in home::CLI_ONLY {
+            assert!(catalog(id).is_err());
         }
         for id in [
             "",

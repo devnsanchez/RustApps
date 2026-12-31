@@ -56,6 +56,7 @@ def offer(plan):
         notice = {
             "dorion": "Quittez RustCord après votre appel.",
             "rustify": "Terminez votre écoute dans RustIfy.",
+            "rustrecord": "Terminez vos enregistrements et vos exports, puis choisissez Quitter dans RustRecord.",
             "rustmeeter": "Fermeture automatique après l’arrêt du mix.",
             "sillage": "Enregistrez votre travail puis quittez le navigateur.",
         }.get(plan["app"])

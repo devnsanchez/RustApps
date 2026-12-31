@@ -44,6 +44,17 @@ class UpdateExitTests(unittest.TestCase):
         self.assertEqual(u.close_pid("rustify", self.info), 0)
         self.assertEqual(u.close_pid("dorion", self.info), 0)
 
+    def test_rustrecord_never_requests_exit_or_reopens_even_with_a_supplied_pid(self):
+        self.assertEqual(u.close_pid("rustrecord", self.info), 0)
+        self.assertFalse(u.request_exit("rustrecord", self.info, self.cancel))
+        self.status.side_effect = [self.info, dict(self.info, online=False), {"running": False}]
+        with patch.object(u, "request_exit") as close:
+            self.assertFalse(self.wait("rustrecord", close_pid=42))
+            close.assert_not_called()
+        self.assertIn("Quitter dans RustRecord", self.report.call_args.args[1])
+        self.run.assert_not_called()
+        self.assertFalse(list(self.root.rglob("close-*")))
+
     def test_refused_or_unknown_activity_never_sends_quit(self):
         mixer = dict(running=False, dirty=False, audio_pending=False)
         player = dict(busy=False, editing=False, loading=False)

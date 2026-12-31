@@ -86,6 +86,9 @@ fn execute(name: &str, p: &Value, full: bool) -> Reply {
         return Err("Argument inattendu".into());
     }
     let app = p["app"].as_str().unwrap_or_default();
+    if p.get("app").is_some() && !APPS.contains(&app) {
+        return Err("Application non disponible via MCP.".into());
+    }
     let action = p["action"].as_str().unwrap_or_default();
     match name {
         "rustpilot_status" => {
@@ -248,6 +251,8 @@ mod tests {
                 .is_ok()
             );
             assert!(execute("arbitrary", &json!({}), full).is_err());
+            assert!(execute("rustpilot_catalog", &json!({"app":"rustrecord"}), full).is_err());
+            assert!(execute("rustrecord_read", &json!({"action":"state"}), full).is_err());
         }
         let err = execute(
             "rustmeeter_read",

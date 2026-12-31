@@ -10,7 +10,7 @@ for (const [marker,file] of [
   ["/*ICONSET*/","ui/icons.js"],["/*APP*/","ui/app.js"],
   ["/*HOME_JS*/","ui/home.js"],["<!--BRAND-->","assets/brand.svg"]
 ]) html=html.replaceAll(marker, () => read(file));
-const ids = ["aurora","chroma","dorion","luma","rustapps","rustify","rustmeeter","rustsynapse","sillage"];
+const ids = ["aurora","chroma","dorion","luma","rustapps","rustify","rustmeeter","rustrecord","rustsynapse","sillage"];
 const products = {aurora:"ruststeam", chroma:"rustcorechroma", dorion:"rustcord", luma:"rustflix", sillage:"rustchrome"};
 const suiteCSS = ids.map(id => {
   const png = readFileSync("assets/suite/"+(products[id] || id)+".png").toString("base64");
@@ -30,7 +30,7 @@ try {
     window.setFrameTheme = frame => framesApplied.push(frame);
     const items = Object.entries({
       rustapps:"1.0.5",chroma:"",aurora:"",dorion:"",rustmeeter:"0.1.0",
-      rustsynapse:"",luma:"0.2.0",sillage:"0.3.0",rustify:"0.19.1"
+      rustsynapse:"",luma:"0.2.0",sillage:"0.3.0",rustify:"0.19.1",rustrecord:"0.2.6"
     }).map(([id,version]) => ({id,version,installed:!!version,managed:id==="luma",
       requiresHost:id==="dorion",legacyAurora:id==="aurora",windowsUninstall:id==="rustapps",repo:"https://github.com/devnsanchez/"+id,
       alternatives:id==="rustmeeter"?{remove:["Voicemeeter, The Virtual Mixing Console","Voicemeeter Banana"],warning:"Sauvegardez vos routages"}:null}));
@@ -117,7 +117,8 @@ try {
   assert.equal(await text(control("chroma","homeChange")),"Installer");
   assert.equal(await count(control("rustmeeter","homeRemove")),0);
   assert.equal(await count("[data-act=homeRemove]"),0);
-  assert.equal(await count("[data-act=homeStart]"),3);
+  assert.equal(await count("[data-act=homeStart]"),4);
+  assert.equal(await count(control("rustrecord","homeStart")),1);
   assert.equal(await count(control("sillage","homeStart")),0);
   assert.equal(await count(control("rustapps","homeStart")),0);
   assert.equal(await count(control("rustify","homeStart")),1);
@@ -191,7 +192,7 @@ try {
   assert.equal(await page.evaluate(()=>log.filter(v=>v.action==="suite.update").length),2);
   await run("homeFilter","installed");
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".home-card")]
-    .map(card => card.dataset.app).sort()), ["git-winrust","luma","rustapps","rustify","rustmeeter","sillage"]);
+    .map(card => card.dataset.app).sort()), ["git-winrust","luma","rustapps","rustify","rustmeeter","rustrecord","sillage"]);
   await run("homeFilter","all");
   await run("homeManage","rustmeeter");
   assert.equal(await count("#modal [data-act=homeReview]"),1);
@@ -263,7 +264,7 @@ try {
     data.tiles=B.querySelectorAll(".tile").length;
     return data;
   });
-  assert.deepEqual(checks,{embedded:ids.length,enabled:["aurora","b","chroma","dorion","rustmeeter","rustsynapse"],sorted:["a","b"],favorite:"b",count:13,tiles:13});
+  assert.deepEqual(checks,{embedded:ids.length,enabled:["aurora","b","chroma","dorion","rustmeeter","rustrecord","rustsynapse"],sorted:["a","b"],favorite:"b",count:14,tiles:14});
   for(const [width,height] of layouts) {
     await page.setViewportSize({width,height});
     assert.equal(await page.evaluate(()=>document.querySelector("header").scrollWidth<=document.querySelector("header").clientWidth+1),true,`Barre avancée, ${width}px`);
@@ -316,19 +317,21 @@ try {
   assert.equal(await batch.locator('[data-app=aurora] [data-suite-icon=aurora]').count(),1);
   // Decode the release catalogue with a real DOM, including the CSS override and sort order.
   const published = JSON.parse(read("docs/suite-identities-v2.json"));
-  const refreshed = await batch.evaluate(async data => {
+  const recorder = {id:"rustrecord",name:"RustRecord",
+    icon:"data:image/png;base64,"+readFileSync("assets/suite/rustrecord.png").toString("base64")};
+  const refreshed = await batch.evaluate(async ({data, recorder}) => {
     window.testCatalog = data;
     await syncSuiteIdentity(true);
     return Promise.all([...document.querySelectorAll(".home-card")].map(async el => {
       const {app} = el.dataset;
-      const expected = data.apps.find(a => a.id === app);
+      const expected = app === recorder.id ? recorder : data.apps.find(a => a.id === app);
       const image = new Image();
       image.src = getComputedStyle(el.querySelector(".home-mark")).backgroundImage.slice(5,-2);
       await image.decode();
       return [app, el.querySelector("h2").textContent, image.src === expected.icon];
     }));
-  }, published);
-  assert.deepEqual(refreshed, [...published.apps].sort((a,b) => a.name.localeCompare(b.name,"fr"))
+  }, {data:published, recorder});
+  assert.deepEqual(refreshed, [...published.apps, recorder].sort((a,b) => a.name.localeCompare(b.name,"fr"))
     .map(a => [a.id, a.name, true]));
   assert.equal(await batch.evaluate(()=>calls.filter(v=>v==="home.check").length),0);
   assert.equal(await batch.evaluate(()=>by("home").scrollWidth<=by("home").clientWidth),true);
@@ -346,7 +349,7 @@ try {
   assert.equal(await batch.locator(control("luma","homeChange")).count(),0);
   assert.equal(await batch.locator("[data-act=homeStart]").count(),0);
   assert.deepEqual(errors,[]);
-  console.log(`Accueil et mode avancé · 9 icônes décodées · ${layouts.length} formats · 2 thèmes · lancement simulé, tri, mises à jour et mode hors ligne validés.`);
+  console.log(`Accueil et mode avancé · 10 icônes décodées · ${layouts.length} formats · 2 thèmes · lancement simulé, tri, mises à jour et mode hors ligne validés.`);
 }finally{
   await browser.close();
 }

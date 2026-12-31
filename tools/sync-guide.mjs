@@ -5,14 +5,19 @@ import { resolve } from "node:path";
 
 const guide = new URL("../docs/index.html", import.meta.url);
 const catalogue = new URL("../docs/suite-identities-v2.json", import.meta.url);
+const record = new URL("../assets/suite/rustrecord.png", import.meta.url);
 const png = /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/;
 
 export function updateGuide(html, { apps }) {
   const icons = new Map(apps.map(({ id, icon }) => [id, icon]));
-  if (apps.length !== 9 || icons.size !== 9 || !icons.has("rustapps") ||
+  if (apps.length !== 9 || icons.size !== 9 || !icons.has("rustapps") || icons.has("rustrecord") ||
       apps.some(({ icon }) => !png.test(icon))) {
     throw new Error("Catalogue d’icônes incomplet ou inattendu.");
   }
+  // v2 remains readable by previous releases. The tenth icon ships with RustApps.
+  const image = "data:image/png;base64," + readFileSync(record).toString("base64");
+  if (!png.test(image)) throw new Error("Icône RustRecord invalide.");
+  icons.set("rustrecord", image);
   const mark = icons.get("rustapps");
   const used = new Set();
   const result = html.replace(

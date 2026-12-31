@@ -12,12 +12,14 @@ const descriptions = {
   aurora: "Comptes Steam", chroma: "Éclairage RGB", dorion: "Messagerie Discord et partage",
   luma: "Client Plex", rustapps: "Bibliothèque", rustmeeter: "Mixage audio",
   rustsynapse: "Clavier et souris", sillage: "Navigateur web", rustify: "Client Spotify",
+  rustrecord: "Capture vidéo et replay instantané",
 };
-const stableIds = new Set(["rustapps","luma","rustmeeter","rustsynapse","sillage","chroma"]);
+const stableIds = new Set(["rustapps","luma","rustmeeter","rustsynapse","sillage","chroma","rustrecord"]);
 const caution = {
   aurora:"Confidentialité des comptes à vérifier. Évitez les comptes personnels pour vos essais.",
   dorion:"Client modifié. Vérifiez les règles de Discord avant toute utilisation.",
   rustify:"Client indépendant. Utilisation soumise aux conditions de Spotify.",
+  rustrecord:"Vérifiez la source vidéo et le son avant d’enregistrer. Relisez le clip avant de le partager.",
   chroma:"Vérifiez le modèle exact et préférez le simulateur avant toute commande matérielle.",
   sillage:"Utilisez un profil de test et vérifiez les mises à jour du moteur.",
   luma:"Sur un PC partagé, vérifiez la protection des copies avant la déconnexion.",

@@ -113,7 +113,7 @@ fn suite_icons() -> String {
                 $id, Base64Display::new(png, &STANDARD)).unwrap();
         })*};
     }
-    // The local fallback and the public feed share one icon per product.
+    // The v2 identity feed may override its nine entries. RustRecord is local.
     icons!(
         "aurora" => "ruststeam",
         "chroma" => "rustcorechroma",
@@ -121,6 +121,7 @@ fn suite_icons() -> String {
         "luma" => "rustflix",
         "rustapps" => "rustapps",
         "rustify" => "rustify",
+        "rustrecord" => "rustrecord",
         "rustmeeter" => "rustmeeter",
         "rustsynapse" => "rustsynapse",
         "sillage" => "rustchrome",
@@ -484,6 +485,7 @@ mod tests {
             "luma",
             "rustapps",
             "rustify",
+            "rustrecord",
             "rustmeeter",
             "rustsynapse",
             "sillage",

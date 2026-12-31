@@ -5,16 +5,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { updateGuide } from "../tools/sync-guide.mjs";
 
-test("les neuf fiches, l’en-tête et le favicon du guide suivent le catalogue hors ligne", () => {
+test("les dix fiches, l’en-tête et le favicon du guide suivent les icônes hors ligne", () => {
   const asset = name => readFileSync(new URL("../docs/" + name, import.meta.url), "utf8");
   const guide = asset("index.html");
   const catalogue = JSON.parse(asset("suite-identities-v2.json"));
   assert.ok(updateGuide(guide, catalogue) === guide, "Actualiser le guide avec node tools/sync-guide.mjs");
   const app = catalogue.apps.find(row => row.id === "rustapps");
   assert.equal(guide.split(app.icon).length - 1, 3);
-  const stale = guide.replaceAll(app.icon, "ancien");
+  const record = "data:image/png;base64," + readFileSync(new URL("../assets/suite/rustrecord.png", import.meta.url)).toString("base64");
+  assert.equal(guide.split(record).length - 1, 1);
+  const stale = guide.replaceAll(app.icon, "ancien").replace(record, "ancien");
   assert.ok(updateGuide(stale, catalogue) === guide);
   assert.throws(() => updateGuide(guide.replace('id="luma"', 'id="chroma"'), catalogue));
+  assert.throws(() => updateGuide(guide.replace('id="rustrecord"', 'id="autre"'), catalogue));
+  const invalid = catalogue.apps.map(a => a.id === "luma" ? { ...a, id: "rustrecord" } : a);
+  assert.throws(() => updateGuide(guide, { apps: invalid }));
   app.icon = "https://example.invalid/";
   assert.throws(() => updateGuide(guide, catalogue));
 });
@@ -22,7 +27,7 @@ test("les neuf fiches, l’en-tête et le favicon du guide suivent le catalogue 
 const source = name => readFileSync(new URL("../ui/" + name, import.meta.url), "utf8");
 const app = source("app.js"), home = source("home.js");
 const section = (file, start, end) => file.slice(file.indexOf(start), file.indexOf(end, file.indexOf(start)));
-test("les neuf icônes du catalogue sont aussi intégrées à la bibliothèque et aux deux README", () => {
+test("les neuf icônes v2 et RustRecord sont intégrés à la bibliothèque et aux deux README", () => {
   const asset = path => readFileSync(new URL("../" + path, import.meta.url));
   const catalogue = JSON.parse(asset("docs/suite-identities-v2.json"));
   const rust = asset("src/main.rs").toString("utf8");
@@ -30,12 +35,14 @@ test("les neuf icônes du catalogue sont aussi intégrées à la bibliothèque e
   const readme = asset("README.md").toString("utf8");
   const gallery = asset("assets/suite/README.md").toString("utf8");
   assert.equal(new Set(catalogue.apps.map(row => row.id)).size, 9);
-  for (const row of catalogue.apps) {
+  const record = {id: "rustrecord", name: "RustRecord"};
+  assert.ok(!catalogue.apps.some(row => row.id === record.id));
+  for (const row of [...catalogue.apps, record]) {
     const {id} = row;
     const file = row.name.toLowerCase().replaceAll(" ", "");
     assert.ok(rust.includes('"' + id + '" => "' + file + '"'));
     const png = asset("assets/suite/" + file + ".png");
-    assert.equal("data:image/png;base64," + png.toString("base64"), row.icon);
+    if (row !== record) assert.equal("data:image/png;base64," + png.toString("base64"), row.icon);
     assert.ok(readme.includes('src="assets/suite/' + file + '.png"'), row.name);
     assert.ok(gallery.includes('src="' + file + '.png"'), row.name);
   }
@@ -103,7 +110,10 @@ test("les neuf fiches, la recherche et les icônes changent sans modifier les in
   assert.deepEqual(f.calls,[["suite.identity",false]]);
   assert.equal(f.decoded.length,9);
   assert.equal(f.styles.length,1);
-  assert.equal(ctx.items().length,9);
+  assert.equal(ctx.items().length,10);
+  assert.match(ctx.card("rustrecord"),/<h2>RustRecord<\/h2>/);
+  assert.match(ctx.card("rustrecord"),/data-suite-icon="rustrecord"/);
+  assert.doesNotMatch(f.styles[0].textContent,/data-suite-icon=rustrecord/);
   assert.match(ctx.card("rustify"),/<h2>Nouveau rustify<\/h2>/);
   assert.match(f.styles[0].textContent,/data-suite-icon=rustify/);
   ctx.reconcileHomeCards(grid,ctx.items());
@@ -154,6 +164,7 @@ test("repli intégré si le catalogue est ambigu, illisible ou contient une URL 
   const f=fixture();
   for (const change of [
     x=>x.schema=1, x=>x.apps.pop(), x=>x.apps[0].id="unknown", x=>x.apps[0].id="rustify",
+    x=>x.apps[0].id="rustrecord", x=>x.apps.push({...x.apps[0],id:"rustrecord"}),
     x=>x.apps[0].id=x.apps[1].id, x=>x.apps[0].name="<script>alert(1)</script>",
     x=>x.apps[0].name="Hijack\u202e", x=>x.apps[0].icon="https://invalid.invalid/p.png",
     x=>x.apps[0].icon="data:image/svg+xml;base64,AAAA",

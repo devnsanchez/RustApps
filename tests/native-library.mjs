@@ -8,7 +8,8 @@ import { mkdtempSync, rmdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 const connectors = ["aurora","chroma","dorion","luma","rustapps","rustmeeter","rustsynapse","sillage"];
-const expected = [...connectors,"rustify"].sort();
+const v2 = [...connectors,"rustify"].sort();
+const expected = [...v2,"rustrecord"].sort();
 const isolated = mkdtempSync(resolve("target","test-library-"));
 async function survey(exe, previous = false) {
   const child = spawn(resolve(exe), [], {
@@ -27,7 +28,8 @@ async function survey(exe, previous = false) {
   }
   try {
     const {apps} = await call("home.local");
-    assert.deepEqual(apps.map(a=>a.id).sort(),previous && apps.length===connectors.length ? connectors : expected);
+    const ids = previous ? [connectors,v2,expected].find(group=>group.length===apps.length) : expected;
+    assert.deepEqual(apps.map(a=>a.id).sort(),ids);
     const timings = [];
     for (let i=0;i<5;i++) {
       const start = performance.now();
@@ -39,7 +41,7 @@ async function survey(exe, previous = false) {
       installed:apps.filter(a=>a.installed).length, bytes:Buffer.byteLength(JSON.stringify(apps))}));
     if (!previous && process.argv.includes("--pilot")) {
       const status = await call("suite.status");
-      assert.deepEqual(status.map(a=>a.app).sort(),connectors);
+      assert.deepEqual(status.map(a=>a.app).sort(),expected);
       assert.ok(status.every(a=>a.running===null || typeof a.running==="boolean"));
       console.log(JSON.stringify({status:status.length, running:status.filter(a=>a.running).length}));
     }

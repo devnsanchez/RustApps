@@ -4,9 +4,9 @@
 [English](README.en.md) · [Site officiel](https://devnsanchez.github.io/RustApps/#RustApps) · [Discussions](https://github.com/devnsanchez/RustApps/discussions) · [Signaler un bug](https://github.com/devnsanchez/RustApps/issues/new?template=bug.md) · [Contribuer](CONTRIBUTING.md)
 <!-- /rustapps-community -->
 
-RustApps réunit **neuf applications Windows** dans une bibliothèque. Depuis **Mes applications**, vous pouvez installer un logiciel, le lancer ou vérifier sa version. Le filtre **Ouvertes** vous montre les sessions déjà en cours.
+RustApps réunit **dix applications Windows** dans une bibliothèque. Depuis **Mes applications**, vous pouvez installer un logiciel, le lancer ou vérifier sa version. Le filtre **Ouvertes** vous montre les sessions déjà en cours.
 
-[Découvrir la suite](#les-neuf-applications) · [Démarrer](#démarrer) · [Mises à jour](#mettre-à-jour-une-application-rust) · [Guide hors ligne](docs/index.html)
+[Découvrir la suite](#les-dix-applications) · [Démarrer](#démarrer) · [Mises à jour](#mettre-à-jour-une-application-rust) · [Guide hors ligne](docs/index.html)
 
 ![Accueil de RustApps avec les neuf applications, leurs versions et les boutons Installer ou Lancer](docs/apercus/bibliotheque.png)
 
@@ -16,7 +16,7 @@ RustApps réunit **neuf applications Windows** dans une bibliothèque. Depuis **
 
 [Signaler un problème de sécurité](SECURITY.md) · [Licence MIT](LICENSE) · [Code signing policy](CODE_SIGNING.md) · [Confidentialité](PRIVACY.md) · [Composants tiers](THIRD_PARTY.md)
 
-## Les neuf applications
+## Les dix applications
 
 Commencez par mettre à jour RustApps, puis relancez **Vérifier les mises à jour**. La [liste des installateurs reconnus](docs/INSTALLATION.md#paquets-admis-temporairement) précise les versions vérifiées. Les fiches **Services tiers** indiquent les restrictions applicables aux clients indépendants RustCord, RustSteam et RustIfy.
 
@@ -29,6 +29,7 @@ Commencez par mettre à jour RustApps, puis relancez **Vérifier les mises à jo
 | <img src="assets/suite/rustflix.png" width="24" height="24" alt="" align="absmiddle"> [RustFlix](https://github.com/devnsanchez/RustFlix#readme) | Parcourir un serveur Plex et reprendre une série. |
 | <img src="assets/suite/rustify.png" width="24" height="24" alt="" align="absmiddle"> [RustIfy](https://github.com/devnsanchez/RustIfy#readme) | Écouter des playlists Spotify et préparer les prochains titres. |
 | <img src="assets/suite/rustmeeter.png" width="24" height="24" alt="" align="absmiddle"> [RustMeeter](https://github.com/devnsanchez/RustMeeter#readme) | Régler le son de chaque application et choisir ses sorties. |
+| <img src="assets/suite/rustrecord.png" width="24" height="24" alt="" align="absmiddle"> [RustRecord](https://github.com/devnsanchez/RustRecord#readme) | Enregistrer une fenêtre ou un écran et sauvegarder les dernières minutes en MP4. |
 | <img src="assets/suite/ruststeam.png" width="24" height="24" alt="" align="absmiddle"> [RustSteam](https://github.com/devnsanchez/RustSteam#readme) | Gérer plusieurs comptes Steam et leurs téléchargements. |
 | <img src="assets/suite/rustsynapse.png" width="24" height="24" alt="" align="absmiddle"> [RustSynapse](https://github.com/devnsanchez/RustSynapse#readme) | Configurer les périphériques Razer compatibles. |
 
@@ -44,7 +45,7 @@ Le code original de [devnsanchez](https://github.com/devnsanchez) est publié so
 
 L’accueil s’affiche d’abord avec les ressources locales. RustApps consulte ensuite le [catalogue public](docs/suite-identities-v2.json) sur GitHub en arrière-plan, puis toutes les 30 minutes pendant l’utilisation. **Vérifier les mises à jour** force une nouvelle lecture. Une actualisation du catalogue ne lance et n’installe aucun logiciel. La version reste celle détectée sur le PC.
 
-La requête télécharge le même fichier pour tout le monde, sans joindre l’inventaire ni les profils. GitHub reçoit les informations réseau habituelles, dont l’adresse IP. RustApps contrôle les neuf identifiants, les noms et le contenu des images PNG avant de remplacer son cache local. Si le réseau est indisponible ou le fichier invalide, les dernières données valides restent utilisables. Au premier lancement hors ligne, les ressources intégrées prennent le relais.
+La requête télécharge le même fichier pour tout le monde, sans joindre l’inventaire ni les profils. GitHub reçoit les informations réseau habituelles, dont l’adresse IP. RustApps contrôle les neuf identifiants du catalogue v2, les noms et le contenu des images PNG avant de remplacer son cache local. Le nom et l’icône de RustRecord sont intégrés directement à RustApps. Si le réseau est indisponible ou le fichier invalide, les dernières données valides restent utilisables. Au premier lancement hors ligne, les ressources intégrées prennent le relais.
 
 ## Démarrer
 
@@ -56,6 +57,7 @@ La fenêtre et l’assistant partagent le fond graphite et les commandes bleues 
 - **À vérifier** regroupe les applications dont la version n’a pas pu être confirmée. Ouvrez ce filtre pour consulter les erreurs, puis relancez la vérification une fois la connexion rétablie.
 - **RustCord** installe le client, le partage et les menus en français ensemble. Sa fiche indique la version du client.
 - **RustIfy** utilise le [canal de publication du lecteur](https://github.com/devnsanchez/RustIfy). Une configuration Spotify personnelle est requise pour le service.
+- **RustRecord** requiert FFmpeg et FFprobe dans le PATH de Windows. [Consultez le guide de RustRecord](https://github.com/devnsanchez/RustRecord#readme) pour les installer. Avant de mettre à jour RustRecord, terminez les prises en cours et quittez-le depuis son icône près de l’horloge.
 - **Installer** installe la version Windows vérifiée. En cas de migration, l’assistant vous propose de confirmer la transition.
 - **… → Mettre à jour** ouvre la vérification manuelle de chaque application, y compris RustApps. RustCord, RustSteam et RustIfy proposent aussi de mettre à jour respectivement Discord, Steam et Spotify via WinGet. Cette vérification accompagne la mise à jour du client Rust. Seule une installation existante reconnue et fermée est éligible. Si WinGet ne propose rien, le client officiel conserve son propre système de mise à jour.
 - **Mettre à jour** et **Tout mettre à jour** s’appliquent aux versions proposées par RustPilot. Les installations initiales et les migrations restent individuelles. **Vérifier les mises à jour** relit les installations et les publications.
@@ -106,7 +108,7 @@ RustApps contrôle sa propre version au démarrage. Il ouvre l’assistant uniqu
 
 Sélectionnez **Mettre à jour** sur une fiche ou **Tout mettre à jour** pour le lot affiché. Après vérification du paquet, RustPilot demande à l’application concernée de quitter dès qu’elle est au repos. Il réessaie si une lecture, un transfert, un mix ou une modification la retient. Après installation, il vérifie la version et tente de rouvrir l’application qu’il a fermée.
 
-Dans la 1.2.22, RustPilot accepte temporairement [les installateurs non signés de la suite](docs/INSTALLATION.md#paquets-admis-temporairement) dont les empreintes SHA-256 sont intégrées à l’assistant. Une modification du fichier annule cette exception. Pour RustApps lui-même, le MSI doit être signé ou figurer dans le [registre de contrôle](docs/rustapps-msi-v1.txt) de la branche principale et réussir les contrôles de Microsoft Defender.
+Dans la 1.2.23, RustPilot accepte temporairement [les installateurs non signés de la suite](docs/INSTALLATION.md#paquets-admis-temporairement) dont les empreintes SHA-256 sont intégrées à l’assistant. Une modification du fichier annule cette exception. Pour RustApps lui-même, le MSI doit être signé ou figurer dans le [registre de contrôle](docs/rustapps-msi-v1.txt) de la branche principale et réussir les contrôles de Microsoft Defender.
 
 Si une session a changé ou si RustPilot ne peut pas vérifier son activité, l’installation attend. Le panneau précise quand quitter le navigateur, le client RustCord, un lecteur ou un aperçu. Les paquets tiers du mode avancé conservent leurs propres règles. Une action verrouillée peut être réactivée dans **Mode avancé → Pilotage Codex**.
 

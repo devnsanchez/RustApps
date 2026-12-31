@@ -14,7 +14,7 @@ fn summary(row: &Value) -> Value {
 }
 
 pub(crate) fn status() -> Result<Value> {
-    // At startup the cards and the release checker need the same eight
+    // At startup the cards and the release checker need the same
     // process states. Coalesce only these read-only requests, never the
     // preflight or confirmation of a launch.
     use std::time::{Duration, Instant};
@@ -48,8 +48,7 @@ pub(crate) fn start(db: &Db, id: &str) -> Result<Value> {
 
 fn start_with(db: &Db, id: &str, mut run: impl FnMut(&[&str]) -> Result<Value>) -> Result<Value> {
     // Both views share this guard. Independent applications can start together.
-    static BUSY: [Mutex<()>; home::CONNECTORS.len() + 1] =
-        [const { Mutex::new(()) }; home::CONNECTORS.len() + 1];
+    static BUSY: [Mutex<()>; home::PRODUCT_COUNT] = [const { Mutex::new(()) }; home::PRODUCT_COUNT];
     let index = home::ids()
         .position(|item| item == id)
         .context("Application inconnue.")?;
@@ -131,6 +130,7 @@ fn permitted(path: &Path) -> bool {
             | "rustapps"
             | "rustapps-cli"
             | "rustify"
+            | "rustrecord"
             | "dorion"
             | "rustcord"
             | "dorionbandeau"
@@ -381,6 +381,39 @@ mod tests {
     }
 
     #[test]
+    fn recorder_uses_only_pilot_and_respects_an_open_session() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(dir.path())?;
+        let app = json!({"kind":"app","installed":true,"pilot":"rustrecord"});
+        assert!(matches!(target(&app), Some(Target::Pilot("rustrecord"))));
+        let mut started = false;
+        let mut run = |cmd: &[&str]| {
+            assert_eq!(cmd[1], "rustrecord");
+            Ok(match cmd[0] {
+                "status" => {
+                    json!({"app":"rustrecord","installed":true,"running":started,"online":false})
+                }
+                "list" => json!([{"name":"state"}]),
+                "start" => {
+                    assert!(!started);
+                    started = true;
+                    json!({})
+                }
+                _ => panic!("Unexpected call"),
+            })
+        };
+        assert_eq!(
+            start_with(&db, "rustrecord", &mut run)?["alreadyRunning"],
+            false
+        );
+        assert_eq!(
+            start_with(&db, "rustrecord", &mut run)?["alreadyRunning"],
+            true
+        );
+        Ok(())
+    }
+
+    #[test]
     fn never_guess_unknown_state_or_claim_unconfirmed_success() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let db = Db::open(dir.path())?;
@@ -478,6 +511,7 @@ mod tests {
             "C:/aurora.exe",
             "C:/RustSteam.exe",
             "C:/RustIfy.exe",
+            "C:/RustRecord.exe",
             "C:/RustMeeter.exe",
             "C:/Sillage.exe",
             "C:/RustChrome.exe",

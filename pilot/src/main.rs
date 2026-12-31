@@ -21,6 +21,8 @@ use std::{
 };
 
 type Reply = Result<Value, String>;
+// Le catalogue des outils MCP est limité aux huit connecteurs historiques.
+const CLI_ONLY: [&str; 2] = ["rustify", "rustrecord"];
 const APPS: [&str; 8] = [
     "rustmeeter",
     "luma",
@@ -38,6 +40,12 @@ fn catalog(app: &str) -> Reply {
         "sillage" => include_str!("../catalog/sillage.json"),
         "rustsynapse" => include_str!("../catalog/rustsynapse.json"),
         "aurora" => include_str!("../catalog/aurora.json"),
+        "rustrecord" => {
+            return Ok(json!([
+                {"name":"state","args":{},"write":false,"description":"États du replay, de l’enregistrement manuel et des sauvegardes. Aucun nom de fenêtre, chemin ou média."},
+                {"name":"diagnostics.get","args":{},"write":false,"description":"Dimensions, encodeur, images perdues, occupation du tampon et espace restant."}
+            ]));
+        }
         "rustify" => {
             return Ok(
                 json!([{"name":"state","args":{},"write":false,"description":"Installation et processus du lecteur RustIfy."}]),
@@ -77,6 +85,7 @@ fn path(app: &str) -> Result<PathBuf, String> {
         )?,
         "luma" => installed_path(&local, r"RustFlix\RustFlix.exe", r"Luma Plex\Luma.exe")?,
         "rustify" => installed_path(&local, r"RustIfy x64\RustIfy.exe", r"RustIfy\RustIfy.exe")?,
+        "rustrecord" => local.join(r"RustRecord\RustRecord.exe"),
         "sillage" => sillage_status::launcher(&local),
         "rustsynapse" => local.join(r"RustSynapse\RustSynapse.exe"),
         "aurora" => client::ruststeam_path(&local),
@@ -380,8 +389,10 @@ fn cli(args: &[String]) -> Reply {
         [a] if a == "status" || a == "apps" => apps(),
         [a, b] if a == "status" && b == "--suite" => {
             let mut rows = apps()?;
-            if let Ok(player) = status("rustify") {
-                rows.as_array_mut().unwrap().push(player);
+            for app in CLI_ONLY {
+                if let Ok(info) = status(app) {
+                    rows.as_array_mut().unwrap().push(info);
+                }
             }
             Ok(rows)
         }
@@ -400,8 +411,9 @@ fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.is_empty() || matches!(args[0].as_str(), "--help" | "-h" | "help") && args.len() == 1 {
         println!(
-            "RustPilot — RustMeeter, RustFlix, RustChrome, RustSynapse, RustSteam, RustApps, RustCord et RustCore Chroma\n  rustpilot status [appli]\n  rustpilot start <appli>\n  rustpilot start rustmeeter --autostart\n  rustpilot list <appli> [action]\n  rustpilot update <appli> [--check | --install-closed]\n  rustpilot <appli> <action> [nom=valeur ... | JSON | -]\n  rustpilot rustmeeter mix.get\n  rustpilot rustmeeter mix.set input=1 mute=true\n  rustpilot mcp [--full]\nIdentifiants : {}",
-            APPS.join(", ")
+            "RustPilot — RustMeeter, RustFlix, RustChrome, RustSynapse, RustSteam, RustApps, RustCord, RustCore Chroma, RustIfy et RustRecord\n  rustpilot status [appli | --suite]\n  rustpilot start <appli>\n  rustpilot start rustmeeter --autostart\n  rustpilot list <appli> [action]\n  rustpilot update <appli> [--check | --install-closed]\n  rustpilot <appli> <action> [nom=valeur ... | JSON | -]\n  rustpilot rustmeeter mix.get\n  rustpilot rustmeeter mix.set input=1 mute=true\n  rustpilot mcp [--full]\nIdentifiants : {}\nCLI uniquement : {}",
+            APPS.join(", "),
+            CLI_ONLY.join(", ")
         );
         #[cfg(not(feature = "embedded"))]
         println!(
@@ -451,6 +463,23 @@ mod tests {
         assert_eq!(launch_args("rustmeeter", true).unwrap(), &["--autostart"]);
         assert!(cli(&["start".into(), "rustmeeter".into(), "--other".into()]).is_err());
     }
+    #[test]
+    fn rustrecord_cli_is_read_only() {
+        assert!(CLI_ONLY.contains(&"rustrecord"));
+        assert!(!APPS.contains(&"rustrecord"));
+        let exe = path("rustrecord").unwrap();
+        assert!(exe.ends_with(r"Programs\RustRecord\RustRecord.exe"));
+        assert_eq!(catalog("rustrecord").unwrap().as_array().unwrap().len(), 2);
+        for action in ["state", "diagnostics.get"] {
+            let entry = cli(&["list".into(), "rustrecord".into(), action.into()]).unwrap();
+            assert_eq!(entry["write"], false);
+            assert_eq!(entry["args"], json!({}));
+        }
+        assert!(schema("rustrecord", "app.quit").is_err());
+        assert!(updates::original("rustrecord").is_err());
+        assert!(launch_args("rustrecord", true).is_err());
+    }
+
     #[test]
     fn all_catalogs() {
         let mut names = std::collections::BTreeSet::new();

@@ -6,12 +6,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 const source = name => readFileSync(new URL("../ui/" + name, import.meta.url), "utf8");
 
-test("six canaux stables et trois diffusions suspendues, indépendamment du catalogue", () => {
+test("sept canaux stables et trois diffusions suspendues, indépendamment du catalogue", () => {
   const src = source("home.js");
-  const ctx = {window:{addEventListener(){}}, apps:["aurora","dorion","rustify","rustapps","luma","rustmeeter","chroma","sillage","rustsynapse"]};
+  const ctx = {window:{addEventListener(){}}, apps:["aurora","dorion","rustify","rustapps","luma","rustmeeter","chroma","sillage","rustsynapse","rustrecord"]};
   runInNewContext(src.slice(0,src.indexOf('by("modeAdvanced").insertAdjacentHTML')) +
     "\ncollection=apps.map(id=>({id}));this.stable=filteredHome('stable').map(a=>a.id).join(',');",ctx);
-  assert.equal(ctx.stable,"rustapps,luma,rustmeeter,chroma,sillage,rustsynapse");
+  assert.equal(ctx.stable,"rustapps,luma,rustmeeter,chroma,sillage,rustsynapse,rustrecord");
   for (const id of ctx.stable.split(",")) assert.equal(ctx.channel(id),"Canal stable");
   for (const id of ["aurora","dorion","rustify"]) assert.equal(ctx.channel(id),"Diffusion suspendue");
   assert.match(ctx.repairGuide({pilotMissing:true}),/RustPilot est absent/);
@@ -66,7 +66,7 @@ test("seule la fiche de RustApps installé peut activer les mises à jour à la 
   assert.deepEqual(saved.map(item=>JSON.parse(item)),[{rustAppsAutoUpdate:true},{rustAppsAutoUpdate:false}]);
 });
 
-test("la bibliothèque et le panneau partagent une seule recherche pour les neuf dépôts", async () => {
+test("la bibliothèque et le panneau partagent une seule recherche pour les dix dépôts", async () => {
   const ui = source("app.js");
   const suite = ui.slice(ui.indexOf("const suite = ["), ui.indexOf("function suiteUpdates()"));
   const home = source("home.js");
@@ -85,14 +85,14 @@ test("la bibliothèque et le panneau partagent une seule recherche pour les neuf
     CustomEvent:class {constructor(type,init){this.type=type;this.detail=init.detail;}},
     async call(action, args){
       actions.push({action,args});
-      const apps=ctx.ids.map(id=>({id,installed:true,version:id==="rustify"?"0.19.1":"2.1.0",locked:id==="chroma",
+      const apps=ctx.ids.map(id=>({id,installed:true,version:id==="rustify"?"0.19.1":id==="rustrecord"?"0.2.4":"2.1.0",locked:id==="chroma",
         installedName:{luma:"Luma Plex",rustmeeter:"Ondes",dorion:"Dorion"}[id]}));
       if(action==="home.local") return {apps,locked:{chroma:true}};
       if(action==="suite.identity") return null;
       const data=apps.map(a=>({
-        id:a.id, currentVersion:a.version, version:a.id==="rustify"?"0.19.2":"2.1.0", running:a.id==="rustapps",
-        state:a.locked?"locked":a.id==="aurora"?"error":["rustapps","luma","rustify"].includes(a.id)?"available":"current",
-        commit:a.id==="rustify"?"v0.19.2":"c".repeat(40),
+        id:a.id, currentVersion:a.version, version:a.id==="rustify"?"0.19.2":a.id==="rustrecord"?"0.2.6":"2.1.0", running:a.id==="rustapps",
+        state:a.locked?"locked":a.id==="aurora"?"error":["rustapps","luma","rustify","rustrecord"].includes(a.id)?"available":"current",
+        commit:a.id==="rustify"?"v0.19.2":a.id==="rustrecord"?"v0.2.6":"c".repeat(40),
       }));
       if(action==="suite.scan") return data;
       if(action==="suite.batch") return data.map(r=>r.state==="available"
@@ -105,7 +105,7 @@ test("la bibliothèque et le panneau partagent une seule recherche pour les neuf
     "\ndrawHome = () => {}; this.ids=suite.map(([id])=>id); this.card=id=>homeCard(homeItem(id));" +
     "this.updates=()=>filteredHome('updates').map(a=>a.id);", ctx);
   await ctx.loadHome();
-  assert.equal(ctx.ids.length,9);
+  assert.equal(ctx.ids.length,10);
   for (const [id, label] of [["luma","RustFlix"],["dorion","RustCord"],["rustmeeter","RustMeeter"]]) {
     assert.ok(ctx.card(id).includes("<h2>" + label + "</h2>"));
     assert.doesNotMatch(ctx.card(id), /Luma Plex|Ondes|Dorion/);
@@ -116,17 +116,24 @@ test("la bibliothèque et le panneau partagent une seule recherche pour les neuf
   assert.match(ctx.card("rustify"),/v0\.19\.1/);
   assert.match(ctx.card("rustify"),/Version 0\.19\.2 disponible/);
   assert.match(ctx.card("rustify"),/homeStart/);
+  assert.match(ctx.card("rustrecord"),/<h2>RustRecord<\/h2>/);
+  assert.match(ctx.card("rustrecord"),/Capture vidéo et replay instantané/);
+  assert.match(ctx.card("rustrecord"),/v0\.2\.4/);
+  assert.match(ctx.card("rustrecord"),/Version 0\.2\.6 disponible/);
+  assert.match(ctx.card("rustrecord"),/homeStart/);
   assert.deepEqual(actions.map(a=>a.action),["home.local","suite.identity","suite.scan"]);
   assert.equal(actions[1].args.refresh,false);
-  assert.deepEqual([...ctx.updates()].sort(),["luma","rustapps","rustify"]);
-  assert.match(host.innerHTML,/3 mises à jour disponibles/);
+  assert.deepEqual([...ctx.updates()].sort(),["luma","rustapps","rustify","rustrecord"]);
+  assert.match(host.innerHTML,/4 mises à jour disponibles/);
   assert.match(ctx.card("luma"),/Révision cccccccc disponible/);
   assert.match(ctx.card("chroma"),/Gestion verrouillée/);
   assert.match(ctx.card("aurora"),/À vérifier/);
   assert.match(ctx.card("aurora"),/RustSteam/);
   await window.suiteBatch.updateAll();
   assert.equal(actions.length,4);
-  assert.deepEqual(Array.from(actions[3].args.items,a=>a.id).sort(),["luma","rustapps","rustify"]);
+  assert.deepEqual(Array.from(actions[3].args.items,a=>a.id).sort(),["luma","rustapps","rustify","rustrecord"]);
+  assert.equal(actions[3].args.items.find(a=>a.id==="rustrecord").commit,"v0.2.6");
+  assert.match(ctx.card("rustrecord"),/v0\.2\.6/);
   assert.equal(actions[3].args.items.find(a=>a.id==="rustify").commit,"v0.19.2");
   assert.match(ctx.card("rustify"),/v0\.19\.2/);
   assert.match(ctx.card("rustapps"),/Installation en attente/);
@@ -135,7 +142,7 @@ test("la bibliothèque et le panneau partagent une seule recherche pour les neuf
   assert.deepEqual([...ctx.updates()], ["rustapps"]); // The pending update must stay visible.
 });
 
-test("WinRust reste facultatif et indépendant des neuf applications de la suite", async () => {
+test("WinRust reste facultatif et indépendant des dix applications de la suite", async () => {
   const ui = source("app.js"), home = source("home.js");
   const id = "git-0123456789abcdef";
   const calls = [];
@@ -167,12 +174,12 @@ test("WinRust reste facultatif et indépendant des neuf applications de la suite
   ].join("\n"), ctx);
   const external = () => calls.filter(([action])=>action.startsWith("winrust.") || action === "apps.open");
   await ctx.homeAction("homeRefresh");
-  assert.equal(ctx.list("all").length, 9);
+  assert.equal(ctx.list("all").length, 10);
   assert.deepEqual(external(), []);
   local = {id, name:"WinRust", installed:true, settings:true, version:"", latest:"v0.9.0", available:""};
   await ctx.loadHome();
   await ctx.loadHome(true); // Relecture après une opération sur une autre application.
-  assert.equal(ctx.list("all").length, 10);
+  assert.equal(ctx.list("all").length, 11);
   assert.ok(ctx.list("installed").includes(id));
   assert.ok(!ctx.list("updates").includes(id) && !ctx.list("running").includes(id));
   assert.match(ctx.card(id), /<h2>WinRust<\/h2>/);
@@ -204,14 +211,14 @@ test("WinRust reste facultatif et indépendant des neuf applications de la suite
   await ctx.homeAction("homeRefresh");
   assert.equal(ctx.warning(), "");
   assert.match(ctx.card(id), /Vérification impossible. Hors ligne &lt;test&gt;/);
-  assert.equal(ctx.list("all").length, 10);
+  assert.equal(ctx.list("all").length, 11);
   assert.ok(!ctx.list("installed").includes(id));
   assert.doesNotMatch(ctx.card(id), /Paramètres|Installer/);
   await ctx.homeAction("homeWinRustSettings",id);
   assert.equal(external().filter(([action])=>action === "apps.open").length, 1);
   remote = null;
   await ctx.homeAction("homeRefresh");
-  assert.equal(ctx.list("all").length, 9);
+  assert.equal(ctx.list("all").length, 10);
   assert.equal(ctx.warning(), "");
 });
 

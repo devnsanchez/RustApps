@@ -421,7 +421,7 @@ function libraryGroups() {
     ["all", "Toutes", all],
     ["rust", "Mes apps Rust", all.filter((a) => a.rust)],
     ["updates", "À mettre à jour", all.filter(update)],
-    ["pilot", "Pilotables", all.filter((a) => a.pilot && a.pilot !== "rustify")],
+    ["pilot", "Pilotables", all.filter((a) => a.pilot && !cliOnly.has(a.pilot))],
   ];
   sortedLibrary = { apps, system, sort, favorites, groups };
   return groups;
@@ -472,7 +472,7 @@ function detail(id) {
       ? "En cours, sans canal"
       : p
         ? "Fermée"
-        : a.pilot === "rustify" ? "Mises à jour uniquement" : "Sans intégration";
+        : cliOnly.has(a.pilot) ? "Lancement et mises à jour" : "Sans intégration";
   const alt = alts.find((x) => x.original === id || x.target === id);
   const altname =
     alt && displayName(alt.original === id ? alt.info : app(alt.original));
@@ -495,7 +495,7 @@ function detail(id) {
  ${a.verified && !a.private && /^https:\/\/github\.com\//i.test(a.repo) && !a.managed ? btn("github", "Rechercher un paquet Windows", "package", "secondary small", id) : ""}
  ${a.warning || a.deferred ? `<p class="warn">${e(a.warning || a.deferred)}</p>` : ""}
  ${a.managed ? `<label class="field">Politique de mise à jour<select id="appPolicy">${opts([["", "Réglage global"], ...policies.filter(([key]) => a.canAuto || key !== "auto")], a.override || "")}</select></label>${a.canRollback ? btn("plan-rollback", "Restaurer la version précédente", "rotate-ccw", "secondary", id) : ""}` : '<p class="hint">Un dépôt permet de suivre les publications. L’installation automatique exige un paquet vérifié.</p>'}
- <div class="rule"></div><h3>Pilotage et performances</h3>${pair("RustPilot", active)}${a.pilot && a.pilot !== "rustify" ? btn("commands", "Voir les commandes", "square-terminal", "secondary", a.pilot) : ""}${alt ? btn("alternative", "Comparer avec " + altname, "arrow-left-right", "secondary", alt.key) : btn("measure", "Mesurer la consommation", "activity", "secondary", id)}
+ <div class="rule"></div><h3>Pilotage et performances</h3>${pair("RustPilot", active)}${a.pilot && !cliOnly.has(a.pilot) ? btn("commands", "Voir les commandes", "square-terminal", "secondary", a.pilot) : ""}${alt ? btn("alternative", "Comparer avec " + altname, "arrow-left-right", "secondary", alt.key) : btn("measure", "Mesurer la consommation", "activity", "secondary", id)}
  <div class="rule"></div>${btn("detach", "Retirer de la bibliothèque", "eye-off", "secondary", id)}
  ${a.installed !== false ? (a.managed ? btn("plan-uninstall", "Désinstaller du PC", "trash-2", "danger", id) : btn("windows", "Désinstaller via Windows", "external-link", "danger", id)) : ""}`,
     "drawer",
@@ -614,8 +614,11 @@ const suite = [
   ["dorion", "RustCord"],
   ["aurora", "RustSteam"],
   ["rustify", "RustIfy"],
+  ["rustrecord", "RustRecord"],
 ];
-const publishedSuite = suite;
+const cliOnly = new Set(["rustify", "rustrecord"]);
+// The v2 feed is shared with older clients that require exactly nine identities.
+const publishedSuite = suite.filter(([id]) => id !== "rustrecord");
 // Keep catalogue metadata separate from the inventory, update plans and permissions.
 let suiteIdentities = new Map(), identityStyle;
 // Keep old names searchable and scoped to their connector. Never rewrite a

@@ -249,12 +249,14 @@ fn msi(id: &str, pe_version: &str) -> Option<(String, Vec<String>)> {
         "rustsynapse" => "{41EE7C58-C82A-5366-A125-AA63C34FB950}",
         "aurora" => "{53A789D8-506E-56F5-9BF6-8F2FB6AEC513}",
         "rustify" => "{CE765F48-FCF6-45F2-9634-D551586F0472}",
+        "rustrecord" => "{BB703871-0988-4D0F-B62B-BFA2F61FA3EB}",
         _ => return None,
     };
     let marker = match id {
         "chroma" => r"Software\RustCore\Chroma\Installer".to_owned(),
         "rustapps" => r"Software\RustApps\Installer".to_owned(),
         "rustify" => r"Software\RustIfy\WindowsX64".to_owned(),
+        "rustrecord" => r"Software\RustRecord\Installer".to_owned(),
         _ => format!(r"Software\RustPilot\Installations\{id}"),
     };
     let key = Key::open(HKEY_CURRENT_USER, &marker, 0)?;
@@ -394,6 +396,7 @@ fn discover_with(
                 ("RustIfy", "RustIfy x64", "RustIfy.exe")
             }
             "rustify" => ("RustIfy", "RustIfy", "RustIfy.exe"),
+            "rustrecord" => ("RustRecord", "RustRecord", "RustRecord.exe"),
             "chroma" => ("RustCore Chroma", "RustCore Chroma", "RustCoreChroma.exe"),
             "dorion" if local.join(r"Dorion\RustCord.exe").is_file() => {
                 ("RustCord", "Dorion", "RustCord.exe")
@@ -454,6 +457,8 @@ fn discover_with(
                             .any(|name| meta.company.eq_ignore_ascii_case(name)) => {}
                 "dorion" => break,
                 "sillage" | "rustsynapse" | "rustify" if !product(name) => continue,
+                // Private builds through 0.2.5 had no CompanyName resource.
+                "rustrecord" if !product(name) || !record_publisher(&meta) => continue,
                 "chroma" if !product(name) => break,
                 "rustapps" => {
                     let cli = dir.join("rustapps-cli.exe");
@@ -527,10 +532,52 @@ fn discover_with(
     apps
 }
 
+fn record_publisher(meta: &Identity) -> bool {
+    meta.company.eq_ignore_ascii_case("RustRecord")
+        || (meta.company.is_empty()
+            && matches!(
+                meta.version.as_str(),
+                "0.1.0" | "0.2.0" | "0.2.1" | "0.2.2" | "0.2.3" | "0.2.4" | "0.2.5"
+            ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn recorder_matches_the_installed_pe_in_both_views() -> Result<()> {
+        let local = tempfile::tempdir()?;
+        let root = local.path();
+        let projects = root.join("projects");
+        let exe = root.join(r"Programs\RustRecord\RustRecord.exe");
+        fs::create_dir_all(exe.parent().unwrap())?;
+        fs::write(&exe, [])?;
+        for home in [true, false] {
+            for (product, company, version, expected) in [
+                ("RustRecord", "", "0.2.4", true),
+                ("RustRecord", "RustRecord", "0.2.6", true),
+                ("RustRecord", "", "0.2.6", false),
+                ("RustRecord", "Other", "0.2.4", false),
+                ("Other", "RustRecord", "0.2.6", false),
+            ] {
+                let apps = discover_with(home, root, &projects, |_| Identity {
+                    product: product.into(),
+                    company: company.into(),
+                    version: version.into(),
+                });
+                assert_eq!(apps.len(), usize::from(expected));
+                if expected {
+                    assert_eq!(apps[0]["pilot"], "rustrecord");
+                    assert_eq!(apps[0]["path"], json!(exe));
+                    assert_eq!(apps[0]["version"], version);
+                }
+            }
+            assert!(discover_in(home, root, &projects).is_empty());
+        }
+        Ok(())
+    }
 
     #[test]
     fn rustify_prefers_the_x64_installation_and_checks_the_pe() -> Result<()> {

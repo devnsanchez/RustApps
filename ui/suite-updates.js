@@ -103,6 +103,7 @@ window.suiteBatch = (() => {
     if (titles.length) hints.push(titles.join(", ") + " · mise à jour via WinGet si installé et fermé.");
     if (open.delete("dorion")) hints.push("Après l’appel, quittez RustCord si nécessaire.");
     if (open.delete("rustify")) hints.push("Terminez votre écoute dans RustIfy.");
+    if (open.delete("rustrecord")) hints.push("Enregistrez votre replay, puis quittez RustRecord après la capture.");
     if (open.delete("rustmeeter")) hints.push("Le mix en cours reste actif.");
     if (open.delete("sillage")) hints.push("Enregistrez vos formulaires avant de fermer les onglets.");
     if (open.size) hints.unshift("Fermeture automatique au repos, puis relance si possible.");

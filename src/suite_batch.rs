@@ -5,7 +5,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use std::io::{BufReader, Read};
 use std::sync::Mutex;
 
-const IDS: [&str; 9] = [
+const IDS: [&str; home::PRODUCT_COUNT] = [
     "chroma",
     "rustsynapse",
     "sillage",
@@ -14,6 +14,7 @@ const IDS: [&str; 9] = [
     "dorion",
     "aurora",
     "rustify",
+    "rustrecord",
     "rustapps",
 ];
 const KEY: &str = "suiteBatchV1";
@@ -248,7 +249,7 @@ fn native(id: &str, p: &Value) -> Result<Value> {
     } else if p["pending"] == true {
         row["state"] = json!("manual");
         row["message"] = json!("Installation déjà en cours dans RustPilot.");
-    } else if id == "rustify" && p["version"].is_null() && p["current"] == true {
+    } else if home::CLI_ONLY.contains(&id) && p["version"].is_null() && p["current"] == true {
         row["state"] = json!("manual");
         row["message"] = json!("Aucune publication Windows compatible pour le moment.");
     } else if p["version"].is_null() {
@@ -280,6 +281,12 @@ fn native(id: &str, p: &Value) -> Result<Value> {
                 "Installateur non vérifié."
             );
             hash
+        } else if id == "rustrecord" {
+            ensure!(
+                p["native"] == true && personal::release_metadata(id, p) && p["tag"] == commit,
+                "Installateur RustRecord non vérifié."
+            );
+            ""
         } else if id == "rustify" {
             ensure!(
                 personal::rustify_msi(p),
@@ -356,9 +363,9 @@ fn check_one(root: &Path, id: &str, status: &Value, last: &Value, refresh: bool)
     if locked(&db, id)? {
         return Ok(json!({"id":id,"state":"locked","message":"Gestion verrouillée."}));
     }
-    // RustIfy only exposes an update channel. Its verified plan includes
-    // local installation and process state, independent of the connectors.
-    if id == "rustify" {
+    // CLI-only products carry the installation and process state in the
+    // verified update plan, independent of the MCP connectors.
+    if home::CLI_ONLY.contains(&id) {
         return native(id, &pilot::run(&["update", id, "--check"], None)?);
     }
     if status["installed"] == false {
@@ -840,6 +847,49 @@ mod tests {
         }
         p["close_pid"] = json!(u64::MAX);
         assert!(native("luma", &p).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn recorder_update_and_first_install_require_the_same_native_msi() -> Result<()> {
+        let mut p = plan("rustrecord");
+        p["version"] = json!("0.2.6");
+        p["disk_version"] = json!("0.2.4");
+        p["commit"] = json!("v0.2.6");
+        p["native"] = json!(true);
+        p["asset"] = json!("RustRecord-0.2.6-x64.msi");
+        p["tag"] = p["commit"].clone();
+        set_url(&mut p);
+        let row = native("rustrecord", &p)?;
+        assert_eq!(row["state"], "available");
+        assert_eq!(row["currentVersion"], "0.2.4");
+        assert_eq!(row["running"], true);
+        let set = json!({"rustrecord":row});
+        let request = json!({"items":[{"id":"rustrecord","commit":"v0.2.6"}]});
+        assert_eq!(selected(&set, &request)?, ["rustrecord"]);
+        assert_eq!(display(&set)[0]["version"], "0.2.6");
+        for (field, invalid) in [
+            ("native", json!(false)),
+            ("commit", json!("v0.2.7")),
+            ("tag", json!("v0.2.7")),
+            ("asset", json!("RustRecord-0.2.6-arm64.msi")),
+            ("before", Value::Null),
+        ] {
+            let mut bad = p.clone();
+            bad[field] = invalid;
+            set_url(&mut bad);
+            assert!(native("rustrecord", &bad).is_err());
+        }
+        p["install"] = json!(true);
+        p["migration"] = json!(false);
+        p["before"] = Value::Null;
+        p["disk_version"] = Value::Null;
+        assert!(first_install("rustrecord", &p).is_err());
+        p["running"] = json!(false);
+        assert_eq!(first_install("rustrecord", &p)?["state"], "available");
+        p["migration"] = json!(true);
+        assert_eq!(native("rustrecord", &p)?["migration"], true);
+        assert!(first_install("rustrecord", &p).is_err());
         Ok(())
     }
 

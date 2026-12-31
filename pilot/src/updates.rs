@@ -70,8 +70,7 @@ pub fn local_rustapps_msi(mode: &str, msi: &str, sha: &str, confirm: Option<&str
 }
 
 fn run_update(app: &str, check: bool, install: bool, original: bool) -> Reply {
-    // RustIfy expose son état et son lancement uniquement dans la CLI.
-    if app != "rustify" && !APPS.contains(&app) {
+    if !CLI_ONLY.contains(&app) && !APPS.contains(&app) {
         return Err("Application de mise à jour inconnue.".into());
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;

@@ -1,4 +1,4 @@
-"""Vérification locale du contrat des huit produits, sans installation."""
+"""Vérification locale du contrat des produits de la suite, sans installation."""
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -81,7 +81,7 @@ class OfficialSuite(unittest.TestCase):
         }))
         return self.plan(key), path
 
-    def test_exactement_huit_installateurs_natifs(self):
+    def test_exactement_un_installateur_natif_par_produit(self):
         self.assertEqual(set(u.OFFICIAL_INSTALLERS), set(u.APPS) - {"rustapps"})
         for key, pin in u.OFFICIAL_INSTALLERS.items():
             with self.subTest(key=key):
@@ -137,6 +137,8 @@ class OfficialSuite(unittest.TestCase):
             with self.subTest(key=key):
                 plan, path = self.fixture(key)
                 identity = ("{" + u.MSI[key] + "}\n" if key in u.MSI else "") + plan["version"]
+                if key == "rustrecord":
+                    identity += "\nRustRecord\nRustRecord\nDisable"
                 self.command.side_effect = ["NotSigned", identity, "NotSigned", "NotSigned"]
                 with patch.dict(os.environ, RUSTSUITE_SIGNER_SHA256="f" * 64):
                     self.assertEqual(u.validate_installer(plan, path), "NotSigned")
@@ -146,6 +148,12 @@ class OfficialSuite(unittest.TestCase):
                 path.write_bytes(b"x" * plan["size"])
                 with self.assertRaisesRegex(RuntimeError, "modifié"):
                     u.verify_suite_publisher(plan, path)
+
+    def test_rustrecord_rejects_a_different_manufacturer_or_restart_policy(self):
+        for publisher, policy in [("Other", "Disable"), ("RustRecord", "Enable")]:
+            self.command.return_value = "{%s}\n0.2.6\nRustRecord\n%s\n%s" % (u.MSI["rustrecord"], publisher, policy)
+            with self.assertRaisesRegex(RuntimeError, "Produit ou version"):
+                u.verify_native_identity("rustrecord", "0.2.6", self.root / "RustRecord-0.2.6-x64.msi")
 
     def test_empreinte_seule_ne_remplace_pas_la_taille_ni_le_controle_natif(self):
         plan, path = self.fixture("chroma")

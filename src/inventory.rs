@@ -17,7 +17,7 @@ mod suite;
 pub(crate) mod winrust;
 
 const SCANNER: &str = include_str!("../scripts/inventory.ps1");
-const PROJECTS: [(&str, &str); 9] = [
+const PROJECTS: [(&str, &str); crate::home::PRODUCT_COUNT] = [
     ("dorion", "Dorion"),
     ("rustmeeter", "Voice meeter RUST"),
     ("luma", "Plex RUST"),
@@ -26,6 +26,7 @@ const PROJECTS: [(&str, &str); 9] = [
     ("aurora", "Aurora"),
     ("rustapps", "RustApps"),
     ("rustify", "RustIfy"),
+    ("rustrecord", "RustRecord"),
     ("chroma", "ChromaApps"),
 ];
 
@@ -398,11 +399,13 @@ fn normalize(mut row: Value, pkg: &HashMap<String, String>) -> Value {
     }
     if !pilot.is_empty() {
         project_details(&mut row, &pilot);
-        if pilot == "rustify" {
-            // The upstream player and the local client have separate release channels.
-            row["repo"] = json!("https://github.com/devnsanchez/RustIfy");
+        if crate::home::CLI_ONLY.contains(&pilot.as_str())
+            && let Ok(repo) = crate::pilot::repository(&pilot)
+        {
+            // Use the official Windows channel even if a contributor has a local fork.
+            row["repo"] = json!(format!("https://github.com/devnsanchez/{repo}"));
             row["repoStatus"] = json!("Dépôt de la bibliothèque");
-            row["repoEvidence"] = json!("Client Windows RustIfy");
+            row["repoEvidence"] = json!(format!("Client Windows {repo}"));
         }
     } else if let Some(hint) = public_repo(field(&row, "homepage")) {
         row["repoCandidate"] = json!(hint);
@@ -911,6 +914,23 @@ mod tests {
         assert_ne!(installed["icon"], "");
         assert_eq!(items.iter().filter(|r| r["pilot"] == "").count(), 2);
     }
+    #[test]
+    fn recorder_keeps_one_native_entry_and_a_separate_namesake() {
+        let exe = r"C:\Local\Programs\RustRecord\RustRecord.exe";
+        let rows = vec![
+            json!({"source":"RustPilot","pilot":"rustrecord","name":"RustRecord","path":exe,"version":"0.2.4","installer":"MSI"}),
+            json!({"source":"Registre","productCode":"{MSI}","name":"RustRecord","path":exe,"version":"0.2.4"}),
+            json!({"source":"Raccourcis","name":"RustRecord","path":exe}),
+            json!({"source":"Raccourcis","name":"RustRecord","path":r"D:\Custom\RustRecord.exe"}),
+        ];
+        let apps = deduplicate(rows, &HashMap::new());
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0]["id"], "rustrecord");
+        assert_eq!(apps[0]["rust"], true);
+        assert_eq!(apps[0]["repo"], "https://github.com/devnsanchez/RustRecord");
+        assert_eq!(apps[1]["rust"], false);
+    }
+
     #[test]
     fn rustify_combines_windows_sources_and_preserves_a_namesake() {
         let exe = r"C:\Local\Programs\RustIfy\RustIfy.exe";

@@ -2,7 +2,7 @@
 
 [Français](README.md) · [Official site](https://devnsanchez.github.io/RustApps/en/#RustApps) · [Discussions](https://github.com/devnsanchez/RustApps/discussions) · [Report a bug](https://github.com/devnsanchez/RustApps/issues/new?template=bug.md) · [Contribute](CONTRIBUTING.md)
 
-RustApps brings nine Windows apps into one library. See which ones are installed, find a running session and check for updates.
+RustApps brings ten Windows apps into one library. See which ones are installed, find a running session and check for updates.
 
 > **Windows x64** · [Release notes and installers](https://github.com/devnsanchez/RustApps/releases/latest)
 >
@@ -27,6 +27,8 @@ RustApps brings nine Windows apps into one library. See which ones are installed
 In this example, **En attente** means RustSteam is waiting. **Échec** means the RustChrome check or update failed. Check the connection before retrying.
 
 ## Requirements and limits
+
+[RustRecord](https://github.com/devnsanchez/RustRecord#readme) records video and saves instant replays. Install FFmpeg and FFprobe separately and make both commands available on the Windows PATH. Finish recording and quit RustRecord from the system tray before updating it.
 
 The library uses Microsoft Edge WebView2. If you already use the library, update RustApps first, then check the other apps. Older versions of RustPilot may reject newer installer formats. For RustCord, RustSteam and RustIfy, see each project’s guide for service restrictions. The [installation guide in French](docs/INSTALLATION.md) covers manual upgrades and file checks.
 

@@ -118,7 +118,7 @@ fn select(id: &str, publications: &[Value]) -> Result<Value> {
             let tag = r["tag_name"].as_str().unwrap_or_default();
             stable(r)
                 && r["published_at"].is_string()
-                && if matches!(id, "rustmeeter" | "rustify") {
+                && if matches!(id, "rustmeeter" | "rustify" | "rustrecord") {
                     tag.strip_prefix('v')
                         .is_some_and(|s| semver::Version::parse(s).is_ok())
                 } else {
@@ -131,6 +131,7 @@ fn select(id: &str, publications: &[Value]) -> Result<Value> {
     let prefix = format!("RustPilot-{id}-");
     let patterns: &[(&str, &str)] = match id {
         "rustify" => &[("RustIfy-v", "-x86_64-pc-windows-msvc.msi")],
+        "rustrecord" => &[("RustRecord-", "-x64.msi")],
         "rustmeeter" => &[
             ("RustMeeter-", "-windows-x64-setup.exe"),
             ("RustMeeter-", "-windows-x64.zip"),
@@ -159,9 +160,27 @@ fn select(id: &str, publications: &[Value]) -> Result<Value> {
             })
         })
         .context("Publication Windows introuvable.")?;
-    let mut info = asset(repo, latest, |name| {
-        name.starts_with(begin) && name.ends_with(end)
-    })?;
+    let mut info = if id == "rustrecord" {
+        // Match RustPilot. Only the exact source archive for this version
+        // may coexist with the MSI among Windows installer/portable formats.
+        let version = latest["tag_name"]
+            .as_str()
+            .and_then(|tag| tag.strip_prefix('v'))
+            .context("Version RustRecord absente.")?;
+        let sources = format!("RustRecord-{version}-sources.zip");
+        asset(repo, latest, |name| {
+            name != sources
+                && name.rsplit_once('.').is_some_and(|(_, ext)| {
+                    ["msi", "exe", "zip"]
+                        .iter()
+                        .any(|kind| ext.eq_ignore_ascii_case(kind))
+                })
+        })?
+    } else {
+        asset(repo, latest, |name| {
+            name.starts_with(begin) && name.ends_with(end)
+        })?
+    };
     let version = info["asset"]
         .as_str()
         .and_then(|s| s.strip_prefix(begin))
@@ -173,7 +192,7 @@ fn select(id: &str, publications: &[Value]) -> Result<Value> {
             && (number.pre.is_empty() || (id == "aurora" && version == "1.0.0-rc8")),
         "Préversion non compatible."
     );
-    if matches!(id, "rustmeeter" | "rustify") {
+    if matches!(id, "rustmeeter" | "rustify" | "rustrecord") {
         ensure!(
             info["tag"] == format!("v{version}"),
             "Version de publication incohérente."
@@ -256,23 +275,28 @@ pub(crate) fn release_metadata(id: &str, info: &Value) -> bool {
         }
         "chroma" | "luma" => format!("RustPilot-{id}-{version}-windows-x64.msi"),
         "sillage" => format!("RustChrome-Setup-{version}-x64.exe"),
+        "rustrecord" => format!("RustRecord-{version}-x64.msi"),
         _ => return true,
     };
     let Some(tag) = info["tag"].as_str() else {
         return false;
     };
+    let tag_matches = if id == "rustrecord" {
+        tag == format!("v{version}")
+    } else {
+        tag.strip_prefix("windows-")
+            .is_some_and(|s| lowercase_hex(s, 40))
+    };
     !version.contains('+')
         && info["asset"] == expected
-        && tag
-            .strip_prefix("windows-")
-            .is_some_and(|s| lowercase_hex(s, 40))
+        && tag_matches
         && info.get("url").is_none_or(|url| {
             pilot::repository(id).is_ok_and(|repo| url == &download_url(repo, tag, &expected))
         })
 }
 
 fn check_pilot(id: &str) -> Result<Value> {
-    if id != "rustify" {
+    if !crate::home::CLI_ONLY.contains(&id) {
         pilot::run(&["status", id], None)?;
         pilot::run(&["list", id, "state"], None)?;
     }
@@ -471,6 +495,7 @@ mod tests {
     fn strict_origin_digest_and_release_identity() {
         assert!(is_suite_repo("DevNSanchez/LUMA-PLEX"));
         assert!(is_suite_repo("devnsanchez/RustIfy"));
+        assert!(is_suite_repo("devnsanchez/RustRecord"));
         assert!(is_suite_repo("devnsanchez/RustSteam"));
         assert!(is_suite_repo("devnsanchez/Aurora"));
         assert!(!is_suite_repo("devnsanchez/Spotifast"));
@@ -533,6 +558,46 @@ mod tests {
             &"1".repeat(64),
         );
         assert!(select("rustmeeter", &[mismatched]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn recorder_requires_one_native_x64_msi_for_the_exact_tag() -> Result<()> {
+        let name = "RustRecord-0.2.6-x64.msi";
+        let release =
+            |tag: &str, asset: &str| publication("RustRecord", tag, asset, &"1".repeat(64));
+        let alongside = |other: &str| {
+            let mut good = release("v0.2.6", name);
+            good["assets"]
+                .as_array_mut()
+                .unwrap()
+                .push(release("v0.2.6", other)["assets"][0].clone());
+            good
+        };
+        let item = select("rustrecord", &[alongside("RustRecord-0.2.6-sources.zip")])?;
+        assert_eq!(item["version"], "0.2.6");
+        assert!(release_metadata("rustrecord", &item));
+        for bad in [
+            alongside(name),
+            alongside("Other.msi"),
+            alongside("Other.EXE"),
+            alongside("RustRecord-0.2.5-sources.zip"),
+            release("v0.2.7", name),
+            release("v0.2.6", "RustRecord-0.2.6-arm64.msi"),
+            release("v0.2.6", "RustRecord-0.2.6-x64.zip"),
+            release("v0.2.6", "Other-0.2.6-x64.msi"),
+        ] {
+            assert!(select("rustrecord", &[bad]).is_err());
+        }
+        for (field, invalid) in [
+            ("tag", "v0.2.7"),
+            ("url", "https://github.com/other/RustRecord"),
+            ("asset", "RustRecord-0.2.6-x64.exe"),
+        ] {
+            let mut cached = item.clone();
+            cached[field] = json!(invalid);
+            assert!(!release_metadata("rustrecord", &cached));
+        }
         Ok(())
     }
 

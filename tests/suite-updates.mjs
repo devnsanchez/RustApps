@@ -236,6 +236,14 @@ test("un retour de progression tardif ne remplace pas la dernière sélection", 
   assert.equal(scheduled.size, 0);
 });
 
+test("RustRecord attend la fin de la capture sans lancer WinGet", () => {
+  const {api} = fixture();
+  const notice = api.restartNotice([{id:"rustrecord",running:true}]);
+  assert.match(notice,/replay.+quittez RustRecord/);
+  assert.doesNotMatch(notice,/automatique|WinGet/);
+  assert.equal(api.restartNotice([{id:"rustrecord",running:false}]),"");
+});
+
 test("RustIfy attend la fermeture manuelle du lecteur", () => {
   const {api} = fixture();
   const notice = api.restartNotice([{id:"rustify",running:true}]);

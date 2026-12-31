@@ -19,10 +19,11 @@ import rustify_msi as reader
 def publication(key, version=None):
     if version is None:
         version = "1.2.5" if key == "rustapps" else "1.2.3"
-    tag = "v" + version if key in ("rustmeeter", "rustify") else "windows-" + "c" * 40
+    tag = "v" + version if key in ("rustmeeter", "rustify", "rustrecord") else "windows-" + "c" * 40
     name = {
         "rustapps": f"RustApps-{version}-x64.msi",
         "rustify": f"RustIfy-v{version}-x86_64-pc-windows-msvc.msi",
+        "rustrecord": f"RustRecord-{version}-x64.msi",
         "sillage": f"RustChrome-Setup-{version}-x64.exe",
         "rustmeeter": f"RustMeeter-{version}-windows-x64-setup.exe",
         "dorion": f"RustPilot-dorion-{version}-windows-x64-setup.exe",
@@ -55,6 +56,105 @@ class NativeInstallerTests(unittest.TestCase):
                 duplicate["assets"] *= 2
                 with self.assertRaises(RuntimeError):
                     u.release(key, duplicate)
+
+    def test_rustrecord_requires_a_single_versioned_msi_for_the_batch(self):
+        release = publication("rustrecord", "0.2.6")
+        asset = release["assets"][0]
+        sources = dict(asset, name="RustRecord-0.2.6-sources.zip")
+        offer = u.release("rustrecord", dict(release, assets=[sources, asset]))
+        self.assertEqual(offer["commit"], "v0.2.6")
+        self.assertEqual(offer["asset"], "RustRecord-0.2.6-x64.msi")
+        self.assertNotIn("rustrecord", u.ORIGINALS)
+        intent = dict(app="rustrecord", commit=offer["commit"], before="0" * 64, job="1" * 32,
+                      sha256=offer["sha256"], setup_sha256="", close_pid="0")
+        self.assertEqual(u.batch_request("rustrecord", json.dumps(intent)), intent)
+        with self.assertRaises(RuntimeError):
+            u.batch_request("rustrecord", json.dumps(dict(intent, commit="c" * 40)))
+        for variant in (dict(tag_name="v0.2.7"), dict(assets=[sources]), dict(assets=[asset, dict(asset, name="other.msi")]),
+                        dict(assets=[dict(asset, browser_download_url=asset["browser_download_url"].replace(
+                            "/devnsanchez/", "/another/"))])):
+            with self.subTest(variant=variant), self.assertRaises(RuntimeError):
+                u.release("rustrecord", dict(release, **variant))
+
+    def test_rustrecord_public_html_fallback_requires_the_same_msi(self):
+        release = publication("rustrecord", "0.2.6")
+        asset = release["assets"][0]
+        base = "https://github.com/devnsanchez/RustRecord/releases/"
+        fragment = base + "expanded_assets/v0.2.6"
+        def request(url, *, accept=None, method="GET"):
+            if url.startswith(base + "latest?check="):
+                body = f'<relative-time datetime="{release["published_at"]}"><include-fragment src="{fragment}">'
+                response = io.BytesIO(body.encode())
+                response.geturl = lambda: base + "tag/v0.2.6"
+            elif url == fragment:
+                body = "".join(f'<li><a href="/devnsanchez/RustRecord/releases/download/v0.2.6/{name}"></a>'
+                               f'<span>{asset["digest"]}</span></li>' for name in names)
+                response = io.BytesIO(body.encode())
+                response.geturl = lambda: fragment
+            else:
+                self.assertEqual((method, url), ("HEAD", asset["browser_download_url"]))
+                response = io.BytesIO()
+                response.headers = {"Content-Length": str(asset["size"])}
+            return response
+        names = ["RustRecord-0.2.6-sources.zip", asset["name"]]
+        with patch.object(u, "request", side_effect=request):
+            self.assertEqual(u.release("rustrecord", u.public_release("rustrecord")), u.release("rustrecord", release))
+            names.append("RustRecord-0.2.7-x64.msi")
+            with self.assertRaises(RuntimeError):
+                u.public_release("rustrecord")
+
+    def test_rustrecord_confirms_private_installation_before_offering_the_new_msi(self):
+        key = "rustrecord"
+        app = replace(u.APPS[key], target=self.root / "Programs/RustRecord")
+        app.target.mkdir(parents=True)
+        self.assertEqual(app.exe, "RustRecord.exe")
+        self.run.side_effect = None
+        with patch.dict(u.APPS, {key: app}), patch.object(u, "latest", return_value=publication(key, "0.2.6")), \
+             patch.object(u, "status", return_value=dict(running=True, online=True, instance=dict(pid=21))), \
+             patch.object(u, "disk_version", return_value="0.2.4.0"), patch.object(u, "registration", return_value=None) as reg, \
+             patch.object(u, "rustify_msi", return_value=reader), patch.object(reader, "installed_version", return_value=None) as msi:
+            self.assertTrue(u.fetch(key)["install"])
+            (app.target / app.exe).write_bytes(b"fixture")
+            for marker, registered in [(None, None), ("0.2.4", None), ("0.2.3", "0.2.3")]:
+                reg.return_value, msi.return_value = marker, registered
+                with self.assertRaisesRegex(RuntimeError, "MSI de RustRecord"):
+                    u.fetch(key)
+            reg.return_value = msi.return_value = "0.2.4"
+            plan = u.fetch(key)
+            msi.assert_called_with("BB703871-0988-4D0F-B62B-BFA2F61FA3EB")
+            self.assertFalse(plan["current"] or plan["install"] or plan["migration"])
+            self.assertEqual(plan["close_pid"], 0)
+            self.run.assert_called_with(u.PILOT, "list", key, "state")
+
+    def test_rustrecord_closed_installs_per_user_and_rechecks_before_msiexec(self):
+        key = "rustrecord"
+        app = replace(u.APPS[key], target=self.root / "Programs/RustRecord")
+        version = "0.2.6"
+        plan = dict(u.release(key, publication(key, version)), app=key, before=None, disk_version=None)
+        path = self.root / plan["asset"]
+        path.write_bytes(b"abc")
+        (self.root / key).mkdir()
+        def install(command, *args, **kwargs):
+            self.assertEqual(command.name, "msiexec.exe")
+            self.assertEqual(args, ("/i", path, "/qn", "/norestart", "REBOOT=ReallySuppress",
+                                    "MSIRESTARTMANAGERCONTROL=Disable"))
+            app.target.mkdir(parents=True)
+            for name in (app.exe, "README.md", "Notices.txt", "rustpilot.json"):
+                (app.target / name).write_bytes(b"fixture")
+            reg.return_value = msi.return_value = version
+        self.run.side_effect = install
+        with patch.dict(u.APPS, {key: app}), patch.object(u, "verify_suite_publisher", return_value="Valid"), \
+             patch.object(u, "status", side_effect=[dict(running=False), dict(running=True)]) as status, \
+             patch.object(u, "disk_version", return_value=version), patch.object(u, "registration", return_value=None) as reg, \
+             patch.object(u, "rustify_msi", return_value=reader), patch.object(reader, "installed_version", return_value=None) as msi:
+            with self.assertRaisesRegex(RuntimeError, "rouvert"):
+                u.install_native(plan, path)
+            self.run.assert_not_called()
+            status.side_effect = None
+            status.return_value = dict(running=False)
+            self.assertFalse(u.install_native(plan, path))
+            self.run.assert_called_once()
+            self.assertEqual(json.loads((self.root / key / "installed.json").read_bytes())["commit"], "v0.2.6")
 
     def test_withdrawn_rustapps_release_is_never_an_offer_or_installable(self):
         withdrawn = ("86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",

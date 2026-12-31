@@ -155,7 +155,7 @@ class UpdateWindowTests(unittest.TestCase):
 
     def test_protected_sessions_are_explicit(self):
         for key, text in [("rustmeeter", "mix"), ("sillage", "navigateur"),
-                          ("dorion", "RustCord"), ("rustify", "RustIfy")]:
+                          ("dorion", "RustCord"), ("rustify", "RustIfy"), ("rustrecord", "Quitter dans RustRecord")]:
             offer = ui.offer(dict(self.plan, app=key))
             self.assertIn(text, offer.note)
             self.assertNotIn("relance", offer.note)

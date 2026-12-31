@@ -55,11 +55,13 @@ APPS = {
     "rustsynapse": App("RustSynapse", "RustSynapse", "RustSynapse", PROGRAMS / "RustSynapse", "RustSynapse.exe"),
     "rustapps": App("RustApps", "RustApps", "RustApps", PROGRAMS / "RustApps", "RustApps.exe"),
     "rustify": App("RustIfy", "RustIfy", "RustIfy", PROGRAMS / "RustIfy x64", "RustIfy.exe"),
+    "rustrecord": App("RustRecord", "RustRecord", "RustRecord", PROGRAMS / "RustRecord", "RustRecord.exe"),
     "aurora": App("RustSteam", "RustSteam", "Aurora", PROGRAMS / "RustSteam", "ruststeam.exe"),
     "sillage": App("RustChrome", "RustChrome", "Navigateur RUST", PROGRAMS / "RustChrome", "RustChrome.exe"),
     "dorion": App("RustCord", "RustCord", "Dorion Client", LOCAL / "Dorion", "RustCord.exe"),
 }
 
+VERSION_TAGS = {"rustmeeter", "rustify", "rustrecord"}
 
 # Un dossier de compilation n’est jamais la destination de Windows Installer.
 MSI = {
@@ -69,6 +71,7 @@ MSI = {
     "aurora": "53A789D8-506E-56F5-9BF6-8F2FB6AEC513",
     "rustapps": "D5659D19-E1EC-4407-B0E6-CF8A8CF8FB78",
     "rustify": "CE765F48-FCF6-45F2-9634-D551586F0472",
+    "rustrecord": "BB703871-0988-4D0F-B62B-BFA2F61FA3EB",
 }
 
 
@@ -81,6 +84,7 @@ def installer_pattern(key):
         "chroma": rf"RustPilot-chroma-{ver}-windows-x64(?:\.msi|-setup\.exe)",
         "rustapps": rf"RustApps-{ver}-x64\.msi",
         "rustify": rf"RustIfy-v{ver}-x86_64-pc-windows-msvc\.msi",
+        "rustrecord": rf"RustRecord-{ver}-x64\.msi",
     }.get(key, rf"RustPilot-{key}-{ver}-windows-x64\.msi")
 
 
@@ -96,6 +100,7 @@ def registration(key, field=None):
     path = {
         "chroma": r"Software\RustCore\Chroma\Installer",
         "rustapps": r"Software\RustApps\Installer",
+        "rustrecord": r"Software\RustRecord\Installer",
     }.get(key, "Software\\RustPilot\\Installations\\" + key)
     if key not in MSI:
         name = {"dorion": "RustCord", "rustmeeter": "RustMeeter", "sillage": "Sillage"}[key]
@@ -363,6 +368,9 @@ $main = $players | Where-Object { $_.Path -eq $env:RP_PLAYER } | Select-Object -
 
 def close_pid(key, info):
     """Les fermetures restent liées à l’instance reconnue lors du consentement."""
+    if key == "rustrecord":
+        # Le replay, les prises et les exports ne peuvent être interrompus par une mise à jour.
+        return 0
     if key == "dorion":
         pid = info.get("pid") if info.get("main_running") is True and not info.get("companion_running") else info.get("companion_pid")
     elif key == "rustify":
@@ -439,7 +447,7 @@ def public_release(key):
     # Le cache du lien « latest » peut encore désigner le paquet précédent après publication.
     target, html = page(base + "latest?check=" + str(int(time.time()) // 300))
     tag = target.removeprefix(base + "tag/")
-    pattern = r"v[0-9]+\.[0-9]+\.[0-9]+" if key in ("rustmeeter", "rustify") else r"windows-[a-f0-9]{40}"
+    pattern = r"v[0-9]+\.[0-9]+\.[0-9]+" if key in VERSION_TAGS else r"windows-[a-f0-9]{40}"
     require(target == base + "tag/" + tag and re.fullmatch(pattern, tag),
             "Publication GitHub inattendue.")
     dates = re.findall(r'<relative-time\b[^>]*\bdatetime="([^"]+)"', html)
@@ -454,6 +462,8 @@ def public_release(key):
         names = {f"RustMeeter-{tag[1:]}-windows-x64{suffix}" for suffix in (".zip", "-setup.exe")}
     elif key == "rustify":
         names = {f"RustIfy-{tag}-x86_64-pc-windows-msvc.msi", "checksums.txt"}
+    elif key == "rustrecord":
+        names = {f"RustRecord-{tag[1:]}-x64.msi"}
     else:
         names = None
     for row in re.findall(r"<li\b[^>]*>(.*?)</li>", listing, re.S):
@@ -465,6 +475,8 @@ def public_release(key):
             continue
         require(len(links) == 1 and packages[0].startswith(prefix), "Origine du paquet non conforme.")
         name = packages[0][len(prefix):]
+        if key == "rustrecord" and name == f"RustRecord-{tag[1:]}-sources.zip":
+            continue
         if names is not None:
             require(name in names, "Installateur ou paquet inattendu.")
             names.remove(name)
@@ -584,7 +596,7 @@ def release(key, data):
     if key == "rustify" and not any(a["name"].lower().endswith(".msi") for a in data["assets"]):
         return None  # Une publication des seules sources n'est pas une offre de mise à jour.
     tag = data["tag_name"]
-    if key in ("rustmeeter", "rustify"):
+    if key in VERSION_TAGS:
         matched = re.fullmatch(r"v(\d+\.\d+\.\d+)", tag)
         require(matched, f"Version {app.title} invalide.")
         version = matched[1]
@@ -598,14 +610,15 @@ def release(key, data):
         pattern = rf"RustPilot-{key}-(\d+\.\d+\.\d+(?:-rc\d+)?)-windows-x64\.zip"
     if len(data["assets"]) == 1 and obsolete_setup(key, data["assets"][0]["name"]):
         return None  # Ancien installateur. Ne pas réintroduire l’ancien moteur.
-    if key == "chroma":
-        packages = [a for a in data["assets"] if a["name"].lower().endswith((".msi", ".exe", ".zip"))]
+    if key in ("chroma", "rustrecord"):
+        packages = [a for a in data["assets"] if a["name"].lower().endswith((".msi", ".exe", ".zip"))
+                    and not (key == "rustrecord" and a["name"] == f"RustRecord-{version}-sources.zip")]
         require(len(packages) == 1, "Installateur Windows absent ou ambigu.")
     native = [a for a in data["assets"] if re.fullmatch(installer_pattern(key), a["name"])]
-    if key == "rustify" or (native and not any(a["name"].endswith(".zip") for a in data["assets"])):
+    if key in ("rustify", "rustrecord") or (native and not any(a["name"].endswith(".zip") for a in data["assets"])):
         require(len(native) == 1, "Installateur Windows absent ou ambigu.")
         version = re.fullmatch(installer_pattern(key), native[0]["name"])[1]
-        require(key not in ("rustmeeter", "rustify") or tag == f"v{version}", "Version du programme différente du tag.")
+        require(key not in VERSION_TAGS or tag == f"v{version}", "Version du programme différente du tag.")
         published = data["published_at"]
         require(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", published), "Date GitHub absente.")
         base = f"https://github.com/devnsanchez/{app.repo}/releases/download/{tag}/"
@@ -675,6 +688,15 @@ def newer(key, remote, disk, last, before):
     return not stale
 
 
+def check_record_registration(registered, disk):
+    # Le MSI privé et le MSI public partagent la même installation par utilisateur.
+    require(registered == rustify_msi().installed_version(MSI["rustrecord"])
+            and ((disk is None and registered is None) or
+                 (isinstance(registered, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", registered)
+                  and disk in (registered, registered + ".0"))),
+            "Installation MSI de RustRecord non confirmée. Vérifiez la version et le dossier du programme.")
+
+
 def fetch(key, *, owns_install_lock=False):
     app = APPS[key]
     directory = CACHE / key
@@ -703,7 +725,10 @@ def fetch(key, *, owns_install_lock=False):
     if key == "rustify" and native:
         # Le client local reste dans son dossier. Aucun transfert vers l'édition MSI.
         require(bool(registration(key)) == bool(before), "Installation RustIfy incohérente.")
-    migration = key != "rustify" and native and not missing and (
+    if key == "rustrecord" and native:
+        require(missing or disk, "Version de RustRecord introuvable.")
+        check_record_registration(registration(key), disk)
+    migration = key not in ("rustify", "rustrecord") and native and not missing and (
         program.name != installer_target(key, remote["version"]).name or not registration(key))
     if not FROZEN and missing and key in ("luma", "rustsynapse", "chroma"):
         migration = (ROOT.parent / app.folder / "dist" / app.exe).is_file()
@@ -809,7 +834,7 @@ def files(key, source, out):
         require(digest(bundle) == digest(base / app.exe), "Le module local de RustCord a été modifié.")
         helper = LOCAL / "DorionBandeau/DorionBandeau.exe"
         return {base / app.exe: out / app.exe, bundle: out / app.exe, helper: out / helper.name}
-    require(key != "rustapps", "RustApps utilise son MSI.")
+    require(key not in ("rustapps", "rustrecord"), f"{app.title} utilise son MSI.")
     result = {base / app.exe: out / app.exe}
     if key == "luma":
         require(base != app.target, "RustFlix utilise son MSI.")
@@ -1145,7 +1170,7 @@ def batch_request(key, raw):
         require(re.fullmatch(r"0|[1-9][0-9]{0,9}", data["close_pid"])
                 and int(data["close_pid"]) <= 0xffffffff, "Identifiant de processus invalide.")
     require(key in APPS and data["app"] == key, "Application du lot différente.")
-    version = r"v[0-9]+\.[0-9]+\.[0-9]+" if key in ("rustmeeter", "rustify") else r"[a-f0-9]{40}"
+    version = r"v[0-9]+\.[0-9]+\.[0-9]+" if key in VERSION_TAGS else r"[a-f0-9]{40}"
     require(re.fullmatch(r"[a-f0-9]{32}", data["job"]) and re.fullmatch(version, data["commit"]),
             "Identifiant du lot ou révision invalide.")
     digests = ["before", "sha256"]
@@ -1242,6 +1267,8 @@ def waiting_note(key, info, eligible, requested, delayed=False):
         return "Fermeture du compagnon de partage…" if requested and not delayed else "Quittez le compagnon de partage."
     if key == "rustify":
         return "Terminez votre écoute puis quittez le lecteur si nécessaire."
+    if key == "rustrecord":
+        return "Terminez vos enregistrements et vos exports, puis choisissez Quitter dans RustRecord."
     if key == "rustsynapse" and not info.get("main_running", True):
         return "Fermez l’aperçu AZERTY."
     if key == "sillage":
@@ -1262,7 +1289,7 @@ def wait_for_exit(plan, report, cancel, batch):
     """Attendre sans toucher aux sessions ouvertes ou remplacées après l'accord."""
     key = plan["app"]
     pid = plan.get("close_pid", 0) if plan["running"] else 0
-    if chroma_bundle(key, plan.get("asset", "")):
+    if key == "rustrecord" or chroma_bundle(key, plan.get("asset", "")):
         pid = 0  # Attendre la fermeture manuelle, sans envoyer de demande de fermeture.
     info = status(key)
     if os.environ.get("RUSTPILOT_CLOSED_ONLY") == "1":
@@ -1341,6 +1368,7 @@ SUITE_SIGNED_FROM = {
     "chroma": (0, 3, 21), "luma": (0, 5, 8), "aurora": (1, 0, 8),
     "sillage": (0, 4, 11), "dorion": (7, 1, 9), "rustmeeter": (0, 2, 22),
     "rustsynapse": (0, 10, 10), "rustify": (0, 19, 7),
+    "rustrecord": (0, 0, 0),  # Aucune ancienne version de développement dispensée du contrôle.
 }
 
 
@@ -1361,9 +1389,13 @@ class OfficialInstaller:
                 and type(plan.get("size")) is int and plan["size"] == self.size and plan.get("sha256") == self.sha256)
 
 
-# Transition limitée à ces huit fichiers. Retirer les entrées à la relève
+# Transition limitée aux fichiers ci-dessous. Retirer les entrées à la relève
 # signée. Aucun certificat, dépôt, fichier ou paramètre local ne les étend.
 OFFICIAL_INSTALLERS = {
+    "rustrecord": OfficialInstaller(
+        "RustRecord", "v0.2.6", "0.2.6",
+        "RustRecord-0.2.6-x64.msi", 3121152,
+        "4c902b24163020fab8e930e91ff74141269eff49bf090ca9bd304b3fa2c4fcf2"),
     "rustify": OfficialInstaller(
         "RustIfy", "v1.0.0", "1.0.0",
         "RustIfy-v1.0.0-x86_64-pc-windows-msvc.msi", 20406427,
@@ -1529,6 +1561,21 @@ foreach ($field in 'UpgradeCode', 'ProductVersion') {
 }
 """
         expected = ["{" + MSI[key] + "}", version]
+        if key == "rustrecord":
+            command += r"""
+foreach ($field in 'ProductName', 'Manufacturer', 'MSIRESTARTMANAGERCONTROL') {
+    $query = $db.OpenView("SELECT Value FROM Property WHERE Property='$field'")
+    $query.Execute()
+    $query.Fetch().StringData(1)
+    $query.Close()
+}
+if ($db.SummaryInformation(0).Property(7) -cnotmatch '^x64;') { throw 'Architecture' }
+$scope = $db.OpenView("SELECT Value FROM Property WHERE Property='ALLUSERS'")
+$scope.Execute()
+if ($scope.Fetch()) { throw 'Scope' }
+$scope.Close()
+"""
+            expected += ["RustRecord", "RustRecord", "Disable"]
     else:
         command = "(Get-Item -LiteralPath $env:RP_INSTALLER).VersionInfo.ProductVersion"
         expected = [version]
@@ -1605,6 +1652,10 @@ def launch_installer(plan, path, registered, *, reviewed_msi=None):
         require(disk_version(key) == plan["disk_version"], "La version installée a changé.")
     if key == "rustify":
         require(bool(registered) == bool(plan["before"]), "Installation RustIfy modifiée.")
+    if key == "rustrecord":
+        check_record_registration(registered, plan["disk_version"])
+        require(registration(key) == registered and not status(key)["running"],
+                "RustRecord a été rouvert ou modifié. Installation suspendue.")
     if key == "rustify" and program.parent != app.target:
         update_local_rustify(plan, path, program)
     elif key == "rustapps" and reviewed_msi is not None:
@@ -1680,6 +1731,10 @@ def install_native(plan, path, *, cancel=None, report=None, proof=None):
             "Windows ne confirme pas l’installation de la version demandée.")
     version = disk_version(key)
     require(version in (plan["version"], plan["version"] + ".0"), "Version installée incohérente.")
+    if key == "rustrecord":
+        check_record_registration(plan["version"], version)
+        require(all(digest(program.parent / name) for name in ("Notices.txt", "README.md", "rustpilot.json")),
+                "Installation RustRecord incomplète.")
     if key == "dorion":
         require((app.target / "Uninstall.exe").is_file(), "Installation RustCord incomplète.")
     if key == "rustify":
