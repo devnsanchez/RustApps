@@ -1413,9 +1413,9 @@ OFFICIAL_INSTALLERS = {
         "RustPilot-luma-1.4.0-windows-x64.msi", 50024448,
         "a769a857959a32d3f8465e94b66d621e54947f0f82a674136af3cb0fb267a4fc"),
     "rustmeeter": OfficialInstaller(
-        "RustMeeter", "v1.0.1", "1.0.1",
-        "RustMeeter-1.0.1-windows-x64-setup.exe", 2746718,
-        "050b9c95c6651193956ae0dc2dab493631297cff1c943642c1335c9ae38b9ec6"),
+        "RustMeeter", "v1.1.0", "1.1.0",
+        "RustMeeter-1.1.0-windows-x64-setup.exe", 2791499,
+        "ab35413ca8c00902b7f29c60b1a4fc174f3ccc524cede68f97d0fe72ed96940e"),
     "chroma": OfficialInstaller(
         "RustCore-Chroma", "windows-3b91e319171230ee85fa0b86dab07e6c411822a3", "1.0.0",
         "RustPilot-chroma-1.0.0-windows-x64.msi", 2019328,
