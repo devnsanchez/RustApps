@@ -1,6 +1,6 @@
 [package]
 name = "rustapps"
-version = "1.2.26"
+version = "1.2.27"
 license = "MIT"
 edition = "2024"
 publish = false
