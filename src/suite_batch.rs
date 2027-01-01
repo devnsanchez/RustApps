@@ -358,15 +358,27 @@ fn locked(db: &Db, id: &str) -> Result<bool> {
     Ok(db.get("locked")?[id] == true)
 }
 
-fn check_one(root: &Path, id: &str, status: &Value, last: &Value, refresh: bool) -> Result<Value> {
-    let db = Db::open(root)?;
-    if locked(&db, id)? {
+fn check_one(
+    locks: &Mutex<Db>,
+    id: &str,
+    status: &Value,
+    last: &Value,
+    refresh: bool,
+    check: impl FnOnce(&str) -> Result<Value>,
+) -> Result<Value> {
+    let blocked = {
+        let db = locks
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Verrous indisponibles."))?;
+        locked(&db, id)?
+    };
+    if blocked {
         return Ok(json!({"id":id,"state":"locked","message":"Gestion verrouillée."}));
     }
     // CLI-only products carry the installation and process state in the
     // verified update plan, independent of the MCP connectors.
     if home::CLI_ONLY.contains(&id) {
-        return native(id, &pilot::run(&["update", id, "--check"], None)?);
+        return native(id, &check(id)?);
     }
     if status["installed"] == false {
         return Ok(json!({"id":id,"state":"missing"}));
@@ -387,9 +399,7 @@ fn check_one(root: &Path, id: &str, status: &Value, last: &Value, refresh: bool)
         row["running"] = status["running"].clone();
         return Ok(row);
     }
-    pilot::run(&["list", id, "state"], None)?;
-    let answer = pilot::run(&["update", id, "--check"], None)?;
-    native(id, &answer)
+    native(id, &check(id)?)
 }
 
 // A slow repository must not hold up the next group. Reuse up to four workers
@@ -430,12 +440,17 @@ fn check_pending(
 
 fn scan(root: &Path, db: &Db, set: &mut Value, refresh: bool) -> Result<()> {
     let status = launch::status().unwrap_or_default();
+    // Share one connection, never a cached permission. Read the current
+    // lock just before each check, then release the mutex before any I/O
+    // with RustPilot. Submissions recheck on the caller's connection.
+    let locks = Mutex::new(Db::open(root)?);
+    let checks = pilot::UpdateChecks::default();
     check_pending(set, |id, last| {
         let info = rows(&status)
             .iter()
             .find(|r| r["app"] == id)
             .unwrap_or(&Value::Null);
-        check_one(root, id, info, last, refresh)
+        check_one(&locks, id, info, last, refresh, |id| checks.check(id))
     });
     db.set(KEY, set)
 }
@@ -466,10 +481,9 @@ fn selected<'a>(set: &Value, request: &'a Value) -> Result<Vec<&'a str>> {
     Ok(ids)
 }
 
-fn submit(root: &Path, id: &str, row: &mut Value) -> Result<()> {
-    let db = Db::open(root)?;
+fn submit(db: &Db, id: &str, row: &mut Value) -> Result<()> {
     ensure!(
-        !locked(&db, id)? && row["managed"] == false,
+        !locked(db, id)? && row["managed"] == false,
         "Gestion verrouillée ou ancienne copie. Relancez la recherche."
     );
     let mut random = [0u8; 16];
@@ -508,7 +522,7 @@ pub(crate) fn dispatch(root: &Path, db: &Db, cmd: &str, p: &Value) -> Result<Val
                 if let Some(mut job) =
                     automatic_job(&set["rustapps"], enabled, installed_library(), blocked)
                 {
-                    if let Err(e) = submit(root, "rustapps", &mut job) {
+                    if let Err(e) = submit(db, "rustapps", &mut job) {
                         job = fail("rustapps", e);
                     }
                     set["rustapps"] = job;
@@ -526,14 +540,14 @@ pub(crate) fn dispatch(root: &Path, db: &Db, cmd: &str, p: &Value) -> Result<Val
             );
             let checked = pilot::run(&["update", id, "--check"], None)?;
             let mut row = first_install(id, &checked)?;
-            submit(root, id, &mut row)?;
+            submit(db, id, &mut row)?;
             set[id] = row;
             db.set(KEY, &set)?;
         }
         "suite.batch" => {
             let ids = selected(&set, p)?;
             for id in ids {
-                if let Err(e) = submit(root, id, &mut set[id]) {
+                if let Err(e) = submit(db, id, &mut set[id]) {
                     set[id] = fail(id, e);
                 }
                 db.set(KEY, &set)?;
@@ -552,6 +566,34 @@ pub(crate) fn dispatch(root: &Path, db: &Db, cmd: &str, p: &Value) -> Result<Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_connection_observes_new_locks_before_checking_or_reusing_an_offer() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(dir.path())?;
+        let locks = Mutex::new(Db::open(dir.path())?);
+        let status = json!({"app":"luma","installed":true,"running":false});
+        let row = json!({"id":"luma","state":"current","managed":false,"checked":now()});
+        let no_check = |_: &str| panic!("Unexpected RustPilot check");
+        let cached = check_one(&locks, "luma", &status, &row, false, no_check)?;
+        assert_eq!(cached["state"], "current");
+        assert_eq!(cached["running"], false);
+        db.set("locked", &json!({"luma":true,"rustrecord":true}))?;
+        for id in ["luma", "rustrecord"] {
+            for refresh in [true, false] {
+                let result = check_one(&locks, id, &status, &row, refresh, no_check)?;
+                assert_eq!(result["state"], "locked");
+            }
+        }
+        db.set("locked", &json!({}))?;
+        let refreshed = check_one(&locks, "luma", &status, &row, true, |id| {
+            let mut p = plan(id);
+            p["native"] = json!(true);
+            Ok(p)
+        })?;
+        assert_eq!(refreshed["state"], "available");
+        Ok(())
+    }
 
     #[test]
     fn pending_checks_reuse_free_slots_and_keep_active_jobs() {

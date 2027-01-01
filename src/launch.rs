@@ -7,10 +7,14 @@ use std::sync::Mutex;
 fn summary(row: &Value) -> Value {
     // Chroma and Dorion can be online even with the application closed.
     // Preserve an indeterminate running state rather than treating it as false.
-    json!({
+    let mut result = json!({
         "app":row["app"], "installed":row["installed"].as_bool(),
         "running":row["running"].as_bool(), "online":row["online"] == true
-    })
+    });
+    if let Some(pid) = stop::session(row) {
+        result["session"] = json!(pid);
+    }
+    result
 }
 
 pub(crate) fn status() -> Result<Value> {
@@ -46,16 +50,20 @@ pub(crate) fn start(db: &Db, id: &str) -> Result<Value> {
     start_with(db, id, pilot::launch_command)
 }
 
-fn start_with(db: &Db, id: &str, mut run: impl FnMut(&[&str]) -> Result<Value>) -> Result<Value> {
-    // Both views share this guard. Independent applications can start together.
+// Both views serialize launch and stop for the same application only.
+pub(crate) fn session_guard(id: &str) -> Result<std::sync::MutexGuard<'static, ()>> {
     static BUSY: [Mutex<()>; home::PRODUCT_COUNT] = [const { Mutex::new(()) }; home::PRODUCT_COUNT];
     let index = home::ids()
         .position(|item| item == id)
         .context("Application inconnue.")?;
     ensure!(id != "rustapps", "Vous utilisez déjà RustApps.");
-    let _guard = BUSY[index]
+    BUSY[index]
         .try_lock()
-        .map_err(|_| anyhow::anyhow!("Lancement déjà en cours."))?;
+        .map_err(|_| anyhow::anyhow!("Ouverture ou arrêt déjà en cours."))
+}
+
+fn start_with(db: &Db, id: &str, mut run: impl FnMut(&[&str]) -> Result<Value>) -> Result<Value> {
+    let _guard = session_guard(id)?;
     let unlocked = || -> Result<()> {
         ensure!(
             db.get("locked")?[id] != true,
@@ -250,13 +258,13 @@ fn activate_store(aumid: &str) -> Result<Value> {
     Ok(json!({"pid":pid}))
 }
 
-enum Target<'a> {
+pub(crate) enum Target<'a> {
     Pilot(&'a str),
     Store(&'a str),
     Executable(&'a Path),
 }
 
-fn target(app: &Value) -> Option<Target<'_>> {
+pub(crate) fn target(app: &Value) -> Option<Target<'_>> {
     if app["installed"] != true || app["kind"] != "app" || app["devCopy"] == true {
         return None;
     }
@@ -290,6 +298,15 @@ pub(crate) fn open(db: &Db, app: &Value) -> Result<Value> {
         Some(Target::Executable(path)) => path,
         None => bail!("Ce programme ne peut pas être lancé depuis cette fiche."),
     };
+    let path = checked_executable(path)?;
+    let child = Command::new(&path)
+        .current_dir(path.parent().context("Dossier absent")?)
+        .spawn()
+        .context("Impossible de lancer cette application.")?;
+    Ok(json!({"pid": child.id()}))
+}
+
+pub(crate) fn checked_executable(path: &Path) -> Result<PathBuf> {
     let path = path
         .canonicalize()
         .context("Exécutable introuvable. Actualisez la bibliothèque.")?;
@@ -299,11 +316,7 @@ pub(crate) fn open(db: &Db, app: &Value) -> Result<Value> {
             && path.is_file(),
         "Cible de lancement indisponible."
     );
-    let child = Command::new(&path)
-        .current_dir(path.parent().context("Dossier absent")?)
-        .spawn()
-        .context("Impossible de lancer cette application.")?;
-    Ok(json!({"pid": child.id()}))
+    Ok(path)
 }
 
 #[cfg(test)]
@@ -329,7 +342,14 @@ mod tests {
             assert!(start_with(&db, id, reject).is_err());
         }
         let args = json!({"id":"luma", "path":"C:/test.exe"});
-        for command in ["suite.status", "suite.start", "apps.open"] {
+        for command in [
+            "suite.status",
+            "suite.start",
+            "apps.open",
+            "suite.stop",
+            "suite.shortcut",
+            "apps.shortcut",
+        ] {
             assert!(execute(root, &db, command, &args, false).is_err());
         }
         assert!(execute(root, &db, "apps.open", &args, true).is_err());

@@ -56,6 +56,8 @@ function repairGuide(a) {
     ${a.id && Object.hasOwn(descriptions, a.id) ? btn("homeRecheck", "Revérifier les installations et mises à jour", "refresh-cw", "secondary", a.id, !!installing(a) || homeLoading) : ""}</details>`;
 }
 const launching = new Set();
+let pendingStop = null;
+const stopping = new Set();
 let savingAutoUpdate = false;
 const hostInstalled = a => a.installed;
 const isRunning = a => a.id === "rustapps" || (a.live ? a.live.running === true : a.batch?.running === true);
@@ -77,10 +79,11 @@ async function syncRunning(force = false) {
     let changed = false;
     for (const [a, previous] of targets) {
       // A newer launch confirmation always wins over an older status query.
-      if (previous !== a.live || launching.has(a.id)) continue;
+      if (previous !== a.live || launching.has(a.id) || stopping.has(a.id)) continue;
       const row = rows.find(r => r.app === a.id);
       if (!row || typeof row.running !== "boolean") continue;
-      if (!previous || previous.running !== row.running || previous.installed !== row.installed) {
+      if (!previous || previous.running !== row.running || previous.installed !== row.installed ||
+          previous.session !== row.session) {
         a.live = row;
         changed = true;
       }
@@ -143,6 +146,109 @@ function homeDescription(a) {
 const canAutoUpdate = a => a.id === "rustapps" && a.installed && a.canAutoUpdate === true &&
   !a.locked && !a.pilotMissing && !a.migration && !window.localDiagnostic && !installing(a);
 const originals = new Map([["dorion","Discord"],["aurora","Steam"],["rustify","Spotify"]]);
+const shortcutActions = new Map([
+  ["shortcutDesktop", ["desktop", "Créer un raccourci sur le Bureau", "monitor"]],
+  ["shortcutTaskbar", ["taskbar", "Épingler à la barre des tâches…", "panels-top-left"]],
+  ["shortcutStart", ["start", "Épingler au menu Démarrer…", "layout-grid"]],
+]);
+function shortcutOptions(id) {
+  if (window.localDiagnostic) return "";
+  const buttons = [...shortcutActions].map(([key,[,label,glyph]]) =>
+    btn(key,label,glyph,"secondary",id)).join("");
+  return `<section class="shortcut-options" aria-label="Raccourcis Windows">
+    <h3>Raccourcis Windows</h3>${buttons}
+    <span role="status"></span>
+    <p>Pour épingler, faites un clic droit sur le raccourci sélectionné dans l’Explorateur et choisissez la commande d’épinglage.</p>
+  </section>`;
+}
+const advancedShortcut = a => a?.installed && !a.devCopy && !D.locked?.[a.pilot] &&
+  (a.launchable || (a.pilot === "rustapps" && a.kind === "app"));
+const homeShortcut = a => a === winRust ? !!a?.settings :
+  a?.installed && !a.locked && !a.migration && !installing(a);
+async function createShortcut(action, id) {
+  if (!M.open || window.localDiagnostic || operation) return;
+  const item = advanced ? app(id) : homeItem(id);
+  if (!item || M.querySelector(".shortcut-options button")?.dataset.id !== id ||
+      !(advanced ? advancedShortcut(item) : homeShortcut(item))) return;
+  const [destination] = shortcutActions.get(action);
+  const cmd = advanced || item === winRust ? "apps.shortcut" : "suite.shortcut";
+  const panel = M.firstElementChild;
+  const result = await call(cmd, {id, destination});
+  if (!result?.message) throw Error("Raccourci non confirmé par Windows.");
+  if (!M.open || M.firstElementChild !== panel) return toast(result.message);
+  if (destination === "desktop") {
+    M.querySelector(".shortcut-options [role=status]").textContent = result.message;
+    return;
+  }
+  show("Terminer l’épinglage", `<p>${e(result.message)}</p>
+    <div class="buttons">${btn("close","Fermer")}</div>`);
+}
+
+function stopAllowed(id) {
+  if (window.localDiagnostic || operation || launching.has(id) || stopping.has(id)) return false;
+  if (advanced) {
+    const row = window.suiteBatch?.rows?.().find(r => r.id === id);
+    return !D.locked?.[id] && pilots.some(p => p.app === id && p.running) &&
+      (!installing({batch:row}) || (id === "rustapps" && row.state === "waiting"));
+  }
+  const a = homeItem(id);
+  return a && a !== winRust && !a.locked && a.installed && isRunning(a) &&
+    (id === "rustapps" || !a.pilotMissing) && (!installing(a) || (id === "rustapps" && a.batch.state === "waiting"));
+}
+async function requestStop(id) {
+  pendingStop = null;
+  if (!stopAllowed(id)) return;
+  const name = suite.find(([key]) => key === id)?.[1];
+  if (!name) return;
+  if (id === "rustrecord") return show("Quitter RustRecord",
+    "<p>Terminez la capture ou l’export et sauvegardez votre replay. Choisissez ensuite Quitter sur l’icône de RustRecord près de l’horloge.</p>" + btn("close","Fermer"));
+  const self = id === "rustapps";
+  const source = advanced ? undefined : homeItem(id)?.live;
+  let session = source?.session;
+  if (!self && !session) {
+    const rows = await call("suite.status");
+    const row = rows.find(r => r.app === id);
+    if (!stopAllowed(id)) return;
+    if (row?.running === false) {
+      if (advanced) await connectors();
+      else { homeItem(id).live = row; drawHome(); }
+      return toast(name + " est déjà fermée.");
+    }
+    session = row?.session;
+    if (!session) throw Error("RustPilot ne peut pas identifier une session unique. Terminez les opérations en cours puis quittez " + name + " depuis son menu.");
+  }
+  const note = self ? "RustApps quittera aussi la zone de notification. Les autres applications resteront ouvertes."
+    : id === "sillage" ? "Enregistrez vos formulaires avant de fermer toutes les fenêtres normales de RustChrome. Les fenêtres privées restent ouvertes."
+    : "Enregistrez votre travail. RustPilot demandera une fermeture normale et vérifiera le résultat.";
+  show("Arrêter " + name + " ?", `<p>${e(note)}</p><div class="buttons">
+    ${cancelButton()}${btn("confirmStop","Arrêter","square","danger",id)}</div>`);
+  pendingStop = {id, session, name, panel:M.firstElementChild};
+}
+async function confirmStop(id) {
+  const ticket = pendingStop;
+  if (!M.open || ticket?.id !== id || ticket.panel !== M.firstElementChild || !stopAllowed(id)) return;
+  pendingStop = null;
+  M.close();
+  if (id === "rustapps") {
+    await flush();
+    if (rpcq.size || running || scanning || checking || operation || homeLoading || launching.size || stopping.size)
+      throw Error("Une opération est en cours. Attendez la fin avant de quitter RustApps.");
+    return call("desktop.quit", {confirm:true});
+  }
+  stopping.add(id);
+  if (!advanced) drawHome();
+  try {
+    const result = await call("suite.stop", {id, session:ticket.session, confirm:true});
+    if (result?.app !== id || result.running !== false) throw Error("Fermeture non confirmée par RustPilot.");
+    const a = homeItem(id);
+    if (a) a.live = result;
+    toast(ticket.name + (result.alreadyStopped ? " est déjà fermée." : " est arrêtée."));
+  } finally {
+    stopping.delete(id);
+    if (advanced) await connectors();
+    else { drawHome(); lastStatus = 0; }
+  }
+}
 const winRustMark = () => `<span class="home-mark winrust-mark" aria-hidden="true">${I("panels-top-left")}</span>`;
 function winRustCard(a) {
   const state = a.available ? `Version ${a.available.replace(/^v/i, "")} disponible` :
@@ -169,6 +275,7 @@ function homeManage(a) {
       <div>${pair("Version installée", a.installed ? a.version || "Inconnue" : "Non installée")}
         ${pair("Dernière version publiée", a.latest || "Inconnue")}</div>
       <p>Les mises à jour se font manuellement dans WinRust.</p>
+      ${homeShortcut(a) ? shortcutOptions(a.id) : ""}
       ${btn("homeRepo", "Voir le projet sur GitHub", "external-link", "secondary", a.id)}`;
   }
   const {id, installed, managed, locked} = a;
@@ -191,6 +298,7 @@ function homeManage(a) {
     ${installed && !locked && !a.pilotMissing ? btn("homeManualUpdate", "Mettre à jour", "refresh-cw", "primary", id, !!operation || !!installing(a)) : ""}
     ${installed && originals.has(id) && !locked && !a.pilotMissing ? btn("homeOriginal", "Mettre à jour " + originals.get(id), "download", "secondary", id, !!operation || !!installing(a)) : ""}
     ${automatic}
+    ${homeShortcut(a) ? shortcutOptions(id) : ""}
     <p><b>${channel(id)}</b> · ${e(caution[id] || "")}</p>
     ${repairGuide(a)}
     ${btn("homeRepo", "Voir le projet sur GitHub", "external-link", "secondary", id)}
@@ -252,8 +360,11 @@ function homeCard(a) {
     ? window.suiteBatch.note(a.batch) : "";
   const starting = launching.has(id);
   const active = isRunning(a);
-  const launch = starting
+  const stop = active && stopAllowed(id);
+  const launch = stopping.has(id) ? `<span class="home-running">${I("loader-circle","spin")}Arrêt…</span>`
+    : starting
     ? `<span class="home-running">${I("loader-circle","spin")}Lancement…</span>`
+    : stop ? `<button class="home-stop secondary small" data-act="requestStop" data-id="${id}" aria-label="Arrêter ${e(a.name)}">${I("square")}${id === "rustrecord" ? "Quitter…" : "Arrêter"}</button>`
     : active ? '<span class="home-running"><i class="dot"></i>En cours</span>'
     : canLaunch(a) ? `<button class="home-launch small" data-act="homeStart" data-id="${id}" aria-label="Lancer ${e(a.name)}" ${own ? "disabled" : ""}>${I("play")}Lancer</button>` : "";
   if (a.pilotMissing && installed && !locked && !newer) state = "RustPilot requis";
@@ -264,6 +375,7 @@ function homeCard(a) {
       <h2>${e(a.name)}</h2>
       <div class="home-description" title="${e(caution[id] || "")}">${e(desc)} <small>(${channel(id)})</small></div>
       <div class="home-meta">${version}
+        ${stop ? '<span class="home-running"><i class="dot"></i>En cours</span>' : ""}
         <span class="home-state ${tone}" title="${e(note)}">${own ? I("loader-circle","spin") : ""}${e(state)}</span>
       </div>
     </div>

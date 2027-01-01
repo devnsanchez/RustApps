@@ -175,6 +175,15 @@ body.simple #rail, body.simple #workspace, body:not(.simple) #home { display:non
 .home-launch svg.i { width:15px; height:15px; fill:currentColor; stroke-width:1.4 }
 .home-running { color:var(--accent); gap:8px; font-weight:550; font-size:13px; justify-content:center; min-width:100px }
 .home-running .dot { width:7px; height:7px; margin:0 }
+.home-meta .home-running { min-width:0; gap:5px; font-size:12px }
+.home-toolbar .home-stop { min-width:88px }
+.home-stop svg.i { width:13px; height:13px; fill:currentColor }
+.home-stop:hover:not(:disabled) { color:var(--bad); border-color:currentColor }
+.shortcut-options { display:grid; gap:6px; min-width:0 }
+.shortcut-options button { justify-content:flex-start; text-align:left; white-space:normal; min-height:38px; border-color:var(--stroke) }
+.shortcut-options p { font-size:12px; line-height:1.45; color:var(--sub); margin:2px 0 }
+.shortcut-options [role=status] { font-size:13px; color:var(--accent) }
+.shortcut-options [role=status]:empty { display:none }
 .home-state { gap:5px; min-width:0 }
 .home-state.new, .home-state.waiting {
   font-weight:600;

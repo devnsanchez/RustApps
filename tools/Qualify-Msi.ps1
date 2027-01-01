@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Banc manuel pour le seul brouillon non signé de RustApps 1.2.35.
+# Banc manuel pour le seul brouillon non signé de RustApps 1.2.36.
 # Aucun réglage de sécurité, aucune publication et aucun poste local.
 [CmdletBinding()]
 param()
@@ -22,13 +22,13 @@ $registry = 'HKCU:\Software\RustApps\Installer'
 if ((Test-Path -LiteralPath $installDir) -or (Test-Path -LiteralPath $profileDir) -or
     (Test-Path -LiteralPath $registry)) { throw 'Poste déjà utilisé.' }
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-if ($version -cne '1.2.35' -or $env:EXPECTED -in @(
+if ($version -cne '1.2.36' -or $env:EXPECTED -in @(
         '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
         'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
         'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
         '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
     )) { throw 'Version ou empreinte non admissible.' }
-$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.35-x64.msi'
+$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.36-x64.msi'
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
 $fresh = $env:BASELINE -ceq 'fresh'
 switch -CaseSensitive -Exact ($env:BASELINE) {
@@ -108,6 +108,10 @@ switch -CaseSensitive -Exact ($env:BASELINE) {
     '1.2.34' {
         $baselineHash = '7160fc0c6c90cec55a354a5408f9d27ef5bc45cc77b9f1f15f21a958f8c6d3c8'
         $baselineRevision = 'd0e43d36f18dfddce4ee67895dd616b8a544a1b9'
+    }
+    '1.2.35' {
+        $baselineHash = 'dd673fe526ca54468970914fd4283b1bd56f9d1671887b2c2f597346725c8247'
+        $baselineRevision = 'c3b69337cfcb90d3c72f8dccaecfbf89e6430ab5'
     }
     default { throw 'Version de départ inconnue.' }
 }
@@ -263,7 +267,7 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
         PilotNotices='RustPilot\Python-Tcl-Tk.txt'
     }
     $webview = 'RustPilot\MicrosoftEdgeWebview2Setup.exe'
-    if ($ExpectedVersion -in '1.2.14', '1.2.15', '1.2.20', '1.2.21', '1.2.22', '1.2.23', '1.2.24', '1.2.25', '1.2.26', '1.2.27', '1.2.28', '1.2.29', '1.2.30', '1.2.31', '1.2.32', '1.2.33', '1.2.34', $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
+    if ($ExpectedVersion -in '1.2.14', '1.2.15', '1.2.20', '1.2.21', '1.2.22', '1.2.23', '1.2.24', '1.2.25', '1.2.26', '1.2.27', '1.2.28', '1.2.29', '1.2.30', '1.2.31', '1.2.32', '1.2.33', '1.2.34', '1.2.35', $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
     else { $files.WebViewInstaller = $webview }
     $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
     try {
@@ -404,6 +408,7 @@ try {
     $verifiedCount = 0
     foreach ($id in $packages.Keys) {
         $verify = $packages[$id].baseline -ceq $env:BASELINE
+        if ($id -ceq 'luma' -and $env:BASELINE -ceq '1.2.35') { $verify = $true }
         if ($id -ceq 'luma' -and $env:BASELINE -ceq '1.2.34') { $verify = $true }
         if ($id -ceq 'rustsynapse' -and $env:BASELINE -ceq '1.2.34') { $verify = $true }
         if ($id -ceq 'sillage' -and $env:BASELINE -ceq '1.2.33') { $verify = $true }
@@ -421,6 +426,17 @@ try {
         Assert-AppAbsent $id
         $catalog = & $pilot list $id state | ConvertFrom-Json
         if ($LASTEXITCODE -or $catalog.name -cne 'state') { throw "Catalogue absent pour $id." }
+        # Exercise the installed pilot and worker on the disposable host only.
+        # No client is installed. No session may receive a shutdown request.
+        if ($id -ceq 'luma') {
+            $closed = & $pilot stop $id 4294967295 --confirm | ConvertFrom-Json
+            if ($LASTEXITCODE -or $closed.app -cne $id -or $closed.running -isnot [bool] -or
+                $closed.running -or $closed.alreadyStopped -isnot [bool] -or !$closed.alreadyStopped) {
+                throw 'État de session fermée non confirmé.'
+            }
+            Assert-AppAbsent $id
+            Write-Output 'Arrêt sans session active vérifié'
+        }
         $plan = & $pilot update $id --check | ConvertFrom-Json
         if ($LASTEXITCODE -or !$plan.native -or $plan.pending -or !$plan.install -or $plan.current) {
             throw "Installation native indisponible pour $id."

@@ -11,6 +11,7 @@ pub(crate) fn run(words: &[&str], input: Option<&Value>) -> Result<Value> {
 pub(crate) fn launch_command(words: &[&str]) -> Result<Value> {
     let timeout = match words {
         ["start", _] => 30_000,
+        ["stop", _, _, "--confirm"] => 60_000,
         // A whole-suite query also probes the eight connectors. On a busy PC
         // it can exceed five seconds even though the pilot is healthy.
         ["status"] | ["status", "--suite"] => 20_000,
@@ -119,14 +120,106 @@ fn verified_pilot(update: bool) -> Result<(PathBuf, Vec<std::fs::File>)> {
     Ok((path, guards))
 }
 
+// One read-only scan can issue 8 catalogue queries and 10 release checks.
+// Protect the verified bytes from writes and deletion until the last query
+// returns. Every submission and each new scan verify both files afresh.
+#[derive(Default)]
+pub(crate) struct UpdateChecks(std::sync::OnceLock<Result<ScanComponents, String>>);
+
+struct ScanComponents {
+    path: PathBuf,
+    guards: Vec<std::fs::File>,
+}
+
+// A guard pins a file, not its parent directory. Reopen the current path
+// before each command and compare file IDs while both handles are alive.
+fn same_component(path: &Path, guard: &std::fs::File) -> bool {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ID_INFO, FILE_SHARE_READ, FileIdInfo, GetFileInformationByHandleEx,
+    };
+    fn identity(file: &std::fs::File) -> Option<(u64, [u8; 16])> {
+        let mut info = FILE_ID_INFO::default();
+        // SAFETY: the file outlives the call and info is the matching
+        // writable structure for FileIdInfo, with its exact byte size.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FileIdInfo,
+                (&raw mut info).cast(),
+                size_of::<FILE_ID_INFO>() as u32,
+            )
+        };
+        (ok != 0 && info.FileId.Identifier != [0; 16])
+            .then_some((info.VolumeSerialNumber, info.FileId.Identifier))
+    }
+    let Ok(current) = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)
+    else {
+        return false;
+    };
+    identity(guard).is_some_and(|id| identity(&current) == Some(id))
+}
+
+impl ScanComponents {
+    fn matches(&self, update: bool) -> bool {
+        let [pilot, worker] = self.guards.as_slice() else {
+            return false;
+        };
+        same_component(&self.path, pilot)
+            && (!update || same_component(&self.path.with_file_name("RustApps-Update.exe"), worker))
+    }
+
+    fn query(&self, words: &[&str]) -> Result<Value> {
+        if !self.matches(words.first() == Some(&"update")) {
+            // Development builds, changed paths and filesystems without
+            // stable IDs use the standard per-command verification.
+            return run(words, None);
+        }
+        execute_pilot(&self.path, words, None, None, None)
+    }
+}
+
+impl UpdateChecks {
+    pub(crate) fn check(&self, id: &str) -> Result<Value> {
+        repository(id)?;
+        let components = self
+            .0
+            .get_or_init(|| {
+                verified_pilot(true)
+                    .map(|(path, guards)| ScanComponents { path, guards })
+                    .map_err(|e| e.to_string())
+            })
+            .as_ref()
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        if !home::CLI_ONLY.contains(&id) {
+            components.query(&["list", id, "state"])?;
+        }
+        components.query(&["update", id, "--check"])
+    }
+}
+
 fn run_with_job(
     words: &[&str],
     input: Option<&Value>,
     job: Option<&Value>,
     timeout: Option<u32>,
 ) -> Result<Value> {
-    let (path, _guards) = verified_pilot(words.first() == Some(&"update"))?;
-    let mut cmd = hidden(&path);
+    let (path, _guards) =
+        verified_pilot(matches!(words.first().copied(), Some("update" | "stop")))?;
+    execute_pilot(&path, words, input, job, timeout)
+}
+
+fn execute_pilot(
+    path: &Path,
+    words: &[&str],
+    input: Option<&Value>,
+    job: Option<&Value>,
+    timeout: Option<u32>,
+) -> Result<Value> {
+    let mut cmd = hidden(path);
     cmd.env_remove("RUSTPILOT_UPDATE_STARTUP")
         .env_remove("RUSTPILOT_BATCH_V1");
     if let Some(request) = job {
@@ -320,6 +413,46 @@ pub fn invoke(db: &Db, args: &Value, write: bool) -> Result<Value> {
 #[cfg(test)]
 mod update_tests {
     use super::*;
+
+    #[test]
+    fn scan_guards_bind_both_paths_until_the_last_check() -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir()?;
+        let other = dir.path().join("replacement");
+        std::fs::create_dir(&other)?;
+        let pilot = dir.path().join("rustpilot.exe");
+        let worker = dir.path().join("RustApps-Update.exe");
+        let hash = hex::encode(Sha256::digest(b"verified"));
+        std::fs::write(&pilot, b"verified")?;
+        std::fs::write(&worker, b"verified")?;
+        let mut scan = ScanComponents {
+            path: pilot.clone(),
+            guards: check_components(&pilot, true, Some(&hash), Some(&hash))?,
+        };
+        assert!(scan.matches(false));
+        assert!(scan.matches(true));
+        assert!(std::fs::write(&worker, b"modified").is_err());
+        assert!(std::fs::write(&pilot, b"modified").is_err());
+        // Simulate resolving the same names in a different directory.
+        // Matching names, sizes and bytes are not proof of file identity.
+        scan.path = other.join("rustpilot.exe");
+        std::fs::write(&scan.path, b"verified")?;
+        std::fs::write(other.join("RustApps-Update.exe"), b"verified")?;
+        assert!(!scan.matches(false));
+        assert!(!scan.matches(true));
+        scan.path = pilot.clone();
+        scan.guards.swap(0, 1);
+        assert!(!scan.matches(false));
+        scan.guards.swap(0, 1);
+        scan.guards[1] = std::fs::File::open(other.join("RustApps-Update.exe"))?;
+        assert!(scan.matches(false));
+        assert!(!scan.matches(true));
+        scan.guards.clear();
+        assert!(!scan.matches(false));
+        std::fs::write(&pilot, b"modified")?;
+        assert!(check_components(&pilot, true, Some(&hash), Some(&hash)).is_err());
+        Ok(())
+    }
 
     #[test]
     fn packaged_updates_require_both_original_components() -> Result<()> {

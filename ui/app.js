@@ -221,10 +221,11 @@ function nav() {
     `<button data-go="${key}" title="${pages[key][0]}" aria-label="${pages[key][0]}" class="${page === key ? "current" : ""}" ${page === key ? 'aria-current="page"' : ""}>${I(pages[key][1])}<span>${pages[key][0]}</span></button>`;
   by("primary").innerHTML = Object.keys(pages).slice(0, 5).map(item).join("");
   by("secondary").innerHTML = item("history") + item("settings");
-  const online = pilots.filter((p) => p.online).length;
+  const channels = pilots.filter((p) => !cliOnly.has(p.app));
+  const online = channels.filter((p) => p.online).length;
   by("connection").innerHTML =
     I("plug") +
-    `<span><b>RustPilot</b><small><i class="dot ${online ? "green" : ""}"></i>${pilots.length ? online + " sur " + pilots.length + " connectées" : pcError ? "Indisponible" : "Vérification…"}</small></span>`;
+    `<span><b>RustPilot</b><small><i class="dot ${online ? "green" : ""}"></i>${channels.length ? online + " sur " + channels.length + " connectées" : pcError ? "Indisponible" : "Vérification…"}</small></span>`;
 }
 function sync() {
   by("sync").textContent = scanning
@@ -308,6 +309,8 @@ function source(a) {
 }
 function actionFor(a) {
   if (a.managed && !a.installed) return ["plan-install", "Installer"];
+  if (a.installed && a.pilot && pilot(a)?.running && stopAllowed(a.pilot))
+    return ["requestStop", a.pilot === "rustrecord" ? "Quitter…" : "Arrêter"];
   if (a.launchable && !pilot(a)?.running && !(a.pilot && D.locked?.[a.pilot]))
     return ["open", "Lancer"];
   if (a.managed && update(a)) return ["plan-update", "Actualiser"];
@@ -426,10 +429,18 @@ function libraryGroups() {
   sortedLibrary = { apps, system, sort, favorites, groups };
   return groups;
 }
-function library() {
-  const groups = libraryGroups(), f = prefs.filter || "all", all = groups[0][2];
-  const group = (groups.find((g) => g[0] === f) || groups[0])[2];
-  const list = search ? group.filter(match) : group;
+// Search changes only the result count and query. Keep the controls alive
+// until a new snapshot, filter, sort or view changes what they display.
+let libraryHeader;
+function libraryHeading(groups, f, count) {
+  const subtitle = search
+    ? count + (count > 1 ? " résultats pour « " : " résultat pour « ") + Q.value + " »"
+    : groups[0][2].length + " applications dans la bibliothèque de ce PC";
+  if (libraryHeader?.groups === groups && libraryHeader.filter === f &&
+      libraryHeader.view === prefs.view && libraryHeader.label.isConnected) {
+    if (libraryHeader.label.textContent !== subtitle) libraryHeader.label.textContent = subtitle;
+    return;
+  }
   const toolbar = `<div class="toolbar"><div class="filters">${groups.map(([k, label, l]) => `<button data-act="filter" data-id="${k}" class="${f === k ? "on" : ""}" aria-pressed="${f === k}">${label}<span>${l.length}</span></button>`).join("")}</div><div class="row"><select class="slim" aria-label="Trier par" id="sort">${opts(
     [
       ["default", "Priorité Rust"],
@@ -438,16 +449,16 @@ function library() {
     ],
     prefs.sort || "default",
   )}</select><div class="seg">${icon("view", "Liste", "list", "list", prefs.view !== "grid" ? "on" : "")}${icon("view", "Grille", "layout-grid", "grid", prefs.view === "grid" ? "on" : "")}</div></div></div>`;
-  heading(
-    search
-      ? list.length +
-          (list.length > 1 ? " résultats pour « " : " résultat pour « ") +
-          Q.value +
-          " »"
-      : all.length + " applications dans la bibliothèque de ce PC",
-    btn("add", "Ajouter une application", "plus", "primary"),
-    toolbar,
-  );
+  heading(subtitle, btn("add", "Ajouter une application", "plus", "primary"), toolbar);
+  for (const control of T.querySelectorAll('[data-act="view"]'))
+    control.setAttribute("aria-pressed", control.classList.contains("on"));
+  libraryHeader = {groups, filter:f, view:prefs.view, label:T.querySelector(".heading p")};
+}
+function library() {
+  const groups = libraryGroups(), f = prefs.filter || "all";
+  const group = (groups.find((g) => g[0] === f) || groups[0])[2];
+  const list = search ? group.filter(match) : group;
+  libraryHeading(groups, f, list.length);
   const actions = search
     ? Object.entries(pages).filter(
         ([k, [name]]) => k !== "library" && norm(name).includes(search),
@@ -456,8 +467,6 @@ function library() {
   renderLibraryList(list, actions.length
       ? `<div class="row wrap" style="margin-bottom:14px">${actions.map(([key, [name, ic]]) => `<button class="secondary small" data-go="${key}">${I(ic)}${e(name)}</button>`).join("")}</div>`
       : "");
-  for (const control of T.querySelectorAll('[data-act="view"]'))
-    control.setAttribute("aria-pressed", control.classList.contains("on"));
 }
 function detail(id) {
   const a = app(id);
@@ -482,7 +491,8 @@ function detail(id) {
   show(
     "Fiche de l’application",
     `<div class="row">${identity(a, caption || a.source, true)}<div class="grow"></div>${icon("favorite", fav(a) ? "Retirer des favoris" : "Ajouter aux favoris", "star", id, fav(a) ? "green" : "")}</div>
- <div class="row wrap">${status(a)}<span class="grow"></span>${act === "open" && a.managed && update(a) ? btn("plan-update","Mettre à jour","download","secondary small",id) : ""}${act !== "detail" ? btn(act, label, act === "open" ? "play" : "download", "primary small", id) : ""}</div>
+ <div class="row wrap">${status(a)}<span class="grow"></span>${["open","requestStop"].includes(act) && a.managed && update(a) ? btn("plan-update","Mettre à jour","download","secondary small",id) : ""}${act !== "detail" ? btn(act, label, act === "open" ? "play" : act === "requestStop" ? "square" : "download", "primary small", id) : ""}</div>
+ ${advancedShortcut(a) ? shortcutOptions(id) : ""}
  <div class="rule"></div><h3>Versions</h3>${versionDetails(a)}
  <div class="rule"></div><h3>Installation</h3><div>${pair("Détection", a.source)}${a.winget ? pair("WinGet", a.winget) : ""}${pair("Taille", bytes(a.size))}</div>
  ${a.path || a.location ? `<div class="notice break">${e(a.path || a.location)}</div>` : ""}
@@ -824,7 +834,7 @@ function codex() {
       name: pid === "chroma" ? "Chroma · module" : suite.find(([key]) => key === pid)?.[1] || pid,
     };
   let list = pilots.filter(
-    (p) => p.app !== "rustapps" && match(fromPilot(p.app)),
+    (p) => p.app !== "rustapps" && !cliOnly.has(p.app) && match(fromPilot(p.app)),
   );
   B.innerHTML = `<div class="stack"><div class="card stack"><div class="row">${I("square-terminal", "green")}<h3>RustApps pour Codex</h3> <span class="grow"></span><small>MCP · Entrée et sortie standard</small></div>
  <p>La bibliothèque reste accessible depuis Codex lorsque sa fenêtre est fermée. Les accès passent par les commandes locales de RustPilot.</p>
@@ -1087,6 +1097,9 @@ const eventNames = {
   "alternative.ignore": "Suggestion ignorée",
   "apps.open": "Ouverture de l’application",
   "suite.start": "Lancement de l’application",
+  "suite.stop": "Arrêt de l’application",
+  "suite.shortcut": "Raccourci Windows",
+  "apps.shortcut": "Raccourci Windows",
   "developer.build": "Compilation locale",
   ...verbs,
 };
@@ -1216,6 +1229,9 @@ async function tick() {
   }
 }
 async function run(a, id, el) {
+  if (shortcutActions.has(a)) return createShortcut(a, id);
+  if (a === "requestStop") return requestStop(advanced ? app(id)?.pilot : id);
+  if (a === "confirmStop") return confirmStop(id);
   if (a === "desktopSettings") return desktopSettings();
   if (a === "advanced" || a === "simple") return changeMode(a === "advanced");
   if (!advanced && a !== "close") return homeAction(a, id);
@@ -1266,7 +1282,7 @@ async function run(a, id, el) {
       break;
     case "open": {
       const item = app(id);
-      if (!item || actionFor(item)[0] !== "open" || launching.has(item.pilot || id)) return;
+      if (!item || actionFor(item)[0] !== "open" || launching.has(item.pilot || id) || stopping.has(item.pilot)) return;
       const key = item.pilot || id;
       launching.add(key);
       try {

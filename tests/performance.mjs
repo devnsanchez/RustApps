@@ -51,9 +51,13 @@ try {
         library();
       },40);
       const queries = ["e", "ed", "edit", "editeur", "editeur 1", "editeur 12", "editeur 1", ""];
+      const filters = T.querySelector(".filters");
+      let rebuiltFilters = 0;
       const refineMs = measure(i => {
+        const before = T.querySelector(".filters");
         search = queries[i % queries.length];
         library();
+        if (i>=8 && before !== T.querySelector(".filters")) rebuiltFilters++;
       },80);
       const replaceMs = measure(i => {
         search = i%2 ? "studio 0" : "studio 1";
@@ -61,7 +65,8 @@ try {
       },40);
       search = "";
       library();
-      cases.push({count, renderMs, refineMs, replaceMs, rows:B.querySelectorAll(".item").length, first:B.querySelector(".name")?.textContent});
+      if (!filters) throw Error("Missing filters");
+      cases.push({count, renderMs, refineMs, replaceMs, rebuiltFilters, rows:B.querySelectorAll(".item").length, first:B.querySelector(".name")?.textContent});
     }
     return {home,cases};
   });
@@ -128,7 +133,7 @@ try {
     window.ipc.postMessage = message => {
       const {action,n} = JSON.parse(message);
       if (action !== "suite.identity") throw Error(action);
-      window.receive(n,null,{schema:2,apps:suite.map(([id,name]) =>
+      window.receive(n,null,{schema:2,apps:publishedSuite.map(([id,name]) =>
         ({id,name:id==="luma" ? "Outil renommé" : name,icon}))});
     };
     loaded = true;
@@ -149,6 +154,7 @@ try {
   if (ui === "ui") assert.ok(reused, "Unchanged rows should survive a search");
   assert.deepEqual(errors, []);
   for (const result of results.cases) {
+    if (ui === "ui") assert.equal(result.rebuiltFilters,0);
     assert.equal(result.rows,65);
     assert.equal(result.first,"Éditeur 0");
   }

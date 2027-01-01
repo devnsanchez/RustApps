@@ -16,6 +16,12 @@ RustApps brings ten Windows apps into one library. See which ones are installed,
 2. Before opening the installer, run `Get-FileHash -Algorithm SHA256 -LiteralPath 'path-to-your-downloaded-msi'` in PowerShell, replacing the example path with the file you saved. Compare all 64 characters with the published SHA-256 digest. Stop if the digest is missing, differs or Windows raises an alert.
 3. Run the verified MSI and open RustApps from the Start menu. Review the [two demos](https://devnsanchez.github.io/RustApps/en/#demos) to find installed apps and check for updates.
 
+## Close an app or create a shortcut
+
+Choose **Arrêter** on a running app and confirm after saving your work. RustPilot checks the session and requests a normal exit. Finish captures and close RustRecord from its notification area icon.
+
+Open **… → Raccourcis Windows** to create a desktop shortcut. For taskbar or Start pins, right-click the selected shortcut in File Explorer and choose the matching Windows command. The Start option also adds a shortcut to the list of programs. The same choices appear in the advanced details view for supported apps.
+
 ## Read the update queue
 
 1. In **Mes applications** (My apps), choose **Ouvertes** (Open) to see which sessions are running.

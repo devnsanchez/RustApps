@@ -43,10 +43,11 @@ try {
       if (action==="home.local") return window.receive(n,null,{apps:items,pilotAvailable:true,theme:"dark",locked:{aurora:true}});
       if (action==="suite.identity") return window.receive(n,null,null);
       if (action==="suite.status") return window.receive(n,null,items.map(a=>({
-        app:a.id, installed:a.installed, running:["sillage","rustapps"].includes(a.id), online:a.id==="luma"
+        app:a.id, installed:a.installed, running:["sillage","rustapps"].includes(a.id), online:a.id==="luma",
+        session:a.id==="sillage" ? 987 : undefined
       })));
       if (action==="suite.start") {
-        window.finishLaunch = () => window.receive(n,null,{app:args.id,running:!window.startFailed});
+        window.finishLaunch = () => window.receive(n,null,{app:args.id,running:!window.startFailed, session:543});
         return;
       }
       if (action==="home.check") {
@@ -61,6 +62,9 @@ try {
         return window.receive(n,null,{installed:false});
       }
       const response = {
+        "suite.stop":{app:args.id,running:false},
+        "suite.shortcut":{created:true, message:"Raccourci prêt"},
+        "apps.shortcut":{created:false, message:"Raccourci déjà présent"},
         snapshot:{apps:[{id:"system",name:"Autre logiciel Windows",installed:true,launchable:true,version:"2.0.1"}],settings:{theme:"light"},checked:now,scanned:now},
         "apps.open":{pid:12345},
         "connectors.status":[],"alternatives.list":[],"settings.save":{},
@@ -140,7 +144,32 @@ try {
   assert.equal(await count(control("luma","homeStart")),0);
   await run("homeFilter","running");
   assert.equal(await count(".home-card"),3);
+  assert.equal(await count(control("luma","requestStop")),1);
+  await run("requestStop","sillage");
+  assert.match(await text("#modal"),/formulaires.*fenêtres privées/);
+  await run("close");
+  await run("confirmStop","sillage");
+  await run("requestStop","luma");
+  await run("confirmStop","sillage");
+  assert.equal(await page.evaluate(()=>log.filter(v=>v.action==="suite.stop").length),0);
+  await run("confirmStop","luma");
+  await run("confirmStop","luma");
+  assert.deepEqual(await page.evaluate(()=>log.filter(v=>v.action==="suite.stop").map(v=>v.args)),[{id:"luma",session:543,confirm:true}]);
+  assert.equal(await count(".home-card"),2);
   await run("homeFilter","all");
+  assert.equal(await count(control("luma","homeStart")),1);
+  await run("homeManage","aurora");
+  assert.equal(await count(".shortcut-options"),0);
+  await run("close");
+  for (const action of ["shortcutDesktop","shortcutTaskbar","shortcutStart"]) {
+    await run("homeManage","sillage");
+    assert.equal(await count("#modal .shortcut-options button"),3);
+    await run(action,"sillage");
+    if (action !== "shortcutDesktop") assert.match(await text("#modal"),/Terminer l’épinglage/);
+    await run("close");
+  }
+  assert.deepEqual(await page.evaluate(()=>log.filter(v=>v.action==="suite.shortcut").map(v=>v.args)),
+    ["desktop","taskbar","start"].map(destination=>({id:"sillage",destination})));
   const failure = await page.evaluate(async()=>{
     window.startFailed = true;
     const pending = run("homeStart","rustmeeter");
@@ -229,6 +258,11 @@ try {
   assert.equal(await count(".item"),1);
   assert.equal(await text('.item [data-act="open"]'),"Lancer");
   await run("open","system");
+  await run("detail","system");
+  assert.equal(await count(".shortcut-options button"),3);
+  await run("shortcutDesktop","system");
+  await run("close");
+  assert.deepEqual(await page.evaluate(()=>log.filter(v=>v.action==="apps.shortcut").map(v=>v.args)),[{id:"system",destination:"desktop"}]);
   assert.deepEqual(await page.evaluate(()=>log.filter(v=>v.action==="apps.open").map(v=>v.args)),[{id:"system"}]);
   // Change synthetic data directly. No simulated keys or pointing device.
   const checks=await page.evaluate(()=>{

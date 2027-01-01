@@ -103,8 +103,14 @@ fn status(app: &str) -> Reply {
     let exe = path(app)?;
     let actions = catalog(app)?.as_array().unwrap().len();
     if app == "rustify" {
+        let running = client::running(&exe)?;
+        let pid = if running {
+            client::unique_pid(&exe)?
+        } else {
+            None
+        };
         return Ok(
-            json!({"app":app, "installed":exe.is_file(), "running":client::running(&exe)?,
+            json!({"app":app, "installed":exe.is_file(), "running":running, "pid":pid,
                          "online":false, "actions":actions, "mode":"process"}),
         );
     }
@@ -399,6 +405,7 @@ fn cli(args: &[String]) -> Reply {
         [a, b] if a == "status" => status(b),
         [a, b] if a == "rustify" && b == "state" => status(a),
         [a, b] if a == "start" => start(b, false),
+        [a, b, pid, confirm] if a == "stop" && confirm == "--confirm" => updates::stop(b, pid),
         [a, b, mode] if a == "start" && mode == "--autostart" => start(b, true),
         [a, b] if a == "list" => catalog(b),
         [a, b, c] if a == "help" || a == "list" => schema(b, c),
@@ -411,7 +418,7 @@ fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.is_empty() || matches!(args[0].as_str(), "--help" | "-h" | "help") && args.len() == 1 {
         println!(
-            "RustPilot — RustMeeter, RustFlix, RustChrome, RustSynapse, RustSteam, RustApps, RustCord, RustCore Chroma, RustIfy et RustRecord\n  rustpilot status [appli | --suite]\n  rustpilot start <appli>\n  rustpilot start rustmeeter --autostart\n  rustpilot list <appli> [action]\n  rustpilot update <appli> [--check | --install-closed]\n  rustpilot <appli> <action> [nom=valeur ... | JSON | -]\n  rustpilot rustmeeter mix.get\n  rustpilot rustmeeter mix.set input=1 mute=true\n  rustpilot mcp [--full]\nIdentifiants : {}\nCLI uniquement : {}",
+            "RustPilot — RustMeeter, RustFlix, RustChrome, RustSynapse, RustSteam, RustApps, RustCord, RustCore Chroma, RustIfy et RustRecord\n  rustpilot status [appli | --suite]\n  rustpilot start <appli>\n  rustpilot start rustmeeter --autostart\n  rustpilot stop <appli> <PID> --confirm (enregistrez votre travail avant de confirmer)\n  rustpilot list <appli> [action]\n  rustpilot update <appli> [--check | --install-closed]\n  rustpilot <appli> <action> [nom=valeur ... | JSON | -]\n  rustpilot rustmeeter mix.get\n  rustpilot rustmeeter mix.set input=1 mute=true\n  rustpilot mcp [--full]\nIdentifiants : {}\nCLI uniquement : {}",
             APPS.join(", "),
             CLI_ONLY.join(", ")
         );

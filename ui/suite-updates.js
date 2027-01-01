@@ -25,6 +25,8 @@ window.suiteBatch = (() => {
     warning = "";
   let timer,
     generation = 0,
+    waitingDelay = 1400,
+    missedPolls = 0,
     lastChange = "";
 
   function rows() {
@@ -291,6 +293,8 @@ window.suiteBatch = (() => {
     const token = ++generation;
     clearTimeout(timer);
     if (!poll) {
+      missedPolls = 0;
+      waitingDelay = 1400;
       busy = true;
       warning = "";
       if (action === "suite.scan")
@@ -319,8 +323,16 @@ window.suiteBatch = (() => {
           r.id === args.id ? { ...r, message: "Assistant RustPilot ouvert." } : r,
         );
       } else snapshot = normalize(data);
+      if (poll) {
+        missedPolls = 0;
+        const onlyWaiting = snapshot.every(r => !active(r) || r.state === "waiting");
+        waitingDelay = onlyWaiting && JSON.stringify(snapshot) === JSON.stringify(previous)
+          ? Math.min(8000, waitingDelay * 2) : 1400;
+      }
     } catch (error) {
       if (token !== generation) return;
+      // Retry the local receipt only. Never replay a submission, install or scan.
+      if (poll && ++missedPolls <= 2) return;
       warning = error?.message || "Impossible de vérifier les mises à jour.";
       if (action === "suite.scan") {
         snapshot = suite.map(
@@ -337,7 +349,7 @@ window.suiteBatch = (() => {
       if (token === generation) {
         busy = false;
         if (snapshot.some(active)) {
-          const interval = snapshot.some((r) => r.state === "downloading") ? 650 : 1400;
+          const interval = missedPolls ? 1400 : snapshot.some((r) => r.state === "downloading") ? 650 : waitingDelay;
           timer = setTimeout(() => request("suite.progress"), interval);
         }
         render();

@@ -1210,7 +1210,7 @@ def call_pilot(key, action, *options, expected_pid=None):
 FILE_EXIT = {"rustapps", "chroma", "dorion", "rustify"}
 
 
-def request_exit(key, info, cancel):
+def request_exit(key, info, cancel, *, expires=None):
     """Le canal de chaque application conserve le dernier mot sur sa fermeture."""
     pid = close_pid(key, info)
     if not pid or cancel.is_set():
@@ -1256,8 +1256,74 @@ def request_exit(key, info, cancel):
     live = status(key)
     if not live.get("online") or close_pid(key, live) != pid or cancel.is_set():
         return False
+    require(expires is None or time.monotonic() < expires, "Confirmation expirée. Réessayez.")
     call_pilot(key, *command, expected_pid=pid)
     return True
+
+
+def stop_browser(pid, expires):
+    """Only for an explicit stop. An update must always wait for manual browser exit."""
+    state = call_pilot("sillage", "state")
+    windows = call_pilot("sillage", "windows.list")
+    require(isinstance(windows, list) and windows and all(
+        isinstance(window, dict) and type(window.get("count")) is int and window["count"] > 0
+        for window in windows), "Aucune fenêtre normale disponible. Vérifiez RustChrome.")
+    count = sum(window["count"] for window in windows)
+    live = status("sillage")
+    require(live.get("online") and close_pid("sillage", live) == pid
+            and type(state.get("tabs")) is int and count == state["tabs"],
+            "La session ou les onglets ont changé. Vérifiez RustChrome.")
+    # The extension also checks the count and sync state, and excludes private windows.
+    require(time.monotonic() < expires, "Confirmation expirée. Réessayez.")
+    call_pilot("sillage", "app.quit", f"tabs={count}", "confirm=true", expected_pid=pid)
+
+
+def stop_session(key, pid):
+    """One bounded, interactive request. Never install, retry a quit or reopen."""
+    require(key in APPS and key not in ("rustapps", "rustrecord") and type(pid) is int
+            and 0 < pid <= 0xffffffff, "Fermeture non prise en charge.")
+    require(BATCH_ENV not in os.environ and not os.environ.get("RUSTPILOT_UPDATE_STARTUP")
+            and not os.environ.get("RUSTPILOT_CLOSED_ONLY"), "Demande non compatible.")
+    expires = time.monotonic() + 15
+    with locked(key, "after-exit.lock"), locked(key):
+        live = status(key)
+        if not live["running"]:
+            return dict(app=key, running=False, alreadyStopped=True)
+        require(live["installed"] and live.get("main_running") is True
+                and not live.get("companion_running") and close_pid(key, live) == pid,
+                "La session a changé ou un partage est actif. Fermeture annulée.")
+        note = {
+            "aurora": "Terminez vos jeux, transferts et sauvegardes dans RustSteam.",
+            "luma": "Terminez la lecture, les modifications et les transferts dans RustFlix.",
+            "rustmeeter": "Arrêtez le mix et enregistrez vos modifications dans RustMeeter.",
+            "rustsynapse": "Terminez vos modifications et fermez l’aperçu dans RustSynapse.",
+            "dorion": "Terminez votre appel ou partage, puis quittez RustCord.",
+            "rustify": "Terminez votre écoute puis quittez RustIfy.",
+            "chroma": "Terminez les opérations matérielles puis quittez RustCore Chroma.",
+            "sillage": "Vérifiez les fenêtres et les enregistrements en attente dans RustChrome.",
+        }[key]
+        marker = None
+        try:
+            require(time.monotonic() < expires, "Confirmation expirée. Réessayez.")
+            if key == "sillage":
+                require(live.get("online"), note)
+                stop_browser(pid, expires)
+            else:
+                require(request_exit(key, live, threading.Event(), expires=expires), note)
+                if key in FILE_EXIT:
+                    marker = CACHE / key / f"close-{pid}.json"
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                time.sleep(0.35 if marker is not None else 0.2)
+                after = status(key)
+                if not after["running"]:
+                    return dict(app=key, running=False, alreadyStopped=False)
+                require(close_pid(key, after) in (0, pid), "Une autre session est ouverte.")
+            raise RuntimeError(f"Fermeture non confirmée. {note}")
+        finally:
+            if marker is not None:
+                plain(marker)
+                marker.unlink(missing_ok=True)
 
 
 def waiting_note(key, info, eligible, requested, delayed=False):
@@ -2024,6 +2090,10 @@ def verify_official_only(key):
 
 
 def main():
+    if len(sys.argv) == 4 and sys.argv[2] == "--stop-confirmed":
+        require(re.fullmatch(r"[1-9][0-9]{0,9}", sys.argv[3]), "Session de fermeture invalide.")
+        print(json.dumps(stop_session(sys.argv[1], int(sys.argv[3]))))
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "--verify-official-only":
         print(json.dumps(verify_official_only(sys.argv[2])))
         return

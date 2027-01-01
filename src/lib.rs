@@ -17,7 +17,9 @@ mod personal;
 mod pilot;
 pub mod protocol;
 mod shelf;
+mod shortcuts;
 mod sources;
+mod stop;
 mod suite_batch;
 mod suite_identity;
 pub use suite_batch::watch_release;
@@ -384,6 +386,9 @@ pub fn dispatch(root: &Path, cmd: &str, p: &Value, ui: bool) -> Result<Value> {
             | "schedule.set"
             | "apps.open"
             | "suite.start"
+            | "suite.stop"
+            | "suite.shortcut"
+            | "apps.shortcut"
             | "suite.original"
             | "alternative.ignore"
             | "developer.build"
@@ -576,6 +581,9 @@ fn execute(root: &Path, db: &Db, cmd: &str, p: &Value, ui: bool) -> Result<Value
             Ok(v)
         }
         "history.list" => db.history(),
+        // Include CLI-only sessions in the library without advertising them
+        // as MCP connectors or changing the public protocol.
+        "connectors.status" if ui => pilot::launch_command(&["status", "--suite"]),
         "connectors.list" | "connectors.status" => pilot::status(),
         "capabilities.list" => pilot::catalog(required(p, "app")?),
         "connectors.read" | "connectors.write" => pilot::invoke(db, p, cmd == "connectors.write"),
@@ -609,6 +617,14 @@ fn execute(root: &Path, db: &Db, cmd: &str, p: &Value, ui: bool) -> Result<Value
         "winrust.github" if ui => pilot::open_winrust_repository(),
         "winrust.check" if ui => winrust::card(db, true),
         "suite.start" if ui => launch::start(db, id),
+        "suite.stop" if ui => {
+            ensure!(p["confirm"] == true, "Confirmez la fermeture.");
+            stop::stop(db, id, &p["session"])
+        }
+        "suite.shortcut" if ui => shortcuts::suite(root, db, id, required(p, "destination")?),
+        "apps.shortcut" if ui => {
+            shortcuts::app(root, db, &find(root, db, id)?, required(p, "destination")?)
+        }
         "apps.open" if ui => launch::open(db, &find(root, db, id)?),
         "system.settings" if ui => {
             hidden(Path::new("explorer.exe"))

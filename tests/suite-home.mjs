@@ -232,6 +232,51 @@ test("l’application inclut le panneau avant l’accueil et réserve le lot à 
   assert.match(source("../src/lib.rs"),/"suite\.batch"\s*\|\s*"suite\.progress" if ui/);
 });
 
+test("arrêt explicite lié à la session, annulation et refus sans fermeture forcée", async () => {
+  const home = source("home.js");
+  const requests = [];
+  const item = {id:"luma", name:"RustFlix", installed:true, live:{running:true,session:13}};
+  const modal = {open:false,close(){this.open=false;}};
+  const ctx = {
+    item, window:{addEventListener(){}}, M:modal, e:String, btn:(k,t)=>k+t, toast(){},
+    suite:[["luma","RustFlix"],["rustapps","RustApps"],["rustrecord","RustRecord"]],
+    show(title,html){modal.open=true; modal.firstElementChild={title,html};},
+    async call(key,args) {
+      requests.push([key,args?.session]);
+      if (key==="suite.status") return [{app:"luma",installed:true,running:true,session:14}];
+      if (key==="suite.stop") {
+        assert.equal(args.confirm,true);
+        throw Error("Lecture en cours");
+      }
+      assert.fail(key);
+    },
+  };
+  runInNewContext(home.slice(0,home.indexOf('by("modeAdvanced").insertAdjacentHTML')) +
+    "\ndrawHome=()=>{}; collection=[item];homeReady=true;this.allowed=()=>stopAllowed(item.id);",ctx);
+  for (const blocked of [{locked:true},{pilotMissing:true},{batch:{state:"installing"}}]) {
+    Object.assign(item,blocked);
+    assert.equal(ctx.allowed(),false);
+    await ctx.requestStop(item.id);
+    assert.equal(modal.open,false);
+    for (const k of Object.keys(blocked)) delete item[k];
+  }
+  await ctx.syncRunning(true);
+  assert.equal(item.live.session,14);
+  await ctx.requestStop(item.id);
+  modal.close();
+  await ctx.confirmStop(item.id);
+  assert.equal(requests.length,1);
+  await ctx.requestStop(item.id);
+  await assert.rejects(ctx.confirmStop(item.id),/Lecture en cours/);
+  assert.equal(item.live.running,true);
+  await ctx.confirmStop(item.id);
+  item.id="rustrecord";
+  await ctx.requestStop(item.id);
+  assert.match(modal.firstElementChild.html,/sauvegardez votre replay/);
+  await ctx.confirmStop(item.id);
+  assert.deepEqual(requests,[["suite.status",undefined],["suite.stop",14]]);
+});
+
 test("une première installation passe par RustPilot, la proposition de retrait reste facultative", async () => {
   const ui = source("app.js");
   const suite = ui.slice(ui.indexOf("const suite = ["), ui.indexOf("function suiteUpdates()"));

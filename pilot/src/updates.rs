@@ -11,18 +11,30 @@ pub fn protocol(url: &str) -> Result<&'static str, String> {
 }
 
 pub fn launch(app: &str, check: bool) -> Reply {
-    run_update(app, check, false, false)
+    run_worker(app, if check { Mode::Check } else { Mode::Offer })
 }
 
 pub fn install_closed(app: &str) -> Reply {
-    run_update(app, true, true, false)
+    run_worker(app, Mode::InstallClosed)
 }
 
 pub fn original(app: &str) -> Reply {
     if !matches!(app, "aurora" | "dorion" | "rustify") {
         return Err("Aucun logiciel associé.".into());
     }
-    run_update(app, true, false, true)
+    run_worker(app, Mode::Original)
+}
+
+pub fn stop(app: &str, pid: &str) -> Reply {
+    if matches!(app, "rustapps" | "rustrecord") {
+        return Err("Utilisez Quitter dans cette application.".into());
+    }
+    let pid = pid
+        .parse::<u32>()
+        .ok()
+        .filter(|v| *v != 0 && v.to_string() == pid)
+        .ok_or("Session de fermeture invalide.")?;
+    run_worker(app, Mode::Stop(pid))
 }
 
 fn development_command(script: &str, check: bool) -> Result<Command, String> {
@@ -69,7 +81,15 @@ pub fn local_rustapps_msi(mode: &str, msi: &str, sha: &str, confirm: Option<&str
     read_reply(&mut cmd)
 }
 
-fn run_update(app: &str, check: bool, install: bool, original: bool) -> Reply {
+enum Mode {
+    Offer,
+    Check,
+    InstallClosed,
+    Original,
+    Stop(u32),
+}
+
+fn run_worker(app: &str, mode: Mode) -> Reply {
     if !CLI_ONLY.contains(&app) && !APPS.contains(&app) {
         return Err("Application de mise à jour inconnue.".into());
     }
@@ -79,7 +99,7 @@ fn run_update(app: &str, check: bool, install: bool, original: bool) -> Reply {
         // Keep the installed MSI payload free while updating the library itself.
         // Never start a stale copy or use an executable from a search path.
         let mut path = worker.clone();
-        if app == "rustapps" && (!check || install) {
+        if app == "rustapps" && matches!(mode, Mode::Offer | Mode::InstallClosed) {
             let folder = std::env::temp_dir().join(format!(
                 "RustApps-Update-{}-{}",
                 std::process::id(),
@@ -96,18 +116,15 @@ fn run_update(app: &str, check: bool, install: bool, original: bool) -> Reply {
         command.current_dir(std::env::temp_dir());
         command
     } else {
-        development_command("updater.py", check)?
+        development_command("updater.py", !matches!(mode, Mode::Offer))?
     };
     cmd.arg(app).stdin(Stdio::null()).creation_flags(0x08000000);
-    if check {
-        let mode = if original {
-            "--original"
-        } else if install {
-            "--install-closed"
-        } else {
-            "--check"
-        };
-        return read_reply(cmd.arg(mode));
+    match mode {
+        Mode::Offer => (),
+        Mode::Original => return read_reply(cmd.arg("--original")),
+        Mode::InstallClosed => return read_reply(cmd.arg("--install-closed")),
+        Mode::Check => return read_reply(cmd.arg("--check")),
+        Mode::Stop(pid) => return read_reply(cmd.arg("--stop-confirmed").arg(pid.to_string())),
     }
     let mut child = cmd
         .stdout(Stdio::null())
@@ -124,6 +141,24 @@ fn run_update(app: &str, check: bool, install: bool, original: bool) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_requires_a_known_client_an_exact_pid_and_confirmation() {
+        for id in ["rustapps", "rustrecord", "../luma"] {
+            assert!(stop(id, "42").is_err());
+        }
+        for pid in ["0", "", "-1", "+1", "4294967296", "--check", "0042"] {
+            assert!(stop("luma", pid).is_err());
+        }
+        for command in [
+            vec!["stop", "luma", "42"],
+            vec!["stop", "luma", "42", "--check"],
+            vec!["update", "luma", "--stop-confirmed", "42"],
+        ] {
+            assert!(cli(&command.into_iter().map(String::from).collect::<Vec<_>>()).is_err());
+        }
+        assert!(protocol("rustpilot-update://sillage/?stop").is_err());
+    }
 
     #[test]
     fn only_known_preview_links() {

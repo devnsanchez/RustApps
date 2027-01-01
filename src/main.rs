@@ -356,6 +356,15 @@ fn run() -> Result<()> {
                     return;
                 }
                 let result = std::panic::catch_unwind(|| {
+                    if action == "desktop.quit" && live && msg["args"]["confirm"] == true {
+                        let job = rustapps::dispatch(&root, "jobs.get", &json!({}), true)?;
+                        anyhow::ensure!(
+                            job["running"] == false,
+                            "Terminez la mesure en cours avant de quitter."
+                        );
+                        let _ = proxy.send_event("exit".into());
+                        return Ok(Value::Null);
+                    }
                     if action.starts_with("desktop.") {
                         return desktop::preferences(
                             &root,

@@ -701,6 +701,10 @@ fn add_suggestions(app: &mut Value, catalog: &Value, products: &Value) {
     }
 }
 
+pub(crate) fn native_suite() -> Result<Vec<Value>> {
+    suite::discover(true)
+}
+
 /// Keep the simple view independent of the advanced catalogue and its cache.
 pub(crate) fn suite() -> Result<Vec<Value>> {
     let catalog: Value = serde_json::from_str(include_str!("../manifests/alternatives.json"))?;
@@ -714,7 +718,7 @@ pub(crate) fn suite() -> Result<Vec<Value>> {
         .cloned()
         .collect::<Vec<_>>();
     let products = suite::products(&Value::Array(names));
-    let mut apps = suite::discover(true)?;
+    let mut apps = native_suite()?;
     for app in &mut apps {
         add_suggestions(app, &catalog, &products);
     }

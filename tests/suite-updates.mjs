@@ -29,7 +29,7 @@ function fixture(products = suite) {
     changes = [],
     scheduled = new Set();
   const window = { dispatchEvent: (ev) => changes.push(ev.detail) };
-  let icons = 0;
+  let icons = 0, delay = 0;
   const host = () => ({
     innerHTML: "",
     isConnected: true,
@@ -65,7 +65,8 @@ function fixture(products = suite) {
         this.detail = data.detail;
       }
     },
-    setTimeout(fn) {
+    setTimeout(fn, ms) {
+      delay = ms;
       scheduled.add(fn);
       return fn;
     },
@@ -79,7 +80,7 @@ function fixture(products = suite) {
     scheduled.delete(fn);
     return fn();
   }
-  return { api: window.suiteBatch, host, calls, responses, scheduled, changes, D, tick, countIcons: () => icons };
+  return { api: window.suiteBatch, host, calls, responses, scheduled, changes, D, tick, delay: () => delay, countIcons: () => icons };
 }
 
 test("les trois dépôts renommés conservent leurs identifiants après actualisation", async () => {
@@ -218,6 +219,8 @@ test("un retour de progression tardif ne remplace pas la dernière sélection", 
       release = resolve;
     }),
     new Error("Hors ligne"),
+    new Error("Accès temporairement indisponible"),
+    new Error("Accès temporairement indisponible"),
     new Error("Arrêt"),
   );
   await api.mount(host());
@@ -232,8 +235,39 @@ test("un retour de progression tardif ne remplace pas la dernière sélection", 
   assert.equal(api.rows()[0].state, "waiting");
   assert.equal(api.rows()[2].state, "error");
   await tick();
+  await tick();
+  assert.equal(api.rows()[0].state, "waiting");
+  await tick();
   assert.equal(api.rows()[0].state, "error");
   assert.equal(scheduled.size, 0);
+});
+
+test("attente stable espacée, reprise du suivi sans deuxième installation", async () => {
+  const { api, host, calls, responses, tick, delay, scheduled } = fixture();
+  const working = state => available.map(r => r.state === "available" ? {...r, state} : r);
+  responses.push(available, working("waiting"));
+  await api.mount(host());
+  await api.updateAll();
+  let elapsed = 0, polls = 0;
+  while (elapsed + delay() <= 60000) {
+    elapsed += delay();
+    responses.push(working("waiting"));
+    await tick();
+    polls++;
+  }
+  assert.equal(polls, 9);
+  assert.equal(delay(), 8000);
+  responses.push(new Error("Échec temporaire"), working("downloading"), working("installing"), working("done"));
+  await tick();
+  assert.equal(api.rows()[0].state, "waiting");
+  assert.equal(delay(), 1400);
+  await tick();
+  assert.equal(delay(), 650);
+  await tick();
+  assert.equal(delay(), 1400);
+  await tick();
+  assert.equal(scheduled.size, 0);
+  assert.deepEqual(calls.map(([cmd]) => cmd).filter(c => c !== "suite.progress"), ["suite.scan","suite.batch"]);
 });
 
 test("RustRecord attend la fin de la capture sans lancer WinGet", () => {
