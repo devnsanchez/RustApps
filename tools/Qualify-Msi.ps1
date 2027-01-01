@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Banc manuel pour le seul brouillon non signé de RustApps 1.2.34.
+# Banc manuel pour le seul brouillon non signé de RustApps 1.2.35.
 # Aucun réglage de sécurité, aucune publication et aucun poste local.
 [CmdletBinding()]
 param()
@@ -22,13 +22,13 @@ $registry = 'HKCU:\Software\RustApps\Installer'
 if ((Test-Path -LiteralPath $installDir) -or (Test-Path -LiteralPath $profileDir) -or
     (Test-Path -LiteralPath $registry)) { throw 'Poste déjà utilisé.' }
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-if ($version -cne '1.2.34' -or $env:EXPECTED -in @(
+if ($version -cne '1.2.35' -or $env:EXPECTED -in @(
         '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
         'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
         'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
         '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
     )) { throw 'Version ou empreinte non admissible.' }
-$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.34-x64.msi'
+$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.35-x64.msi'
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
 $fresh = $env:BASELINE -ceq 'fresh'
 switch -CaseSensitive -Exact ($env:BASELINE) {
@@ -104,6 +104,10 @@ switch -CaseSensitive -Exact ($env:BASELINE) {
     '1.2.33' {
         $baselineHash = '1a00dd46f54aad34cd28ecc8c5ce94cc914f0a525b95d66f66e026caa71d1ef4'
         $baselineRevision = 'a17316beef35717bd3fbe0c9af3e7a5e9400117f'
+    }
+    '1.2.34' {
+        $baselineHash = '7160fc0c6c90cec55a354a5408f9d27ef5bc45cc77b9f1f15f21a958f8c6d3c8'
+        $baselineRevision = 'd0e43d36f18dfddce4ee67895dd616b8a544a1b9'
     }
     default { throw 'Version de départ inconnue.' }
 }
@@ -259,7 +263,7 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
         PilotNotices='RustPilot\Python-Tcl-Tk.txt'
     }
     $webview = 'RustPilot\MicrosoftEdgeWebview2Setup.exe'
-    if ($ExpectedVersion -in '1.2.14', '1.2.15', '1.2.20', '1.2.21', '1.2.22', '1.2.23', '1.2.24', '1.2.25', '1.2.26', '1.2.27', '1.2.28', '1.2.29', '1.2.30', '1.2.31', '1.2.32', '1.2.33', $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
+    if ($ExpectedVersion -in '1.2.14', '1.2.15', '1.2.20', '1.2.21', '1.2.22', '1.2.23', '1.2.24', '1.2.25', '1.2.26', '1.2.27', '1.2.28', '1.2.29', '1.2.30', '1.2.31', '1.2.32', '1.2.33', '1.2.34', $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
     else { $files.WebViewInstaller = $webview }
     $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
     try {
@@ -352,14 +356,14 @@ $packages = [ordered]@{
         sha256='ab35413ca8c00902b7f29c60b1a4fc174f3ccc524cede68f97d0fe72ed96940e'
     }
     rustsynapse = @{
-        baseline='1.2.1'; repo='RustSynapse'; version='1.1.0'; tag='windows-988fe3991b1dd649d7b26b817ed372cdcaa7b5a0'
-        asset='RustPilot-rustsynapse-1.1.0-windows-x64.msi'; size=5201920
-        sha256='a5687106ea0f8b030eb314975568a2cd288a81a4d71441d2de5af5160eddabde'
+        baseline='1.2.1'; repo='RustSynapse'; version='1.2.0'; tag='windows-a515c768d0b427a8e0453151ea6beebb74c1f19f'
+        asset='RustPilot-rustsynapse-1.2.0-windows-x64.msi'; size=5242880
+        sha256='1349c4e6bba10371145514d56887cdfab66fb7a4b523a3ccac29061f4fdbfb18'
     }
     luma = @{
-        baseline='1.2.9'; repo='RustFlix'; version='1.5.0'; tag='windows-cf66094c71eba7bfc8199d7780ef84e7dd1cb984'
-        asset='RustPilot-luma-1.5.0-windows-x64.msi'; size=50044928
-        sha256='77b4031327b87edbe919903b321d2f2c02aac9ac2d6ae574f1f133289c0a009d'
+        baseline='1.2.9'; repo='RustFlix'; version='1.5.1'; tag='windows-f167048e0e72640d79bc8b4166e5569c06cf0322'
+        asset='RustPilot-luma-1.5.1-windows-x64.msi'; size=50053120
+        sha256='33a825a50f88204bdbcfa3e534d759912a05ddd1d16659bc6df6db38c0d1e8e3'
     }
     chroma = @{
         baseline='1.2.14'; repo='RustCore-Chroma'; version='1.1.0'; tag='windows-e9082eff47b88bedd2907881617500a4a65c8e96'
@@ -400,6 +404,8 @@ try {
     $verifiedCount = 0
     foreach ($id in $packages.Keys) {
         $verify = $packages[$id].baseline -ceq $env:BASELINE
+        if ($id -ceq 'luma' -and $env:BASELINE -ceq '1.2.34') { $verify = $true }
+        if ($id -ceq 'rustsynapse' -and $env:BASELINE -ceq '1.2.34') { $verify = $true }
         if ($id -ceq 'sillage' -and $env:BASELINE -ceq '1.2.33') { $verify = $true }
         if ($id -ceq 'rustrecord' -and $env:BASELINE -ceq '1.2.33') { $verify = $true }
         if ($id -ceq 'luma' -and $env:BASELINE -ceq '1.2.32') { $verify = $true }

@@ -1409,9 +1409,9 @@ OFFICIAL_INSTALLERS = {
         "RustPilot-dorion-7.1.14-windows-x64-setup.exe", 5258285,
         "aa86a461557cb37762d61c661f5a088a42373403811a608c3c7b075b0c19bd55"),
     "luma": OfficialInstaller(
-        "RustFlix", "windows-cf66094c71eba7bfc8199d7780ef84e7dd1cb984", "1.5.0",
-        "RustPilot-luma-1.5.0-windows-x64.msi", 50044928,
-        "77b4031327b87edbe919903b321d2f2c02aac9ac2d6ae574f1f133289c0a009d"),
+        "RustFlix", "windows-f167048e0e72640d79bc8b4166e5569c06cf0322", "1.5.1",
+        "RustPilot-luma-1.5.1-windows-x64.msi", 50053120,
+        "33a825a50f88204bdbcfa3e534d759912a05ddd1d16659bc6df6db38c0d1e8e3"),
     "rustmeeter": OfficialInstaller(
         "RustMeeter", "v1.1.0", "1.1.0",
         "RustMeeter-1.1.0-windows-x64-setup.exe", 2791499,
@@ -1421,9 +1421,9 @@ OFFICIAL_INSTALLERS = {
         "RustPilot-chroma-1.0.0-windows-x64.msi", 2019328,
         "3a38451719788c7ce87eb6178f2ccb818c91144e6c46b5380b2f90a794995935"),
     "rustsynapse": OfficialInstaller(
-        "RustSynapse", "windows-988fe3991b1dd649d7b26b817ed372cdcaa7b5a0", "1.1.0",
-        "RustPilot-rustsynapse-1.1.0-windows-x64.msi", 5201920,
-        "a5687106ea0f8b030eb314975568a2cd288a81a4d71441d2de5af5160eddabde"),
+        "RustSynapse", "windows-a515c768d0b427a8e0453151ea6beebb74c1f19f", "1.2.0",
+        "RustPilot-rustsynapse-1.2.0-windows-x64.msi", 5242880,
+        "1349c4e6bba10371145514d56887cdfab66fb7a4b523a3ccac29061f4fdbfb18"),
     "sillage": OfficialInstaller(
         "RustChrome", "windows-bee1e64559d5d85072648b4c9bcb1a9cd101275a", "1.0.6",
         "RustChrome-Setup-1.0.6-x64.exe", 458246717,
