@@ -17,6 +17,23 @@ function Get-RustAppsBaseline1236 {
     }
 }
 
+function Get-RustAppsBaseline1237 {
+    return @{
+        Revision = 'a6e489e98edb03734175193f9d1a974c61b8fdc3'
+        Bytes = 19980288
+        Sha256 = 'b3327e15f8d86857d97c92431428d312ffbc18a078866f5031cbd761189ad3e8'
+        Files = @{
+            'RustApps.exe' = '29B44A7FE78786680A49EAB8B0CF70A40AA611BBAD16F2B9FDE2F03971F02D2B'
+            'rustapps-cli.exe' = '164408F94BB89132FA10CC9CF7A9FEC8443D61631A76CB3FC7A2507831FAD5D4'
+            'self-update.ps1' = 'C3AD165E3B2D47D3A23E68F545A2908C0F38D7EAAA5988AAB193FFFDDAD5259E'
+            'RustPilot\rustpilot.exe' = '2F9E7561785C0F877D24D83202D21538A994A7E2A37A2C9F57BF427A26C1186F'
+            'RustPilot\RustApps-Update.exe' = '77F51E88B2EB9C653AA8E1496A491A6B98AAA30306E6FBB9D7F475E1DFD91A25'
+            'RustPilot\Python-Tcl-Tk.txt' = '395C3A0314F33B28BA829883E983A7E93BC51B7DA5C5F54E1981C805F186943D'
+            'RustPilot\LICENSE.txt' = '3253A1DEA1519523C1FDABCD1D1DA5C9FD4527D9BA44FB9B7761BBCB4E52272D'
+        }
+    }
+}
+
 function Assert-RustAppsUpgradeFiles([string]$Directory, [hashtable]$Hashes) {
     $files = (Get-RustAppsBaseline1236).Files.Keys
     foreach ($folder in $Directory, (Join-Path $Directory 'RustPilot')) {

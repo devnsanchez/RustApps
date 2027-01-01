@@ -251,13 +251,31 @@ Assert-Rejected { Get-ReleaseProtection $destination }
 $resource = "file:_$Msi"
 Assert-Rejected { Get-ReleaseProtection }
 $Update = $true
-$Version = '1.2.38'
+$Version = '1.2.39'
 function Get-AuthenticodeSignature { throw 'New versions require the signed path.' }
 if (Get-ApprovedUnsignedRevision) { throw 'Invalid exception.' }
-$Version = '1.2.37'
+$Version = '1.2.38'
 function Get-AuthenticodeSignature { [pscustomobject]@{ Status = 'NotSigned' } }
-function Get-ItemPropertyValue { '1.2.37' }
+function Get-ItemPropertyValue { '1.2.38' }
 Assert-Rejected { Get-ApprovedUnsignedRevision }
+# N'utiliser que les empreintes simulées du script installé. Interrompre
+# l'essai avant tout accès au registre en ligne du MSI.
+& {
+    function Get-ItemPropertyValue { '1.2.37' }
+    function Get-ReleasePath([string]$Path) {
+        if ($Path.EndsWith('self-update.ps1')) { return $Path }
+        throw 'script checked'
+    }
+    function Get-FileHash { [pscustomobject]@{ Hash=$scriptHash } }
+    $scriptHash = 'fb0e98da0298d8e82f3cccd437a272a86879c62aa25a61750a64e8d2f5dee4b6'
+    try { Get-ApprovedUnsignedRevision; throw 'Missing refusal' } catch {
+        if ($_.Exception.Message -notlike 'Script de d*part non reconnu.') { throw }
+    }
+    $scriptHash = 'c3ad165e3b2d47d3a23e68f545a2908c0f38d7eaaa5988aab193fffddad5259e'
+    try { Get-ApprovedUnsignedRevision; throw 'Missing check' } catch {
+        if ($_.Exception.Message -ne 'script checked') { throw }
+    }
+}
 $Update = $false
 $payload = @{DesktopExe='desktop.exe';CliExe='cli.exe';PilotExe='pilot.exe';PilotWorker='worker.exe';UpdateScript='test.ps1'}
 $names = @{}
@@ -527,10 +545,10 @@ Write-Output 'verified'
         self.install.assert_not_called()
         self.wait.assert_not_called()
 
-    def test_unsigned_transition_ends_at_37_and_excludes_suspended_releases(self):
+    def test_unsigned_transition_ends_at_38_and_excludes_suspended_releases(self):
         revision = "a" * 40
         tag = "windows-" + revision
-        for minor in (32, 33, 34, 35, 36, 37, 38, 99):
+        for minor in (32, 33, 34, 35, 36, 37, 38, 39, 99):
             with self.subTest(minor=minor):
                 version = f"1.2.{minor}"
                 asset = f"RustApps-{version}-x64.msi"
@@ -539,7 +557,7 @@ Write-Output 'verified'
                 plan = dict(self.plan, version=version, repo="RustApps", commit=revision, tag=tag, asset=asset,
                             url=f"https://github.com/devnsanchez/RustApps/releases/download/{tag}/{asset}")
                 proof = dict(ApprovedRevision=revision, Authenticode="NotSigned")
-                self.assertEqual(bool(u.approved_unsigned_update(plan, path, proof, None)), minor in (32, 35, 36, 37))
+                self.assertEqual(bool(u.approved_unsigned_update(plan, path, proof, None)), minor in (32, 35, 36, 37, 38))
                 plan["sha256"] = u.WITHDRAWN_RUSTAPPS["1.2.34"]
                 self.assertFalse(u.approved_unsigned_update(plan, path, proof, None))
 

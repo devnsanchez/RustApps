@@ -83,6 +83,14 @@ class UpdateExitTests(unittest.TestCase):
                 for invocation in api.call_args_list:
                     self.assertIn(invocation.args[1], ("state", "downloads.list", "preview.status", "windows.list"))
 
+    def test_rustflix_playback_keeps_the_session_busy_while_browsing(self):
+        for screen in ("library", "settings"):
+            state = dict(screen=screen, busy=False, editing=False, loading=False, playing="Rivages")
+            with self.subTest(screen=screen), patch.object(u, "call_pilot", return_value=state) as api:
+                self.assertFalse(u.request_exit("luma", self.info, self.cancel))
+                api.assert_called_once_with("luma", "state")
+        self.run.assert_not_called()
+
     def test_quit_binds_the_final_ipc_request_to_the_original_pid(self):
         self.run.side_effect = [None, json.dumps(dict(running=False, dirty=False, audio_pending=False)), None, "{}"]
         self.assertTrue(u.request_exit("rustmeeter", self.info, self.cancel))

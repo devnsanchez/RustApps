@@ -958,7 +958,7 @@ def approved_unsigned_update(plan, path, proof, previous):
     version = plan["version"]
     name = f"RustApps-{version}-x64.msi"
     tag = f"windows-{revision}"
-    return (re.fullmatch(r"1\.2\.(?:1[5-9]|2[0-9]|3[0-7])", version)
+    return (re.fullmatch(r"1\.2\.(?:1[5-9]|2[0-9]|3[0-8])", version)
             and version not in WITHDRAWN_RUSTAPPS
             and plan.get("sha256") not in WITHDRAWN_RUSTAPPS.values()
             and isinstance(revision, str) and re.fullmatch(r"[a-f0-9]{40}", revision)
@@ -1514,9 +1514,9 @@ OFFICIAL_INSTALLERS = {
         "RustPilot-dorion-7.1.14-windows-x64-setup.exe", 5258285,
         "aa86a461557cb37762d61c661f5a088a42373403811a608c3c7b075b0c19bd55"),
     "luma": OfficialInstaller(
-        "RustFlix", "windows-4bea4aad05bbaf50d38ad1d487ee19aa5d874737", "1.6.1",
-        "RustPilot-luma-1.6.1-windows-x64.msi", 50098176,
-        "3f844b5b61080b30d8e92ec6d5c86f84fbbbeac19b617a37d90a9d6879fb7ce7"),
+        "RustFlix", "windows-6b3f34eae52b0cd6111e394cc3c584e0a924cb51", "1.7.0",
+        "RustPilot-luma-1.7.0-windows-x64.msi", 50102272,
+        "8db9ba8c0aa39c80246831d713b6e822431793135e9c137d04d1197ed19ad041"),
     "rustmeeter": OfficialInstaller(
         "RustMeeter", "v1.2.1", "1.2.1",
         "RustMeeter-1.2.1-windows-x64-setup.exe", 2805816,

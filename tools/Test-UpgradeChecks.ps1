@@ -38,10 +38,20 @@ foreach ($change in @(
     Assert-UpgradeRefusal { Assert-RustAppsUpgradeDiagnostic 0 $invalid } 'Diagnostic'
 }
 
-$reference = Get-RustAppsBaseline1236
-if ($reference.Files.Count -ne 7 -or $reference.Revision -cnotmatch '\A[a-f0-9]{40}\z' -or
-    $reference.Sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or $reference.Bytes -le 0) {
-    throw 'Référence 1.2.36 incomplète.'
+$previous = Get-RustAppsBaseline1236
+$reference = Get-RustAppsBaseline1237
+foreach ($baseline in $previous, $reference) {
+    if ($baseline.Files.Count -ne 7 -or $baseline.Revision -cnotmatch '\A[a-f0-9]{40}\z' -or
+        $baseline.Sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or $baseline.Bytes -le 0) {
+        throw 'Référence de migration incomplète.'
+    }
+    foreach ($hash in $baseline.Files.Values) {
+        if ($hash -cnotmatch '\A[0-9A-F]{64}\z') { throw 'Empreinte invalide.' }
+    }
+}
+if ($previous.Sha256 -ceq $reference.Sha256 -or $previous.Revision -ceq $reference.Revision -or
+    (Compare-Object @($previous.Files.Keys) @($reference.Files.Keys) -CaseSensitive)) {
+    throw 'Références de migration incompatibles.'
 }
 $root = [IO.Directory]::CreateTempSubdirectory('RustApps-Proof-').FullName
 $pilotDir = Join-Path $root 'RustPilot'

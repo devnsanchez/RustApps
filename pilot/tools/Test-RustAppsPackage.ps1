@@ -186,17 +186,19 @@ function Get-ExpectedRustAppsSigner {
 function Get-ApprovedUnsignedRevision {
     # Exception de transition limitée au pilote de mise à jour et au canal
     # non signé. Les vérifications de fabrication restent intégralement signées.
-    if (!$Update -or $Version -notmatch '\A1\.2\.(1[5-9]|2[0-9]|3[0-7])\z') { return }
+    if (!$Update -or $Version -notmatch '\A1\.2\.(1[5-9]|2[0-9]|3[0-8])\z') { return }
     $signature = Get-AuthenticodeSignature -LiteralPath $Msi
     if ($signature.Status -ne 'NotSigned') { return }
     $current = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\RustApps\Installer' -Name Version
-    if ($current -notin '1.2.10','1.2.14','1.2.15','1.2.20','1.2.21','1.2.22','1.2.23','1.2.24','1.2.25','1.2.26','1.2.27','1.2.28','1.2.29','1.2.30','1.2.31','1.2.32','1.2.33','1.2.34','1.2.35','1.2.36' -or [version]$current -ge [version]$Version) {
+    if ($current -notin '1.2.10','1.2.14','1.2.15','1.2.20','1.2.21','1.2.22','1.2.23','1.2.24','1.2.25','1.2.26','1.2.27','1.2.28','1.2.29','1.2.30','1.2.31','1.2.32','1.2.33','1.2.34','1.2.35','1.2.36','1.2.37' -or [version]$current -ge [version]$Version) {
         throw 'Installation de départ non autorisée.'
     }
     $local = [Environment]::GetFolderPath('LocalApplicationData')
     $root = Join-Path $local 'Programs\RustApps'
     $expectedScript = if ($current -eq '1.2.10') {
         '7b2aebe4c7d2d877864f9e92bca267aab24fb2766f830dfc92a8384f7a859525'
+    } elseif ($current -eq '1.2.37') {
+        'c3ad165e3b2d47d3a23e68f545a2908c0f38d7eaaa5988aab193fffddad5259e'
     } else {
         'fb0e98da0298d8e82f3cccd437a272a86879c62aa25a61750a64e8d2f5dee4b6'
     }
