@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Banc manuel pour le seul brouillon non signé de RustApps 1.2.31.
+# Banc manuel pour le seul brouillon non signé de RustApps 1.2.32.
 # Aucun réglage de sécurité, aucune publication et aucun poste local.
 [CmdletBinding()]
 param()
@@ -22,13 +22,13 @@ $registry = 'HKCU:\Software\RustApps\Installer'
 if ((Test-Path -LiteralPath $installDir) -or (Test-Path -LiteralPath $profileDir) -or
     (Test-Path -LiteralPath $registry)) { throw 'Poste déjà utilisé.' }
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-if ($version -cne '1.2.31' -or $env:EXPECTED -in @(
+if ($version -cne '1.2.32' -or $env:EXPECTED -in @(
         '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
         'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
         'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
         '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
     )) { throw 'Version ou empreinte non admissible.' }
-$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.31-x64.msi'
+$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.32-x64.msi'
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
 $fresh = $env:BASELINE -ceq 'fresh'
 switch -CaseSensitive -Exact ($env:BASELINE) {
@@ -92,6 +92,10 @@ switch -CaseSensitive -Exact ($env:BASELINE) {
     '1.2.30' {
         $baselineHash = 'bc7389a52ca040f2050669c0556b19115393192cd487cb401fa912dfb0788aec'
         $baselineRevision = '48b7106bdfeaf98b3a8a6c489be211a621000b7a'
+    }
+    '1.2.31' {
+        $baselineHash = '449fb790c78d18832509ab9d23aa104253b480bf7e24789cde8e6ad4aa7516f3'
+        $baselineRevision = '2146649f6a612eef2936d072dc59b553801a8a2d'
     }
     default { throw 'Version de départ inconnue.' }
 }
@@ -247,7 +251,7 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
         PilotNotices='RustPilot\Python-Tcl-Tk.txt'
     }
     $webview = 'RustPilot\MicrosoftEdgeWebview2Setup.exe'
-    if ($ExpectedVersion -in '1.2.14', '1.2.15', '1.2.20', '1.2.21', '1.2.22', '1.2.23', '1.2.24', '1.2.25', '1.2.26', '1.2.27', '1.2.28', '1.2.29', '1.2.30', $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
+    if ($ExpectedVersion -in '1.2.14', '1.2.15', '1.2.20', '1.2.21', '1.2.22', '1.2.23', '1.2.24', '1.2.25', '1.2.26', '1.2.27', '1.2.28', '1.2.29', '1.2.30', '1.2.31', $version) { $files.RustAppsLicense = 'RustPilot\LICENSE.txt' }
     else { $files.WebViewInstaller = $webview }
     $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
     try {
@@ -355,9 +359,9 @@ $packages = [ordered]@{
         sha256='ad731ce9a0ef5e696e661fa54b6c1dac4819e72770d996a965b08a2bac7f95e2'
     }
     sillage = @{
-        baseline='1.2.27'; repo='RustChrome'; version='1.0.4'; tag='windows-a7d4b2d17aae2e191b301b816b49a2c6498d035a'
-        asset='RustChrome-Setup-1.0.4-x64.exe'; size=458247855
-        sha256='00b392643a62ab90e852a524a4ec5773bda418354a946cd8b154fd0cdaa199b5'
+        baseline='1.2.27'; repo='RustChrome'; version='1.0.5'; tag='windows-4f6d3e92eee2ac64f0bb7680c1bd5c285834e58c'
+        asset='RustChrome-Setup-1.0.5-x64.exe'; size=458247507
+        sha256='ab387c1ed52750f9e445ace57bde61e066218eb42d3655db9b81eeaf06519a5a'
     }
 }
 function Assert-OfficialOffer([string]$Id, $Result) {
@@ -388,6 +392,7 @@ try {
     $verifiedCount = 0
     foreach ($id in $packages.Keys) {
         $verify = $packages[$id].baseline -ceq $env:BASELINE
+        if ($id -ceq 'sillage' -and $env:BASELINE -ceq '1.2.31') { $verify = $true }
         if ($env:BASELINE -ceq '1.2.30' -and $id -in 'rustsynapse','aurora','rustify','chroma','sillage') { $verify = $true }
         if ($id -ceq 'rustmeeter' -and $env:BASELINE -ceq '1.2.20') { $verify = $true }
         if ($id -ceq 'luma' -and $env:BASELINE -ceq '1.2.28') { $verify = $true }

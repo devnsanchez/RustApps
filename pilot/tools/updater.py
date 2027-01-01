@@ -1425,9 +1425,9 @@ OFFICIAL_INSTALLERS = {
         "RustPilot-rustsynapse-1.1.0-windows-x64.msi", 5201920,
         "a5687106ea0f8b030eb314975568a2cd288a81a4d71441d2de5af5160eddabde"),
     "sillage": OfficialInstaller(
-        "RustChrome", "windows-a7d4b2d17aae2e191b301b816b49a2c6498d035a", "1.0.4",
-        "RustChrome-Setup-1.0.4-x64.exe", 458247855,
-        "00b392643a62ab90e852a524a4ec5773bda418354a946cd8b154fd0cdaa199b5"),
+        "RustChrome", "windows-4f6d3e92eee2ac64f0bb7680c1bd5c285834e58c", "1.0.5",
+        "RustChrome-Setup-1.0.5-x64.exe", 458247507,
+        "ab387c1ed52750f9e445ace57bde61e066218eb42d3655db9b81eeaf06519a5a"),
 }
 
 

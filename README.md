@@ -108,7 +108,7 @@ RustApps contrôle sa propre version au démarrage. Il ouvre l’assistant uniqu
 
 Sélectionnez **Mettre à jour** sur une fiche ou **Tout mettre à jour** pour le lot affiché. Après vérification du paquet, RustPilot demande à l’application concernée de quitter dès qu’elle est au repos. Il réessaie si une lecture, un transfert, un mix ou une modification la retient. Après installation, il vérifie la version et tente de rouvrir l’application qu’il a fermée.
 
-Dans la 1.2.31, RustPilot accepte temporairement [les installateurs non signés de la suite](docs/INSTALLATION.md#paquets-admis-temporairement) dont les empreintes SHA-256 sont intégrées à l’assistant. Une modification du fichier annule cette exception. Pour RustApps lui-même, le MSI doit être signé ou figurer dans le [registre de contrôle](docs/rustapps-msi-v1.txt) de la branche principale et réussir les contrôles de Microsoft Defender.
+Dans la 1.2.32, RustPilot accepte temporairement [les installateurs non signés de la suite](docs/INSTALLATION.md#paquets-admis-temporairement) dont les empreintes SHA-256 sont intégrées à l’assistant. Une modification du fichier annule cette exception. Pour RustApps lui-même, le MSI doit être signé ou figurer dans le [registre de contrôle](docs/rustapps-msi-v1.txt) de la branche principale et réussir les contrôles de Microsoft Defender.
 
 Si une session a changé ou si RustPilot ne peut pas vérifier son activité, l’installation attend. Le panneau précise quand quitter le navigateur, le client RustCord, un lecteur ou un aperçu. Les paquets tiers du mode avancé conservent leurs propres règles. Une action verrouillée peut être réactivée dans **Mode avancé → Pilotage Codex**.
 
