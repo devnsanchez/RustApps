@@ -48,6 +48,8 @@ Dans le pilote de développement, les anciennes versions antérieures à la tran
 
 ## Vérification et renouvellement
 
+La 1.2.36 est la dernière destination admise par l’exception de transition non signée dans les sources 1.2.37. Une ancienne installation non signée peut refuser la première version signée. Prévoyez une migration par MSI officiel après validation de la signature et de l’empreinte, une fois toute alerte résolue. Le test de migration depuis la 1.2.36 couvre ce passage sur une machine jetable. Il ne valide pas la mise à jour automatique d’un ancien assistant.
+
 Le contrôle de distribution et le test GitHub exigent l’empreinte de référence. Sur un poste équipé de la version signée, l’assistant vérifie le MSI et les cinq fichiers RustApps signés avec le certificat du script installé. Les versions antérieures à la 1.2.11 ne possèdent pas cette règle. Pour la première installation signée, vérifiez l’empreinte de l’éditeur par un canal indépendant. Le contrôle Microsoft Defender reste obligatoire dans l’assistant.
 
 Anticipez le renouvellement du certificat. Un nouveau certificat change l’empreinte, même pour le même éditeur. Avant son remplacement, prévoyez une version de transition signée par le certificat courant qui autorise explicitement la nouvelle empreinte vérifiée, ou distribuez un MSI vérifié séparément pour une mise à niveau manuelle. Une modification de variable GitHub seule ne modifie pas la confiance des installations existantes.

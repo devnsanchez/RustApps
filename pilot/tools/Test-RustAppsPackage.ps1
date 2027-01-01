@@ -11,10 +11,14 @@ param(
     [Parameter(Mandatory)][string]$Msi,
     [Parameter(Mandatory)][ValidatePattern('\A[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,5}\z')][string]$Version,
     [Parameter(Mandatory)][ValidatePattern('\A[0-9a-fA-F]{64}\z')][string]$Sha256,
-    [Parameter(Mandatory)][string]$Extracted,
+    [Parameter(Mandatory, ParameterSetName='Release')]
+    [Parameter(Mandatory, ParameterSetName='Update')][string]$Extracted,
     [Parameter(Mandatory, ParameterSetName='Release')][string]$ReferenceScript,
     [Parameter(Mandatory, ParameterSetName='Update')][switch]$Update,
+    [Parameter(Mandatory, ParameterSetName='Installed')][switch]$VerifyInstalled,
+    [Parameter(Mandatory, ParameterSetName='Installed')]
     [Parameter(ParameterSetName='Update')][long]$PreviousEvent,
+    [Parameter(Mandatory, ParameterSetName='Installed')]
     [Parameter(ParameterSetName='Update')][long]$PreviousTime
 )
 
@@ -182,7 +186,7 @@ function Get-ExpectedRustAppsSigner {
 function Get-ApprovedUnsignedRevision {
     # Exception de transition limitée au pilote de mise à jour et au canal
     # non signé. Les vérifications de fabrication restent intégralement signées.
-    if (!$Update -or $Version -notmatch '\A1\.2\.(1[5-9]|[2-9][0-9])\z') { return }
+    if (!$Update -or $Version -notmatch '\A1\.2\.(1[5-9]|2[0-9]|3[0-6])\z') { return }
     $signature = Get-AuthenticodeSignature -LiteralPath $Msi
     if ($signature.Status -ne 'NotSigned') { return }
     $current = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\RustApps\Installer' -Name Version
@@ -339,7 +343,7 @@ function Get-ReleaseScanner {
     return $file
 }
 
-function Get-ReleaseProtection {
+function Get-ReleaseProtection([string]$Destination = '') {
     $state = Get-CimInstance -Namespace 'root/Microsoft/Windows/Defender' -ClassName MSFT_MpComputerStatus
     if (!$state.AMServiceEnabled -or !$state.AntivirusEnabled -or !$state.RealTimeProtectionEnabled -or
         $state.AMRunningMode -ne 'Normal' -or $state.DefenderSignaturesOutOfDate -ne $false -or
@@ -350,7 +354,8 @@ function Get-ReleaseProtection {
     foreach ($detection in $detections) {
         foreach ($resource in $detection.Resources) {
             if ($resource -and ($resource.IndexOf($Msi, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
-                $resource.IndexOf("$Extracted\", [StringComparison]::OrdinalIgnoreCase) -ge 0)) {
+                $resource.IndexOf("$Extracted\", [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+                ($Destination -and $resource.IndexOf("$Destination\", [StringComparison]::OrdinalIgnoreCase) -ge 0))) {
                 throw 'Alerte associée au candidat.'
             }
         }
@@ -381,19 +386,29 @@ function Invoke-ReleaseScanner([string]$File) {
     } finally { $process.Dispose() }
 }
 
-function Assert-ReleaseEvents([long]$Bookmark, [string[]]$Paths) {
+function Assert-ReleaseEvents([long]$Bookmark, [string[]]$Paths, [long]$Since = 0, [long]$SinceTime = 0) {
     # Un code retour nul est également possible après une remédiation.
+    $first = if ($Since) { $Since } else { $Bookmark }
     for ($retry = 0; $retry -lt 30; $retry++) {
-        $events = @(Get-WinEvent -LogName $log -FilterXPath "*[System[EventRecordID >= $Bookmark]]")
+        $events = @(Get-WinEvent -LogName $log -FilterXPath "*[System[EventRecordID >= $first]]")
         if ($Bookmark -notin $events.RecordId) { throw 'Journal incomplet.' }
+        if ($Since) {
+            # Relire aussi les événements pendant msiexec et vérifier que le journal
+            # contient toujours le repère exact du dernier contrôle avant installation.
+            $origin = @($events | Where-Object RecordId -eq $Since)
+            if ($Since -ge $Bookmark -or $origin.Count -ne 1 -or
+                $origin[0].TimeCreated.ToUniversalTime().Ticks -ne $SinceTime) {
+                throw "Historique de l’installation incomplet."
+            }
+        }
         $done = @{}
         $seen = @{}
         foreach ($event in $events) {
-            if ($event.RecordId -le $Bookmark) { continue }
+            if ($event.RecordId -le $first) { continue }
             if ($event.Id -in @(
                 1002,1005,1006,1007,1008,1015,1116,1117,1118,1119,1120,2000,2001,2002,2003,2010,2011,2012,2013,3002,5001,5010,5012
             )) { throw 'Alerte ou interruption.' }
-            if ($event.Id -notin 1000,1001) { continue }
+            if ($event.RecordId -le $Bookmark -or $event.Id -notin 1000,1001) { continue }
             $fields = @{}
             foreach ($field in ([xml]$event.ToXml()).Event.EventData.Data) {
                 $fields[$field.Name] = $field.'#text'
@@ -411,24 +426,84 @@ function Assert-ReleaseEvents([long]$Bookmark, [string[]]$Paths) {
     throw "Preuves de fin d’analyse manquantes."
 }
 
+function Get-InstalledHashes($Files) {
+    if ((Get-FileHash -LiteralPath $Msi -Algorithm SHA256).Hash -ne $Sha256) { throw 'MSI différent.' }
+    $hashes = @{}
+    foreach ($name in $Files.Keys) {
+        $file = Get-ReleasePath $Files[$name] $false
+        $entry = Get-Item -LiteralPath $file -Force
+        if ($entry.Name -cne $name -or !$entry.Length) { throw 'Composant installé incorrect.' }
+        $hashes[$name] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    return $hashes
+}
+
+function Confirm-InstalledFiles {
+    if ($PreviousEvent -le 0 -or $PreviousTime -le 0 -or $PreviousEvent -ge $bookmark) {
+        throw 'Preuve précédente absente.'
+    }
+    $files = [ordered]@{}
+    foreach ($id in $payload.Keys) {
+        $root = if ($id -in 'DesktopExe','CliExe','UpdateScript') { $Extracted } else { Join-Path $Extracted 'RustPilot' }
+        $files[$payload[$id]] = Join-Path $root $payload[$id]
+    }
+    if ($files.Count -ne 7) { throw 'Inventaire installé incomplet.' }
+    $before = Get-InstalledHashes $files
+    foreach ($file in $files.Values) { Invoke-ReleaseScanner $file }
+    Assert-ReleaseEvents $bookmark $files.Values $PreviousEvent $PreviousTime
+    $after = Get-InstalledHashes $files
+    foreach ($name in $files.Keys) {
+        if ($before[$name] -cne $after[$name]) { throw 'Fichier installé modifié.' }
+    }
+    $state = Get-ReleaseProtection
+    if ($initial.AntivirusSignatureVersion -cne $state.AntivirusSignatureVersion -or
+        $initial.AMEngineVersion -cne $state.AMEngineVersion) { throw 'Nouvelle analyse requise.' }
+    Assert-ReleaseEvents $bookmark $files.Values $PreviousEvent $PreviousTime
+    # Ce résultat distinct ne peut pas servir de preuve avant installation.
+    return [pscustomobject]@{
+        Product = 'RustApps'
+        Version = $Version
+        SHA256 = $Sha256.ToLowerInvariant()
+        Defender = 'OK'
+        InstalledHashes = $after
+        PreviousEvent = $PreviousEvent
+        PreviousTime = $PreviousTime
+        EngineVersion = $state.AMEngineVersion
+        SignatureVersion = $state.AntivirusSignatureVersion
+    }
+}
+
 $stage = 'version ou empreinte retirée'
 try {
-    if (([version]$Version).ToString(3) -in '1.2.2','1.2.3','1.2.4','1.2.7' -or $Sha256 -in @(
+    if (([version]$Version).ToString(3) -in '1.2.2','1.2.3','1.2.4','1.2.7','1.2.33','1.2.34' -or $Sha256 -in @(
         '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
         'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
         'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
-        '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
+        '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9',
+        '1a00dd46f54aad34cd28ecc8c5ce94cc914f0a525b95d66f66e026caa71d1ef4',
+        '7160fc0c6c90cec55a354a5408f9d27ef5bc45cc77b9f1f15f21a958f8c6d3c8'
     )) { throw 'MSI retiré.' }
     $stage = 'paramètres locaux'
     if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or [IO.Path]::GetExtension($Msi) -ne '.msi') { throw 'MSI Windows requis.' }
     $Msi = Get-ReleasePath $Msi $false
+    $destinationRoot = ''
+    if ($Update -or $VerifyInstalled) {
+        # Contrôler aussi les alertes sur la destination avant toute écriture du MSI.
+        $destinationRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\RustApps'
+        if ($VerifyInstalled) { $Extracted = $destinationRoot }
+    }
     $Extracted = Get-ReleasePath $Extracted $true
     $stage = 'état, signature, historique des détections ou journal de Microsoft Defender'
     $scanner = Get-ReleaseScanner
-    $initial = Get-ReleaseProtection
+    $initial = Get-ReleaseProtection $destinationRoot
     $log = 'Microsoft-Windows-Windows Defender/Operational'
     $start = Get-WinEvent -LogName $log -MaxEvents 1
     $bookmark = $start.RecordId
+    if ($VerifyInstalled) {
+        $stage = 'contrôle des sept composants installés et du journal après installation'
+        Confirm-InstalledFiles | ConvertTo-Json -Compress
+        return
+    }
     if ($PreviousEvent -or $PreviousTime) {
         # Une alerte tardive peut viser la première extraction, déjà supprimée.
         $history = @(Get-WinEvent -LogName $log -FilterXPath "*[System[EventRecordID >= $PreviousEvent]]")
@@ -464,7 +539,7 @@ try {
         if ($before[$key] -ne $after[$key]) { throw 'Empreinte modifiée.' }
     }
     $stage = 'alerte ou état final de Microsoft Defender non confirmé'
-    $state = Get-ReleaseProtection
+    $state = Get-ReleaseProtection $destinationRoot
     Assert-ReleaseEvents $bookmark $paths
     $stage = 'moteur ou signatures Defender modifiés pendant le contrôle'
     if ($initial.AntivirusSignatureVersion -cne $state.AntivirusSignatureVersion -or

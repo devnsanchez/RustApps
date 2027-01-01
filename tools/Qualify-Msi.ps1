@@ -26,7 +26,9 @@ if ($version -cne '1.2.36' -or $env:EXPECTED -in @(
         '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
         'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
         'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
-        '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
+        '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9',
+        '1a00dd46f54aad34cd28ecc8c5ce94cc914f0a525b95d66f66e026caa71d1ef4',
+        '7160fc0c6c90cec55a354a5408f9d27ef5bc45cc77b9f1f15f21a958f8c6d3c8'
     )) { throw 'Version ou empreinte non admissible.' }
 $msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.36-x64.msi'
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
@@ -100,14 +102,6 @@ switch -CaseSensitive -Exact ($env:BASELINE) {
     '1.2.32' {
         $baselineHash = '796e3db8f1bd2aabd05aaacc0737ec8a4dc64ba4688b7dbc1c6cbecc1e0c822c'
         $baselineRevision = '4bd3285ee4ab8b8d931d4730fd8a7c03b67f68c1'
-    }
-    '1.2.33' {
-        $baselineHash = '1a00dd46f54aad34cd28ecc8c5ce94cc914f0a525b95d66f66e026caa71d1ef4'
-        $baselineRevision = 'a17316beef35717bd3fbe0c9af3e7a5e9400117f'
-    }
-    '1.2.34' {
-        $baselineHash = '7160fc0c6c90cec55a354a5408f9d27ef5bc45cc77b9f1f15f21a958f8c6d3c8'
-        $baselineRevision = 'd0e43d36f18dfddce4ee67895dd616b8a544a1b9'
     }
     '1.2.35' {
         $baselineHash = 'dd673fe526ca54468970914fd4283b1bd56f9d1671887b2c2f597346725c8247'
@@ -409,10 +403,7 @@ try {
     foreach ($id in $packages.Keys) {
         $verify = $packages[$id].baseline -ceq $env:BASELINE
         if ($id -ceq 'luma' -and $env:BASELINE -ceq '1.2.35') { $verify = $true }
-        if ($id -ceq 'luma' -and $env:BASELINE -ceq '1.2.34') { $verify = $true }
-        if ($id -ceq 'rustsynapse' -and $env:BASELINE -ceq '1.2.34') { $verify = $true }
-        if ($id -ceq 'sillage' -and $env:BASELINE -ceq '1.2.33') { $verify = $true }
-        if ($id -ceq 'rustrecord' -and $env:BASELINE -ceq '1.2.33') { $verify = $true }
+        if ($env:BASELINE -ceq '1.2.35' -and $id -in 'rustsynapse','sillage','rustrecord') { $verify = $true }
         if ($id -ceq 'luma' -and $env:BASELINE -ceq '1.2.32') { $verify = $true }
         if ($id -ceq 'sillage' -and $env:BASELINE -ceq '1.2.31') { $verify = $true }
         if ($env:BASELINE -ceq '1.2.30' -and $id -in 'rustsynapse','aurora','rustify','chroma','sillage') { $verify = $true }

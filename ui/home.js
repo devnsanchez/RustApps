@@ -30,6 +30,19 @@ const caution = {
 function channel(id) {
   return stableIds.has(id) ? "Canal stable" : "Diffusion suspendue";
 }
+const installationIssues = new Map([
+  ["pilot_missing", "RustPilot est absent (rustpilot.exe)."],
+  ["pilot_invalid", "Impossible de vérifier rustpilot.exe."],
+  ["worker_missing", "L’assistant de mise à jour est absent (RustApps-Update.exe)."],
+  ["worker_invalid", "Impossible de vérifier RustApps-Update.exe."],
+  ["cli_missing", "Le composant rustapps-cli.exe est absent."],
+  ["script_missing", "Le script self-update.ps1 est absent."],
+]);
+function installationWarning(a) {
+  if (!a?.pilotMissing) return "";
+  const reason = installationIssues.get(a.installationIssue) || "RustPilot est absent ou indisponible.";
+  return reason + " Mises à jour suspendues. Consultez l’historique de protection dans Sécurité Windows. Laissez les fichiers signalés en quarantaine.";
+}
 function supportSummary(a) {
   // A fixed vocabulary only. Never copy errors, repository metadata or device names.
   const version = typeof a.version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:\.\d{1,4})?$/.test(a.version) ? a.version : null;
@@ -38,12 +51,13 @@ function supportSummary(a) {
   return JSON.stringify({
     application: typeof a.id === "string" && Object.hasOwn(descriptions, a.id) ? a.id : "unknown",
     version, installed: a.installed === true, pilotMissing: a.pilotMissing === true,
+    installationIssue: installationIssues.has(a.installationIssue) ? a.installationIssue : null,
     locked: a.locked === true, migration: !!a.migration, lastCheck: state
   }, null, 2);
 }
 function repairGuide(a) {
   const advice = a.locked ? "La gestion est verrouillée. Vérifiez les autorisations du mode avancé."
-    : a.pilotMissing ? "RustPilot est absent. Vérifiez l’empreinte du MSI officiel de RustApps avant de le réinstaller."
+    : a.pilotMissing ? installationWarning(a)
     : a.migration ? "Une ancienne copie est présente. Conservez-la pendant la migration."
     : installing(a) ? "Une opération est en cours. Attendez la fin avant toute réparation."
     : a.failure || a.batch?.state === "error" ? "Le contrôle a échoué. Vérifiez la connexion et les alertes dans Sécurité Windows."
@@ -128,6 +142,7 @@ const isNew = (a) => a === winRust ? !!a.available : a.installed && !a.locked &&
 const inBatch = (a) => ["checking","downloading","waiting","installing"].includes(a.batch?.state);
 function updateCards(rows) {
   for (const a of collection) {
+    if (a.pilotMissing) continue;
     const checked = rows.find(row => row.id === a.id);
     if (!checked || checked.state === "missing") {
       a.batch = undefined;
@@ -148,7 +163,7 @@ function updateCards(rows) {
   if (homeReady && !advanced) drawHome();
 }
 window.addEventListener("suite-batch-change", ev => updateCards(ev.detail));
-const needsReview = a => !!a.failure || ["manual","error"].includes(a.batch?.state) ||
+const needsReview = a => (a.id === "rustapps" && a.pilotMissing) || !!a.failure || ["manual","error"].includes(a.batch?.state) ||
   (a.installed && !a.locked && (a.remote?.offline || a.remote?.comparison === "unknown"));
 const filteredHome = (key) => homeList().filter(a =>
   key === "all" || (key === "stable" ? stableIds.has(a.id) : key === "attention" ? needsReview(a) : key === "running" ? isRunning(a) : key === "updates"
@@ -310,7 +325,7 @@ function homeManage(a) {
     ? `<p>RustApps peut télécharger ses mises à jour vérifiées au démarrage et les installer quand vous quittez l’application.</p>
        ${btn("homeAutoUpdate", a.autoUpdate ? "Désactiver les mises à jour automatiques" : "Activer les mises à jour automatiques", "refresh-cw", "secondary", id)}` : "";
   const guidance = locked ? "Gestion verrouillée dans Mode avancé → Pilotage Codex."
-    : a.pilotMissing ? "RustPilot est requis pour lancer et mettre à jour les applications."
+    : a.pilotMissing ? installationWarning(a)
     : a.migration ? "Installez la version Windows pour la gérer depuis RustApps." : "";
   return `<div class="home-confirm">${mark(id)}<div><b>${e(homeDescription(a))}</b>
     <p>${installed ? "Version installée" + " · " + e(a.version || "inconnue") : "Non installée"}</p></div></div>
@@ -359,8 +374,9 @@ function homeCard(a) {
   if (own) {
     state = operation.message;
     tone = "pending";
-  } else if (!locked && a.pilotMissing && (!installed || newer || r?.comparison === "unknown")) {
-    state = newer ? "Version " + r.version + " · RustPilot requis" : "RustPilot requis";
+  } else if (!locked && a.pilotMissing) {
+    state = id === "rustapps" ? "Installation à vérifier" : "RustPilot indisponible";
+    tone = "waiting";
   } else if (!locked && a.batch) {
     if (newer) action = btn("homeChange","Mettre à jour","arrow-down-to-line","primary small",id,!!operation);
     if (a.batch.state === "manual") action = btn("homeChange","Vérifier","refresh-cw","secondary small",id,!!operation);
@@ -387,7 +403,6 @@ function homeCard(a) {
     : stop ? `<button class="home-stop secondary small" data-act="requestStop" data-id="${id}" aria-label="Arrêter ${e(a.name)}">${I("square")}${id === "rustrecord" ? "Quitter…" : "Arrêter"}</button>`
     : active ? '<span class="home-running"><i class="dot"></i>En cours</span>'
     : canLaunch(a) ? `<button class="home-launch small" data-act="homeStart" data-id="${id}" aria-label="Lancer ${e(a.name)}" ${own ? "disabled" : ""}>${I("play")}Lancer</button>` : "";
-  if (a.pilotMissing && installed && !locked && !newer) state = "RustPilot requis";
   const version = installed && a.version ? `<span>v${e(a.version.replace(/^v/i,""))}</span>` : "";
   const updateLine = action && hostInstalled(a) && !starting;
   return `<article class="home-card" data-app="${id}" aria-label="${e(a.name)}">
@@ -435,7 +450,7 @@ function drawHome() {
   const info = by("homeInfo");
   const failed = groups.get("all").find(a => a.failure);
   const stale = groups.get("all").some(a => a.remote?.offline);
-  const message = homeError || (failed ? "Vérification incomplète. " + failed.failure :
+  const message = homeError || installationWarning(homeItem("rustapps")) || (failed ? "Vérification incomplète. " + failed.failure :
     stale ? "Vérification en ligne indisponible. Seules les versions locales sont affichées pour les applications concernées." : "");
   if (info.textContent !== message) info.textContent = message;
   const grid = by("homeGrid");
@@ -503,7 +518,8 @@ async function loadHome(refresh = false, { checkWinRust = false, local } = {}) {
       }
       // On a first offline start the installed product may already have its new name.
       const localName = item.installedName && !suiteIdentities.has(id) ? suiteLabel(id, item.installedName) : name;
-      return { ...item, id, name:localName, live:homeItem(id)?.live, locked: !!data.locked?.[id], pilotMissing:data.pilotAvailable === false };
+      return { ...item, id, name:localName, live:data.pilotAvailable === false ? null : homeItem(id)?.live,
+        locked: !!data.locked?.[id], pilotMissing:data.pilotAvailable === false, installationIssue:data.installationIssue };
     }).sort((a,b) => a.name.localeCompare(b.name, "fr"));
     winRust = data.winrust ?? null;
     homeReady = true;
@@ -612,7 +628,7 @@ async function homeAction(key, id) {
     M.close();
     return loadHome(true);
   }
-  if (a.locked || launching.has(id)) return;
+  if (a.locked || launching.has(id) || (a.pilotMissing && key === "homeChange")) return;
   if (key === "homeOriginal") {
     if (!M.open || !a.installed || !originals.has(id) || a.pilotMissing || installing(a)) return;
     M.close();

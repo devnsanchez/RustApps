@@ -534,6 +534,9 @@ WITHDRAWN_RUSTAPPS = {
     "1.2.3": "a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7",
     "1.2.4": "f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50",
     "1.2.7": "4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9",
+    # Hold these target versions pending review of the installed-file alerts.
+    "1.2.33": "1a00dd46f54aad34cd28ecc8c5ce94cc914f0a525b95d66f66e026caa71d1ef4",
+    "1.2.34": "7160fc0c6c90cec55a354a5408f9d27ef5bc45cc77b9f1f15f21a958f8c6d3c8",
 }
 
 
@@ -936,10 +939,12 @@ def transaction(mapping, backup, guard, *, verify=None):
         raise
 
 
-def remember(plan):
+def remember(plan, *, expected=None):
     key = plan["app"]
     sha = digest(program_path(key))
     require(sha, "Fichier installé introuvable.")
+    require(expected is None or sha == expected,
+            "Programme modifié après le contrôle. Réouverture annulée.")
     receipt = dict(commit=plan["commit"], version=plan["version"], sha256=sha,
                    published=plan["published"], asset_sha256=plan["sha256"], startup_hook=True)
     if plan.get("source") == "local-msi":
@@ -953,7 +958,9 @@ def approved_unsigned_update(plan, path, proof, previous):
     version = plan["version"]
     name = f"RustApps-{version}-x64.msi"
     tag = f"windows-{revision}"
-    return (re.fullmatch(r"1\.2\.(?:1[5-9]|[2-9][0-9])", version)
+    return (re.fullmatch(r"1\.2\.(?:1[5-9]|2[0-9]|3[0-6])", version)
+            and version not in WITHDRAWN_RUSTAPPS
+            and plan.get("sha256") not in WITHDRAWN_RUSTAPPS.values()
             and isinstance(revision, str) and re.fullmatch(r"[a-f0-9]{40}", revision)
             and proof.get("Authenticode") == "NotSigned" and "SignerSHA256" not in proof
             and plan.get("app") == "rustapps" and plan.get("repo") == "RustApps"
@@ -1018,6 +1025,38 @@ def match_rustapps_installation(proof):
     for name, sha in proof["Hashes"].items():
         require(digest(rustapps_component(root, name)) == sha,
                 "Fichier installé absent ou différent du contrôle Defender. Réouverture annulée.")
+
+
+def verify_installed_rustapps(plan, path, proof):
+    """Relier l'analyse du dossier installé à la dernière preuve obtenue sous verrou."""
+    try:
+        require(proof["Defender"] == "OK" and proof["Product"] == "RustApps" and plan["app"] == "rustapps"
+                and proof["Version"] == plan["version"] and proof["PayloadFiles"] == 7
+                and isinstance(proof["Hashes"], dict) and len(proof["Hashes"]) == 7
+                and proof["SHA256"] == plan["sha256"] == digest(path)
+                and type(proof["FirstEvent"]) is int and proof["FirstEvent"] > 0
+                and type(proof["FirstTime"]) is int and proof["FirstTime"] > 0
+                and proof["EngineVersion"] and proof["SignatureVersion"],
+                "Preuve précédente incomplète.")
+        match_rustapps_installation(proof)
+        tools = Path(sys._MEIPASS) if FROZEN else ROOT / "tools"
+        script = tools / "Test-RustAppsPackage.ps1"
+        plain(script)
+        result = json.loads(run(system_powershell(), "-NoProfile", "-NonInteractive", "-File", script,
+                                "-VerifyInstalled", "-Msi", path, "-Version", plan["version"],
+                                "-Sha256", plan["sha256"], "-PreviousEvent", str(proof["FirstEvent"]),
+                                "-PreviousTime", str(proof["FirstTime"]), timeout=180))
+        require(isinstance(result, dict)
+                and all(result[name] == proof[name] for name in (
+                    "Defender", "Product", "Version", "SHA256", "EngineVersion", "SignatureVersion"))
+                and result["PreviousEvent"] == proof["FirstEvent"]
+                and result["PreviousTime"] == proof["FirstTime"]
+                and result["InstalledHashes"] == proof["Hashes"]
+                and digest(path) == plan["sha256"], "Contrôle après installation incomplet.")
+        match_rustapps_installation(proof)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        raise RuntimeError("Après installation, le contrôle d’intégrité ou l’analyse Microsoft Defender a échoué. "
+                           "Réouverture annulée. Consultez l’historique de protection.") from exc
 
 
 def verify_rustapps_file(path, sha):
@@ -1823,8 +1862,12 @@ def install_native(plan, path, *, cancel=None, report=None, proof=None):
         require((app.target / ("chroma-cli.exe" if key == "chroma" else "rustapps-cli.exe")).is_file(),
                 "Composant de pilotage absent.")
     if key == "rustapps":
-        match_rustapps_installation(proof)
-    remember(plan)
+        if report:
+            report("Installation", "Microsoft Defender vérifie les sept fichiers installés de RustApps…")
+        verify_installed_rustapps(plan, path, proof)
+        remember(plan, expected=proof["Hashes"]["RustApps.exe"])
+    else:
+        remember(plan)
     return reboot
 
 

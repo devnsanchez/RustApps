@@ -70,7 +70,7 @@ pub(crate) fn submit_update(id: &str, request: &Value) -> Result<Value> {
     opened(run_with_job(&["update", id], None, Some(request), None)?)
 }
 
-pub(crate) fn executable() -> Option<PathBuf> {
+fn executable() -> Option<PathBuf> {
     let packaged = std::env::var_os("LOCALAPPDATA")
         .map(|p| PathBuf::from(p).join(r"Programs\RustApps\RustPilot\rustpilot.exe"));
     packaged
@@ -83,6 +83,44 @@ pub(crate) fn executable() -> Option<PathBuf> {
                 .map(|p| PathBuf::from(p).join(r".cargo\bin\rustpilot.exe"))
                 .filter(|p| p.is_absolute() && p.is_file())
         })
+}
+
+// Report only fixed component names. A missing file by itself cannot tell us
+// whether the installation was interrupted, modified or quarantined.
+pub(crate) fn installation_issue() -> Option<&'static str> {
+    let Some(path) = executable() else {
+        return Some("pilot_missing");
+    };
+    let pilot = option_env!("RUSTAPPS_PILOT_SHA256")?;
+    packaged_issue(&path, pilot, option_env!("RUSTAPPS_WORKER_SHA256"))
+}
+
+fn packaged_issue(path: &Path, pilot: &str, worker: Option<&str>) -> Option<&'static str> {
+    if !path.is_file() {
+        return Some("pilot_missing");
+    }
+    let helper = path.with_file_name("RustApps-Update.exe");
+    if !helper.is_file() {
+        return Some("worker_missing");
+    }
+    if verified_component(path, pilot).is_err() {
+        return Some("pilot_invalid");
+    }
+    if worker.is_none_or(|hash| verified_component(&helper, hash).is_err()) {
+        return Some("worker_invalid");
+    }
+    missing_update_file(path)
+}
+
+fn missing_update_file(path: &Path) -> Option<&'static str> {
+    let root = path.parent().and_then(Path::parent);
+    if !root.is_some_and(|p| p.join("rustapps-cli.exe").is_file()) {
+        return Some("cli_missing");
+    }
+    if !root.is_some_and(|p| p.join("self-update.ps1").is_file()) {
+        return Some("script_missing");
+    }
+    None
 }
 
 // Packaged builds bind both executables to the MSI. An incomplete update
@@ -110,7 +148,15 @@ fn check_components(
 }
 
 fn verified_pilot(update: bool) -> Result<(PathBuf, Vec<std::fs::File>)> {
-    let path = executable().context("RustPilot absent. Réinstallez RustApps.")?;
+    let path = executable().context(
+        "RustPilot est absent. Consultez l’historique de protection dans Sécurité Windows. Laissez les fichiers signalés en quarantaine.",
+    )?;
+    if update && option_env!("RUSTAPPS_PILOT_SHA256").is_some() {
+        ensure!(
+            missing_update_file(&path).is_none(),
+            "Installation de RustApps incomplète. Consultez l’historique de protection dans Sécurité Windows."
+        );
+    }
     let guards = check_components(
         &path,
         update,
@@ -413,6 +459,33 @@ pub fn invoke(db: &Db, args: &Value, write: bool) -> Result<Value> {
 #[cfg(test)]
 mod update_tests {
     use super::*;
+
+    #[test]
+    fn incomplete_installation_is_detected_without_executing_a_component() -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir()?;
+        let folder = dir.path().join("RustPilot");
+        std::fs::create_dir(&folder)?;
+        let path = folder.join("rustpilot.exe");
+        let helper = folder.join("RustApps-Update.exe");
+        let hash = hex::encode(Sha256::digest(b"fixture"));
+        let issue = || packaged_issue(&path, &hash, Some(&hash));
+        assert_eq!(issue(), Some("pilot_missing"));
+        std::fs::write(&path, b"fixture")?;
+        assert_eq!(issue(), Some("worker_missing"));
+        std::fs::write(&helper, b"different")?;
+        assert_eq!(issue(), Some("worker_invalid"));
+        std::fs::write(&helper, b"fixture")?;
+        assert_eq!(packaged_issue(&path, &hash, None), Some("worker_invalid"));
+        assert_eq!(issue(), Some("cli_missing"));
+        std::fs::write(dir.path().join("rustapps-cli.exe"), b"fixture")?;
+        assert_eq!(issue(), Some("script_missing"));
+        std::fs::write(dir.path().join("self-update.ps1"), b"fixture")?;
+        assert_eq!(issue(), None);
+        std::fs::write(&path, b"changed")?;
+        assert_eq!(issue(), Some("pilot_invalid"));
+        Ok(())
+    }
 
     #[test]
     fn scan_guards_bind_both_paths_until_the_last_check() -> Result<()> {

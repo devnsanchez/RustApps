@@ -4,6 +4,8 @@
 
 RustApps brings ten Windows apps into one library. See which ones are installed, find a running session and check for updates.
 
+> **Microsoft Defender notice** — Defender reported installed files on versions 1.2.33 and 1.2.34. If a security alert appears or a component is missing, stop the update, keep protection enabled and leave quarantined files in place. [Read the incident guidance in French](docs/INSTALLATION.md#alerte-microsoft-defender).
+
 > **Windows x64** · [Release notes and installers](https://github.com/devnsanchez/RustApps/releases/latest)
 >
 > The installer described in the French guide is unsigned. Check the release notes and SHA-256 checksum before running it. A matching checksum alone does not establish publisher identity. If Windows warns you, stop and keep protection enabled.

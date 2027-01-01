@@ -2,6 +2,14 @@
 
 [Code signing policy](../CODE_SIGNING.md) · [Licence MIT](../LICENSE) · [Confidentialité](../PRIVACY.md)
 
+## Alerte Microsoft Defender
+
+Des détections `Trojan:Win32/Bearfoos.A!ml` ont concerné `RustApps.exe` puis `RustPilot\rustpilot.exe` sur des installations 1.2.33 et 1.2.34. Le journal ne donne pas les empreintes des fichiers signalés. La cause reste à confirmer. N’installez pas ces deux versions.
+
+Si un composant manque ou si Windows vous avertit, arrêtez la mise à jour et consultez **Sécurité Windows → Protection contre les virus et menaces → Historique de protection**. Gardez les protections actives et les fichiers en quarantaine. N’ajoutez aucune exclusion. Attendez la résolution de l’alerte et un paquet vérifié avant de réinstaller. Ces consignes priment sur les étapes ci-dessous.
+
+La 1.2.36 publique est antérieure aux changements décrits ici. Les sources 1.2.37 bloquent les deux destinations par version et par empreinte. Elles limitent la transition non signée à la 1.2.36 et aux versions antérieures autorisées. L’assistant contrôle aussi les alertes sur le dossier de destination avant l’installation. Avant de rouvrir RustApps, il vérifie les sept fichiers installés, leurs empreintes et le journal Defender. Un contrôle incomplet empêche la réouverture automatique. Ces contrôles s’appliquent aux mises à jour gérées par cet assistant. Le lancement direct d’un MSI ne passe pas par lui.
+
 ## RustApps 1.2.36 pour Windows x64
 
 Depuis les versions 1.2.15, 1.2.20, 1.2.21, 1.2.22, 1.2.23, 1.2.24, 1.2.25, 1.2.26, 1.2.27, 1.2.28, 1.2.29, 1.2.30, 1.2.31, 1.2.32, 1.2.33, 1.2.34 ou 1.2.35, commencez par **Mettre à jour** sur la fiche RustApps. Relancez ensuite la recherche pour les autres applications. Le MSI de RustApps 1.2.36 est fourni sans signature Authenticode. Depuis la 1.2.10 ou la 1.2.14, prévoyez une mise à niveau manuelle. L’ancien assistant peut refuser le MSI.
@@ -90,7 +98,7 @@ Pour fabriquer une version signée, configurez la [signature publique](SIGNATURE
 
 1. Relevez l’empreinte SHA-256 de la fabrication, comparez-la à celle du brouillon et du MSI téléchargé. Extrayez le cabinet et ses sept fichiers avec 7-Zip, hors installation. Conservez les noms internes WiX et examinez les données de confidentialité, y compris les conteneurs imbriqués.
 2. Lancez `tools/Test-Release.ps1 -Msi $msi -Version $version -Sha256 $empreinte -Extracted $dossier` depuis PowerShell 7 sur un poste Windows protégé par Defender. Le dossier contient uniquement les sept fichiers extraits. Le script contrôle les signatures du MSI et de ses composants, le texte de la licence, les empreintes des fichiers et les événements de chaque analyse. Conservez les empreintes du MSI et de RustApps.exe avec la version des signatures Defender. Refaites le contrôle avant publication et après une mise à jour des signatures.
-3. En cas de succès, lancez le workflow **Paquet Windows** sur la même révision avec `verified_sha256` égal à l’empreinte vérifiée. Trois postes jetables contrôlent séparément une installation neuve et les mises à niveau depuis les versions publiques 1.2.1 et 1.2.9. Les contrôles portent sur le profil, le chargement de l’accueil et la détection des trois dépôts renommés. Le MSI 1.2.10 est un cas de test local distinct. Ne le téléversez pas pour ces essais.
+3. En cas de succès, lancez le workflow **Paquet Windows** sur la même révision avec `verified_sha256` égal à l’empreinte vérifiée. Quatre postes jetables contrôlent séparément une installation neuve et les mises à niveau depuis les versions publiques 1.2.1, 1.2.9 et 1.2.36. Les contrôles portent sur les fichiers installés, le profil, le chargement de l’accueil et la détection des dépôts. Le MSI 1.2.10 est un cas de test local distinct. Ne le téléversez pas pour ces essais.
 4. Une alerte ou une vérification incomplète bloque la diffusion. Contrôlez de nouveau la révision, le contenu et l’empreinte du brouillon juste avant de publier le même MSI. Toute autre fabrication nécessite un nouveau contrôle.
 
 ## Recréer le MSI

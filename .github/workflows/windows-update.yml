@@ -56,6 +56,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Échec de la vérification WebView2' }
       - name: Tester les refus de signature et la confiance Windows
         run: ./tools/Test-Signing.ps1
+      - name: Tester les contrôles de migration sans installation
+        run: ./tools/Test-UpgradeChecks.ps1
       - name: Signaler une identité de signature absente
         if: vars.RUSTAPPS_SIGNER_SHA256 == ''
         run: Write-Host '::warning::Signature publique non configurée. Aucun MSI ni brouillon ne sera créé.'
@@ -106,7 +108,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version invalide' }
-          if (([version]$version).ToString(3) -in '1.2.2','1.2.3','1.2.4','1.2.7') { throw 'Version retirée' }
+          if (([version]$version).ToString(3) -in '1.2.2','1.2.3','1.2.4','1.2.7','1.2.33','1.2.34') { throw 'Version retirée' }
           $out = (Resolve-Path update-out).Path
           $files = @(Get-ChildItem -LiteralPath $out -File -Recurse -Force)
           $paths = @($files | ForEach-Object { [IO.Path]::GetRelativePath($out, $_.FullName).Replace('\','/') })
@@ -137,7 +139,9 @@ jobs:
             '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
             'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
             'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
-            '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9'
+            '4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9',
+            '1a00dd46f54aad34cd28ecc8c5ce94cc914f0a525b95d66f66e026caa71d1ef4',
+            '7160fc0c6c90cec55a354a5408f9d27ef5bc45cc77b9f1f15f21a958f8c6d3c8'
           )) { throw 'MSI retiré' }
           . ./tools/Signing.ps1
           Assert-RustAppsSignature -Path $env:ASSET
@@ -147,7 +151,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['fresh', '1.2.1', '1.2.9']
+        baseline: ['fresh', '1.2.1', '1.2.9', '1.2.36']
     if: github.repository == 'devnsanchez/RustApps' && github.ref == 'refs/heads/main' && inputs.verified_sha256 != ''
     # GitHub réserve la lecture des brouillons aux comptes ayant le droit de publier.
     permissions:
@@ -161,22 +165,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14.11'
+          architecture: x64
       - name: Vérifier le brouillon de cette révision sans le reconstruire
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED: ${{ inputs.verified_sha256 }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:EXPECTED -cnotmatch '^[a-f0-9]{64}$') { throw 'Empreinte invalide' }
+          if ($env:EXPECTED -cnotmatch '\A[a-f0-9]{64}\z' -or $env:EXPECTED -in @(
+            '1a00dd46f54aad34cd28ecc8c5ce94cc914f0a525b95d66f66e026caa71d1ef4',
+            '7160fc0c6c90cec55a354a5408f9d27ef5bc45cc77b9f1f15f21a958f8c6d3c8'
+          )) { throw 'Empreinte invalide ou retirée' }
           $releases = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json
           if ($LASTEXITCODE) { throw 'Accès aux brouillons impossible' }
           $matchesForHead = @($releases | Where-Object { $_.draft -and -not $_.prerelease -and $_.tag_name -ceq "windows-$env:GITHUB_SHA" -and $_.target_commitish -ceq $env:GITHUB_SHA })
           if ($matchesForHead.Count -ne 1 -or $matchesForHead[0].assets.Count -ne 1) { throw 'Brouillon absent ou ambigu' }
           $asset = $matchesForHead[0].assets[0]
-          if ($asset.digest -cne "sha256:$env:EXPECTED" -or $asset.id -notmatch '^\d+$') { throw 'Paquet non vérifié' }
+          $version = (Select-String -LiteralPath Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z' -or [version]$version -le [version]'1.2.36' -or
+              $asset.name -cne "RustApps-$version-x64.msi" -or $asset.state -cne 'uploaded' -or $asset.size -le 0 -or
+              $asset.digest -cne "sha256:$env:EXPECTED" -or $asset.id -notmatch '\A[1-9][0-9]*\z') { throw 'Paquet non vérifié' }
           $package = Join-Path $env:RUNNER_TEMP 'candidate.msi'
+          if (Test-Path -LiteralPath $package) { throw 'Destination déjà utilisée.' }
           gh api -H 'Accept: application/octet-stream' "repos/$env:GITHUB_REPOSITORY/releases/assets/$($asset.id)" > $package
-          if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $package).Hash -ne $env:EXPECTED) { throw 'Transfert non vérifié' }
+          if ($LASTEXITCODE -or (Get-Item -LiteralPath $package).Length -ne $asset.size -or
+              (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash -ne $env:EXPECTED) { throw 'Transfert non vérifié' }
           . ./tools/Signing.ps1
           Assert-RustAppsSignature -Path $package
       - name: Tester sur un poste jetable la mise à niveau du MSI et les trois dépôts

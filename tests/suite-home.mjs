@@ -26,6 +26,26 @@ test("sept canaux stables et trois diffusions suspendues, indépendamment du cat
   assert.equal(JSON.parse(ctx.supportSummary({id:"luma",version:"0.5.8"})).version,"0.5.8");
 });
 
+test("installation incomplète : pas de nouvelle soumission ni d’erreur privée dans le diagnostic", async () => {
+  const src = source("home.js");
+  const ctx = { window:{addEventListener(){},suiteBatch:{update:()=>assert.fail("relance")}},
+    M:{open:false}, btn:()=>"" };
+  runInNewContext(src.slice(0,src.indexOf('by("modeAdvanced").insertAdjacentHTML')) +
+    "\nthis.current=a=>{collection=[a];return filteredHome('attention')};",ctx);
+  const item = {id:"rustapps",installed:true,pilotMissing:true,installationIssue:"worker_missing"};
+  assert.equal(ctx.current(item).length,1);
+  assert.match(ctx.installationWarning(item),/RustApps-Update.exe/);
+  assert.match(ctx.repairGuide(item),/quarantaine/);
+  assert.equal(JSON.parse(ctx.supportSummary(item)).installationIssue,"worker_missing");
+  ctx.updateCards([{id:"rustapps",state:"available"}]);
+  assert.equal(item.batch,undefined);
+  item.batch={state:"available"};
+  await ctx.homeAction("homeChange","rustapps");
+  item.installationIssue = "<script>profil-prive</script>";
+  assert.doesNotMatch(ctx.repairGuide(item),/profil-prive|<script>/);
+  assert.equal(ctx.installationWarning({pilotMissing:false}),"");
+});
+
 test("seule la fiche de RustApps installé peut activer les mises à jour à la fermeture", async () => {
   const home = source("home.js");
   const saved = [];

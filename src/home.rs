@@ -86,13 +86,13 @@ fn snapshot(root: &Path, db: &Db, native: &[Value]) -> Result<Value> {
         apps.push(entry(root, id, native, &matches[0])?);
     }
     let settings = db.get("settings")?;
-    let pilot_available = pilot::executable().is_some();
+    let issue = pilot::installation_issue();
     Ok(json!({
         "apps":apps, "winrust":winrust::card(db, false)?,
         "theme":settings["theme"].as_str().unwrap_or("dark"),
         "rustAppsAutoUpdate":settings["rustAppsAutoUpdate"] == true,
-        "canAutoUpdate":suite_batch::installed_library(),
-        "locked":db.get("locked")?, "pilotAvailable":pilot_available
+        "canAutoUpdate":issue.is_none() && suite_batch::installed_library(),
+        "locked":db.get("locked")?, "pilotAvailable":issue.is_none(), "installationIssue":issue
     }))
 }
 

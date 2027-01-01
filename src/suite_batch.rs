@@ -690,6 +690,14 @@ mod tests {
                 "1.2.7",
                 "4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9",
             ),
+            (
+                "1.2.33",
+                "1a00dd46f54aad34cd28ecc8c5ce94cc914f0a525b95d66f66e026caa71d1ef4",
+            ),
+            (
+                "1.2.34",
+                "7160fc0c6c90cec55a354a5408f9d27ef5bc45cc77b9f1f15f21a958f8c6d3c8",
+            ),
         ] {
             for (offered, digest) in [(version, "a".repeat(64)), ("1.2.5", hash.to_owned())] {
                 let mut p = plan("rustapps");

@@ -198,7 +198,7 @@ if ($parseErrors) { throw $parseErrors[0] }
 foreach ($node in $ast.EndBlock.Statements) {
     if ($node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in
         'Get-RustAppsSigner','Get-ExpectedRustAppsSigner','Assert-RustAppsSignatures','Get-RustAppsScriptSource',
-        'Assert-RustAppsLicense') {
+        'Assert-RustAppsLicense','Get-ReleaseProtection','Get-ApprovedUnsignedRevision') {
         . ([scriptblock]::Create($node.Extent.Text))
     }
 }
@@ -234,6 +234,27 @@ Assert-Rejected { Get-ExpectedRustAppsSigner }
 $env:RUSTAPPS_SIGNER_SHA256 = $expected
 $Extracted = (Get-Location).Path
 $Msi = Join-Path $Extracted 'test.msi'
+function Get-CimInstance([string]$Namespace, [string]$ClassName, [string]$Property) {
+    if ($ClassName -eq 'MSFT_MpThreatDetection') { return [pscustomobject]@{ Resources=@($resource) } }
+    if ($ClassName -ne 'MSFT_MpComputerStatus') { throw 'Unexpected class.' }
+    return [pscustomobject]@{AMServiceEnabled=$true;AntivirusEnabled=$true;RealTimeProtectionEnabled=$true
+        AMRunningMode='Normal';DefenderSignaturesOutOfDate=$false;AntivirusSignatureVersion='test';AMEngineVersion='test'}
+}
+$destination = 'C:\fixture\Programs\RustApps'
+$resource = 'file:_C:\fixture\programs\rustapps\RustPilot\rustpilot.exe'
+$null = Get-ReleaseProtection
+Assert-Rejected { Get-ReleaseProtection $destination }
+$resource = 'file:_C:\fixture\Programs\RustApps-old\RustApps.exe'
+$null = Get-ReleaseProtection $destination
+$resource = "file:_$Extracted\RustApps.exe"
+Assert-Rejected { Get-ReleaseProtection $destination }
+$resource = "file:_$Msi"
+Assert-Rejected { Get-ReleaseProtection }
+$Update = $true
+$Version = '1.2.37'
+function Get-AuthenticodeSignature { throw 'New versions require the signed path.' }
+if (Get-ApprovedUnsignedRevision) { throw 'Invalid exception.' }
+$Update = $false
 $payload = @{DesktopExe='desktop.exe';CliExe='cli.exe';PilotExe='pilot.exe';PilotWorker='worker.exe';UpdateScript='test.ps1'}
 $names = @{}
 $hashes = @{}
@@ -310,6 +331,186 @@ Assert-Rejected { Get-ExpectedRustAppsSigner }
             with self.assertRaisesRegex(RuntimeError, "Réouverture annulée"):
                 u.match_rustapps_installation(self.proof)
 
+    def installed_fixture(self):
+        from dataclasses import replace
+        version = "1.2.36"
+        self.plan.update(asset=f"RustApps-{version}-x64.msi", version=version)
+        self.proof.update(Version=version, Hashes=self.expected_hashes(version),
+                          FirstEvent=87, FirstTime=456, Authenticode="OK", SignerSHA256="a" * 64)
+        self.previous = dict(self.proof, FirstEvent=42, FirstTime=123)
+        self.after = {k: self.proof[k] for k in (
+            "Defender", "Product", "Version", "SHA256", "EngineVersion", "SignatureVersion")}
+        self.after.update(InstalledHashes=self.proof["Hashes"], PreviousEvent=87, PreviousTime=456)
+        app = replace(u.APPS["rustapps"], target=self.root / "Programs/RustApps")
+        self.enterContext(patch.dict(u.APPS, rustapps=app))
+        (app.target / "RustPilot").mkdir(parents=True)
+        self.files = {name: u.rustapps_component(app.target, name) for name in self.proof["Hashes"]}
+        for name, file in self.files.items():
+            file.write_bytes(name.encode())
+        self.install.return_value = self.files["RustApps.exe"]
+        self.enterContext(patch.object(u, "scan_rustapps", side_effect=[self.previous, self.proof]))
+        self.enterContext(patch.object(u, "registration", return_value=version))
+        self.enterContext(patch.object(u, "disk_version", return_value=version))
+        self.enterContext(patch.object(u, "rustify_msi", return_value=reader))
+        self.run.side_effect = None
+        self.run.return_value = json.dumps(self.after)
+        return self.root / self.plan["asset"]
+
+    def test_installed_scan_is_bound_to_the_last_preflight_before_receipt_and_reopen(self):
+        msi = self.installed_fixture()
+        def verify(*args, **kwargs):
+            self.install.assert_called_once()
+            self.remember.assert_not_called()
+            self.start.assert_not_called()
+            self.assertNotIn("-Extracted", args)
+            self.assertEqual(args[args.index("-VerifyInstalled"):], (
+                "-VerifyInstalled", "-Msi", msi, "-Version", "1.2.36", "-Sha256", self.plan["sha256"],
+                "-PreviousEvent", "87", "-PreviousTime", "456"))
+            return json.dumps(self.after)
+        self.run.side_effect = verify
+        self.update()
+        self.run.assert_called_once()
+        self.remember.assert_called_once_with(self.plan, expected=self.proof["Hashes"]["RustApps.exe"])
+        self.start.assert_called_once_with(self.plan)
+
+    def test_late_alert_after_msi_blocks_receipt_and_reopening(self):
+        self.installed_fixture()
+        self.run.side_effect = RuntimeError("Alerte avec chemin privé")
+        with self.assertRaisesRegex(RuntimeError, "Après installation") as error:
+            self.update()
+        self.assertNotIn("privé", str(error.exception))
+        self.install.assert_called_once()
+        self.run.assert_called_once()
+        self.remember.assert_not_called()
+        self.start.assert_not_called()
+
+    def test_missing_or_changed_real_component_blocks_receipt_and_reopening(self):
+        self.installed_fixture()
+        def quarantine(*args, **kwargs):
+            self.files["rustpilot.exe"].unlink()
+            return json.dumps(self.after)
+        self.run.side_effect = quarantine
+        with self.assertRaisesRegex(RuntimeError, "Après installation"):
+            self.update()
+        self.install.assert_called_once()
+        self.run.assert_called_once()
+        self.remember.assert_not_called()
+        self.start.assert_not_called()
+
+    def test_incomplete_or_unrelated_installed_proof_is_rejected(self):
+        msi = self.installed_fixture()
+        msi.write_bytes(b"abc")
+        for change in (dict(Defender="alert"), dict(EngineVersion="other"), dict(SignatureVersion="other"),
+                       dict(PreviousTime=123), dict(PreviousEvent=42), dict(Version="1.2.35"),
+                       dict(InstalledHashes={}), dict(SHA256="0" * 64), dict(Product="other")):
+            self.run.return_value = json.dumps(dict(self.after, **change))
+            with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, "Après installation"):
+                u.verify_installed_rustapps(self.plan, msi, self.proof)
+        self.run.return_value = json.dumps(self.proof)
+        with self.assertRaisesRegex(RuntimeError, "Après installation"):
+            u.verify_installed_rustapps(self.plan, msi, self.proof)
+        self.run.reset_mock()
+        for name, file in self.files.items():
+            with self.subTest(component=name), self.assertRaisesRegex(RuntimeError, "Après installation"):
+                file.write_bytes(b"other")
+                u.verify_installed_rustapps(self.plan, msi, self.proof)
+            file.write_bytes(name.encode())
+        self.run.assert_not_called()
+
+    @unittest.skipUnless(os.name == "nt", "Windows PowerShell requis")
+    def test_installed_files_and_defender_history_with_isolated_event_log(self):
+        source = Path(__file__).resolve().parents[1] / "tools/Test-RustAppsPackage.ps1"
+        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        # Charger seulement les fonctions pures. Les sept fichiers sont des textes
+        # temporaires et les événements, les analyses et le moteur sont simulés.
+        script = r"""
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$parseErrors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile($env:RP_SOURCE, [ref]$null, [ref]$parseErrors)
+if ($parseErrors) { throw $parseErrors[0] }
+foreach ($node in $ast.EndBlock.Statements) {
+    if ($node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in
+        'Get-ReleasePath','Get-InstalledHashes','Assert-ReleaseEvents','Confirm-InstalledFiles') {
+        . ([scriptblock]::Create($node.Extent.Text))
+    }
+}
+$Expected = [ordered]@{
+    DesktopExe='RustApps.exe'; CliExe='rustapps-cli.exe'; UpdateScript='self-update.ps1'
+    PilotExe='RustPilot\rustpilot.exe'; PilotWorker='RustPilot\RustApps-Update.exe'
+    PilotNotices='RustPilot\Python-Tcl-Tk.txt'; RustAppsLicense='RustPilot\LICENSE.txt'
+}
+$Extracted = (Get-Location).Path
+$Msi = Join-Path $Extracted 'fixture.msi'
+[IO.File]::WriteAllText($Msi, 'fixture')
+$Sha256 = (Get-FileHash -LiteralPath $Msi).Hash
+$Version = '1.2.36'
+$payload = [ordered]@{}
+[void][IO.Directory]::CreateDirectory((Join-Path $Extracted 'RustPilot'))
+foreach ($id in $Expected.Keys) {
+    $payload[$id] = [IO.Path]::GetFileName($Expected[$id])
+    [IO.File]::WriteAllText((Join-Path $Extracted $Expected[$id]), $id)
+}
+$log = 'isolated'
+$PreviousEvent = 11
+$bookmark = 21
+$anchor = [datetime]::UtcNow
+$PreviousTime = $anchor.Ticks
+$initial = [pscustomobject]@{AntivirusSignatureVersion='test';AMEngineVersion='engine'}
+function Start-Sleep { throw 'Scan incomplete.' }
+function Get-WinEvent([string]$LogName, [string]$FilterXPath) {
+    if ($LogName -ne 'isolated' -or $FilterXPath -notmatch '>= 11\b') { throw 'Invalid start.' }
+    return $script:events
+}
+function Get-ReleaseProtection {
+    if ($scenario -eq 'late') { $script:events += [pscustomobject]@{RecordId=50;Id=1117} }
+    if ($scenario -eq 'changed') { return [pscustomobject]@{AntivirusSignatureVersion='other';AMEngineVersion='engine'} }
+    return $initial
+}
+function Invoke-ReleaseScanner([string]$File) {
+    $n = $script:seen.Count
+    $script:seen += $File
+    if ($scenario -eq 'missing' -and $n -eq 6) { return }
+    if ($scenario -eq 'mutation' -and $n -eq 6) { [IO.File]::AppendAllText($File, 'change') }
+    foreach ($id in 1000,1001) {
+        $escaped = [Security.SecurityElement]::Escape($File)
+        $xml = '<Event><EventData><Data Name="Scan ID">' + $n + '</Data><Data Name="Scan Resources">file:_' + $escaped + '</Data></EventData></Event>'
+        $item = [pscustomobject]@{RecordId=22+2*$n+($id-1000);Id=$id;Xml=$xml}
+        $item | Add-Member ScriptMethod ToXml { $this.Xml }
+        $script:events = @($item) + $script:events
+    }
+}
+foreach ($scenario in 'ok','before','late','missing','changed','truncated','differentTime','mutation') {
+    $script:seen = @()
+    $script:events = @([pscustomobject]@{RecordId=$bookmark;Id=1001})
+    if ($scenario -eq 'before') { $script:events += [pscustomobject]@{RecordId=16;Id=1116} }
+    if ($scenario -ne 'truncated') {
+        $stamp = if ($scenario -eq 'differentTime') { $anchor.AddMinutes(1) } else { $anchor }
+        $script:events += [pscustomobject]@{RecordId=$PreviousEvent;Id=1000;TimeCreated=$stamp}
+    }
+    try { $proof = Confirm-InstalledFiles } catch {
+        if ($scenario -eq 'ok') { throw }
+        continue
+    }
+    if ($scenario -ne 'ok') { throw "Rejection required: $scenario" }
+    if ($proof.InstalledHashes.Count -ne 7 -or $seen.Count -ne 7 -or
+        $proof.PreviousEvent -ne 11 -or $proof.PreviousTime -ne $PreviousTime) { throw 'Incomplete proof.' }
+    foreach ($id in $Expected.Keys) {
+        $file = Join-Path $Extracted $Expected[$id]
+        if ($file -notin $seen -or $proof.InstalledHashes[$payload[$id]] -ne (Get-FileHash -LiteralPath $file).Hash) {
+            throw 'Invalid installed file.'
+        }
+    }
+}
+Write-Output 'verified'
+"""
+        env = dict(os.environ, RP_SOURCE=str(source), PSModulePath=str(shell.parent / "Modules"))
+        result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
+                                env=env, cwd=self.root, timeout=30, capture_output=True,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), b"verified")
+
     def test_manual_check_never_installs_or_opens_a_window(self):
         msi = self.root / self.plan["asset"]
         msi.write_bytes(b"abc")
@@ -321,6 +522,22 @@ Assert-Rejected { Get-ExpectedRustAppsSigner }
             window.assert_not_called()
         self.install.assert_not_called()
         self.wait.assert_not_called()
+
+    def test_unsigned_transition_ends_at_36_and_excludes_suspended_releases(self):
+        revision = "a" * 40
+        tag = "windows-" + revision
+        for minor in (32, 33, 34, 35, 36, 37, 99):
+            with self.subTest(minor=minor):
+                version = f"1.2.{minor}"
+                asset = f"RustApps-{version}-x64.msi"
+                path = self.root / asset
+                path.write_bytes(b"abc")
+                plan = dict(self.plan, version=version, repo="RustApps", commit=revision, tag=tag, asset=asset,
+                            url=f"https://github.com/devnsanchez/RustApps/releases/download/{tag}/{asset}")
+                proof = dict(ApprovedRevision=revision, Authenticode="NotSigned")
+                self.assertEqual(bool(u.approved_unsigned_update(plan, path, proof, None)), minor in (32, 35, 36))
+                plan["sha256"] = u.WITHDRAWN_RUSTAPPS["1.2.34"]
+                self.assertFalse(u.approved_unsigned_update(plan, path, proof, None))
 
     def test_temporary_msi_requires_reviewed_revision_and_identical_history(self):
         version = "1.2.15"

@@ -235,7 +235,7 @@ pub(crate) fn withdrawn(id: &str, info: &Value) -> bool {
                 .any(|hash| sha.eq_ignore_ascii_case(hash))
             });
     }
-    const WITHDRAWN: [(&str, &str); 4] = [
+    const WITHDRAWN: [(&str, &str); 6] = [
         (
             "1.2.2",
             "86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
@@ -251,6 +251,14 @@ pub(crate) fn withdrawn(id: &str, info: &Value) -> bool {
         (
             "1.2.7",
             "4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9",
+        ),
+        (
+            "1.2.33",
+            "1a00dd46f54aad34cd28ecc8c5ce94cc914f0a525b95d66f66e026caa71d1ef4",
+        ),
+        (
+            "1.2.34",
+            "7160fc0c6c90cec55a354a5408f9d27ef5bc45cc77b9f1f15f21a958f8c6d3c8",
         ),
     ];
     id == "rustapps"

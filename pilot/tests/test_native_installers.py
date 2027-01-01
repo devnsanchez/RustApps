@@ -160,9 +160,11 @@ class NativeInstallerTests(unittest.TestCase):
         withdrawn = ("86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e",
                      "a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7",
                      "f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50",
-                     "4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9")
+                     "4bd5c5d4880ca4fa70720e6210d6be82d61bcfd52b207e81c2b6c8f39e86d6e9",
+                     "1a00dd46f54aad34cd28ecc8c5ce94cc914f0a525b95d66f66e026caa71d1ef4",
+                     "7160fc0c6c90cec55a354a5408f9d27ef5bc45cc77b9f1f15f21a958f8c6d3c8")
         for version, sha in (("1.2.2", "b" * 64), ("1.2.3", "b" * 64), ("1.2.4", "b" * 64),
-                             ("1.2.7", "b" * 64),
+                             ("1.2.7", "b" * 64), ("1.2.33", "b" * 64), ("1.2.34", "b" * 64),
                              *(("1.2.5", digest) for digest in withdrawn)):
             data = publication("rustapps", version)
             data["assets"][0]["digest"] = "sha256:" + sha
@@ -179,8 +181,9 @@ class NativeInstallerTests(unittest.TestCase):
     def prepare_missing_desktop(self):
         # Les MSI de ces tests ne contiennent que trois octets. Les contrôles
         # de fichiers et leurs erreurs sont couverts par test_rustapps_defender.
-        self.enterContext(patch.object(u, "scan_rustapps"))
-        self.enterContext(patch.object(u, "match_rustapps_installation"))
+        self.enterContext(patch.object(u, "scan_rustapps", return_value=dict(
+            Hashes={"RustApps.exe": hashlib.sha256(b"new").hexdigest()})))
+        self.after = self.enterContext(patch.object(u, "verify_installed_rustapps"))
         app = replace(u.APPS["rustapps"], target=self.root / "Programs/RustApps")
         self.enterContext(patch.dict(u.APPS, rustapps=app))
         (app.target / "RustPilot").mkdir(parents=True)
@@ -240,6 +243,7 @@ class NativeInstallerTests(unittest.TestCase):
         u.main()
         self.assertEqual(json.loads(self.output.getvalue()),
                          dict(app="rustapps", installed=True, version="1.2.5"))
+        self.after.assert_called_once()
         self.assertEqual(self.msi.call_count, 2)
         self.msi.assert_called_with(u.MSI["rustapps"])
         self.assertEqual(self.busy.call_count, 2)

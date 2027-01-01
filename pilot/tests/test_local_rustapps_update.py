@@ -44,6 +44,8 @@ class LocalUpdateTests(unittest.TestCase):
         self.metadata = self.enterContext(patch.object(u, "run", return_value="1.2.8.0\n1.2.8.0"))
         self.scan = self.enterContext(patch.object(u, "scan_rustapps", return_value=dict(
             Version="1.2.10", Defender="OK", Hashes={name: hashlib.sha256(b"new").hexdigest() for name in self.files})))
+        self.after = self.enterContext(patch.object(u, "verify_installed_rustapps",
+            side_effect=lambda plan, path, proof: u.match_rustapps_installation(proof)))
         self.install = self.enterContext(patch.object(u, "rustapps_msi", side_effect=self.simulate_msi))
         for action in ("reopen", "wait_for_exit", "request_exit", "latest", "request"):
             self.enterContext(patch.object(u, action, side_effect=AssertionError(action)))
@@ -86,6 +88,7 @@ class LocalUpdateTests(unittest.TestCase):
         self.assertFalse(result["running"] or result["reboot_required"])
         self.install.assert_called_once_with(self.path, apply=True)
         self.assertEqual(self.scan.call_count, 2)
+        self.after.assert_called_once()
         receipt = json.loads((u.CACHE / "rustapps/installed.json").read_bytes())
         self.assertEqual((receipt["source"], receipt["asset_sha256"], receipt["commit"]),
                          ("local-msi", self.sha, None))

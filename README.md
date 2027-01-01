@@ -8,6 +8,8 @@ RustApps réunit **dix applications Windows** dans une bibliothèque. Depuis **M
 
 [Découvrir la suite](#les-dix-applications) · [Démarrer](#démarrer) · [Mises à jour](#mettre-à-jour-une-application-rust) · [Guide hors ligne](docs/index.html)
 
+> **Alerte Microsoft Defender** — Des détections ont concerné des fichiers installés sur les versions 1.2.33 et 1.2.34. Si votre PC affiche une alerte ou si un fichier manque, interrompez la mise à jour et laissez la quarantaine en place. [Consulter les consignes et les versions concernées](docs/INSTALLATION.md#alerte-microsoft-defender).
+
 ![Accueil de RustApps avec les neuf applications, leurs versions et les boutons Installer ou Lancer](docs/apercus/bibliotheque.png)
 
 *Bibliothèque de démonstration. Six applications sont installées et trois sont ouvertes. Le bouton **Lancer** apparaît sur les fiches des applications installées qui sont fermées.*
