@@ -1409,9 +1409,9 @@ OFFICIAL_INSTALLERS = {
         "RustPilot-dorion-7.1.14-windows-x64-setup.exe", 5258285,
         "aa86a461557cb37762d61c661f5a088a42373403811a608c3c7b075b0c19bd55"),
     "luma": OfficialInstaller(
-        "RustFlix", "windows-e0cb99835447a544985200336a199453f198c3c9", "1.4.0",
-        "RustPilot-luma-1.4.0-windows-x64.msi", 50024448,
-        "a769a857959a32d3f8465e94b66d621e54947f0f82a674136af3cb0fb267a4fc"),
+        "RustFlix", "windows-cf66094c71eba7bfc8199d7780ef84e7dd1cb984", "1.5.0",
+        "RustPilot-luma-1.5.0-windows-x64.msi", 50044928,
+        "77b4031327b87edbe919903b321d2f2c02aac9ac2d6ae574f1f133289c0a009d"),
     "rustmeeter": OfficialInstaller(
         "RustMeeter", "v1.1.0", "1.1.0",
         "RustMeeter-1.1.0-windows-x64-setup.exe", 2791499,
