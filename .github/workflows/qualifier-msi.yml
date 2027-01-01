@@ -1,10 +1,10 @@
-name: Qualification ponctuelle du MSI RustApps 1.2.30
+name: Qualification ponctuelle du MSI RustApps 1.2.31
 
 on:
   workflow_dispatch:
     inputs:
       verified_sha256:
-        description: SHA-256 du MSI 1.2.30 non signé déjà contrôlé avec Defender
+        description: SHA-256 du MSI 1.2.31 non signé déjà contrôlé avec Defender
         type: string
         required: true
 
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['fresh', '1.2.1', '1.2.9', '1.2.14', '1.2.15', '1.2.20', '1.2.21', '1.2.22', '1.2.23', '1.2.24', '1.2.25', '1.2.26', '1.2.27', '1.2.28', '1.2.29']
+        baseline: ['fresh', '1.2.1', '1.2.9', '1.2.14', '1.2.15', '1.2.20', '1.2.21', '1.2.22', '1.2.23', '1.2.24', '1.2.25', '1.2.26', '1.2.27', '1.2.28', '1.2.29', '1.2.30']
     # GitHub réserve les brouillons aux comptes pouvant publier.
     # Seule l'étape de lecture reçoit le jeton. Aucun identifiant Git persistant.
     permissions:
@@ -42,14 +42,14 @@ jobs:
           $revision = git rev-parse HEAD
           if ($LASTEXITCODE -or $revision -cne $env:GITHUB_SHA) { throw 'La branche main a changé.' }
           $version = (Select-String -LiteralPath Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-          if ($version -cne '1.2.30') { throw 'Qualification strictement réservée à RustApps 1.2.30.' }
+          if ($version -cne '1.2.31') { throw 'Qualification strictement réservée à RustApps 1.2.31.' }
       - name: Lire le seul MSI du brouillon de cette révision
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = "windows-$env:GITHUB_SHA"
-          $name = 'RustApps-1.2.30-x64.msi'
+          $name = 'RustApps-1.2.31-x64.msi'
           $package = Join-Path $env:RUNNER_TEMP $name
           if (Test-Path -LiteralPath $package) { throw 'Destination déjà utilisée.' }
           $releases = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json

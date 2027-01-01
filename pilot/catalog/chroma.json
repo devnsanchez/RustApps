@@ -12,6 +12,7 @@
   {"name":"sensors","description":"Lire les données disponibles des sondes via la CLI native Chroma.","args":{},"write":false},
   {"name":"profiles.list","description":"Lister les profils de l’éditeur RustCore Chroma.","args":{},"write":false},
   {"name":"settings.get","description":"Lire les préférences locales de l’éditeur RustCore Chroma.","args":{},"write":false},
+  {"name":"settings.keep_lights","description":"Chroma fermé, sauvegarder puis régler la conservation de la couleur de la tour à la fermeture. Exige confirm=true. Avec enabled=true, après un envoi direct réussi, LightingService restera en pause à la sortie. Aucun envoi matériel immédiat.","args":{"enabled":"boolean","confirm":"boolean"},"write":true},
   {"name":"rgb.check","description":"Contrôler la présence et la disponibilité des interfaces d’éclairage.","args":{},"write":false},
   {"name":"rgb.probe","description":"Interroger la configuration USB Aura sans changer de mode ni de couleur. Requiert target=board ou target=monitor et confirm=true. Depuis Chroma 0.3.19, exclusive=true sur board permet de suspendre temporairement LightingService via le relais et de vérifier sa restitution, sans élévation.","args":{"target":"string","confirm":"boolean","exclusive?":"boolean"},"write":true},
   {"name":"rgb.plan","description":"Valider les couleurs sans les appliquer. Objet colors par zone monitor, board, logo, ring, keyboard, mouse ou dock au format #RRGGBB.","args":{"colors":"object"},"write":false},

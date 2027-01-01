@@ -1397,13 +1397,13 @@ OFFICIAL_INSTALLERS = {
         "RustRecord-0.2.6-x64.msi", 3121152,
         "4c902b24163020fab8e930e91ff74141269eff49bf090ca9bd304b3fa2c4fcf2"),
     "rustify": OfficialInstaller(
-        "RustIfy", "v1.0.0", "1.0.0",
-        "RustIfy-v1.0.0-x86_64-pc-windows-msvc.msi", 20406427,
-        "3ca7330f6e01599aed1401309652a3252f539332e34586d080cbae9bc72f0589"),
+        "RustIfy", "v1.1.0", "1.1.0",
+        "RustIfy-v1.1.0-x86_64-pc-windows-msvc.msi", 22479003,
+        "07366b82846c21867f81b5163b0603b0294edd74a560555d4d1c2ec884f130eb"),
     "aurora": OfficialInstaller(
-        "RustSteam", "windows-2ac9d86a3ac8692d0c7120e5d8b099718fe7c0a6", "1.0.10",
-        "RustPilot-aurora-1.0.10-windows-x64.msi", 24043520,
-        "246151a292ba25ed1b5205b2fd337fc76189dea99cfd9b9bae2a69d7b73a0d59"),
+        "RustSteam", "windows-054a15e407840f7af3ef1d10ae6868ae105cdbaa", "1.0.11",
+        "RustPilot-aurora-1.0.11-windows-x64.msi", 23871488,
+        "6062b72886c0440073279457d376249c42254499f22710c3a2f65f1e1235b57e"),
     "dorion": OfficialInstaller(
         "RustCord", "windows-d77ac29d6a6b782458a90db649afe1b118cde0f8", "7.1.14",
         "RustPilot-dorion-7.1.14-windows-x64-setup.exe", 5258285,
@@ -1421,22 +1421,22 @@ OFFICIAL_INSTALLERS = {
         "RustPilot-chroma-1.0.0-windows-x64.msi", 2019328,
         "3a38451719788c7ce87eb6178f2ccb818c91144e6c46b5380b2f90a794995935"),
     "rustsynapse": OfficialInstaller(
-        "RustSynapse", "windows-9dfce1a06124c5bcbdd619106df6efd39bed3fc7", "1.0.0",
-        "RustPilot-rustsynapse-1.0.0-windows-x64.msi", 4407296,
-        "feeafbeff42376c375195072b67feec4e010fabd85013bde990791dc56fcce0f"),
+        "RustSynapse", "windows-988fe3991b1dd649d7b26b817ed372cdcaa7b5a0", "1.1.0",
+        "RustPilot-rustsynapse-1.1.0-windows-x64.msi", 5201920,
+        "a5687106ea0f8b030eb314975568a2cd288a81a4d71441d2de5af5160eddabde"),
     "sillage": OfficialInstaller(
-        "RustChrome", "windows-bb53b04891fb954fb22d96689ae67c532a8d54e3", "1.0.3",
-        "RustChrome-Setup-1.0.3-x64.exe", 458614793,
-        "22ab9149c218627af2a6774c02b06adadbe814f44a79df57be4693d3aba75d47"),
+        "RustChrome", "windows-a7d4b2d17aae2e191b301b816b49a2c6498d035a", "1.0.4",
+        "RustChrome-Setup-1.0.4-x64.exe", 458247855,
+        "00b392643a62ab90e852a524a4ec5773bda418354a946cd8b154fd0cdaa199b5"),
 }
 
 
 # Transition contrôlée pour ce bundle uniquement. Le MSI 1.0.0 reste
 # épinglé séparément pour les installations historiques.
 OFFICIAL_CHROMA_BUNDLE = OfficialInstaller(
-    "RustCore-Chroma", "windows-f449c0abab8ff3e60d38d616652cab0b567b8548", "1.0.5",
-    "RustPilot-chroma-1.0.5-windows-x64-setup.exe", 3517518,
-    "9365c0534672d0ef8b0c4ef46f21076c8fff0654ce915620cde73c25f31a1710")
+    "RustCore-Chroma", "windows-e9082eff47b88bedd2907881617500a4a65c8e96", "1.1.0",
+    "RustPilot-chroma-1.1.0-windows-x64-setup.exe", 3522690,
+    "ad731ce9a0ef5e696e661fa54b6c1dac4819e72770d996a965b08a2bac7f95e2")
 
 
 def system_powershell():

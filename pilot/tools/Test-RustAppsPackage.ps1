@@ -186,7 +186,7 @@ function Get-ApprovedUnsignedRevision {
     $signature = Get-AuthenticodeSignature -LiteralPath $Msi
     if ($signature.Status -ne 'NotSigned') { return }
     $current = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\RustApps\Installer' -Name Version
-    if ($current -notin '1.2.10','1.2.14','1.2.15','1.2.20','1.2.21','1.2.22','1.2.23','1.2.24','1.2.25','1.2.26','1.2.27','1.2.28','1.2.29','1.2.30' -or [version]$current -ge [version]$Version) {
+    if ($current -notin '1.2.10','1.2.14','1.2.15','1.2.20','1.2.21','1.2.22','1.2.23','1.2.24','1.2.25','1.2.26','1.2.27','1.2.28','1.2.29','1.2.30','1.2.31' -or [version]$current -ge [version]$Version) {
         throw 'Installation de départ non autorisée.'
     }
     $local = [Environment]::GetFolderPath('LocalApplicationData')

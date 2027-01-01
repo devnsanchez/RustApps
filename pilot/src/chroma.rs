@@ -1,5 +1,5 @@
-//! Module autonome de préparation. Aucun accès aux profils de l'éditeur de bureau.
-//! Les seuls envois physiques passent par la validation native de RustSynapse.
+//! Les scènes de préparation restent séparées des profils de l’éditeur.
+//! Une préférence de fermeture peut être modifiée hors session, sans envoi USB.
 use crate::Reply;
 use serde_json::{Value, json};
 use std::{
@@ -212,6 +212,113 @@ fn save(dir: &Path, args: &Value) -> Reply {
     read_scene(&file)
 }
 
+fn keep_lights(
+    dir: &Path,
+    args: &Value,
+    closed: impl Fn() -> Result<(), String>,
+    native_settings: impl Fn() -> Reply,
+) -> Reply {
+    use std::{
+        os::windows::fs::{MetadataExt, OpenOptionsExt},
+        time::{SystemTime, UNIX_EPOCH},
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    };
+
+    if args["confirm"] != true {
+        return Err("Confirmer la préférence de fermeture avec confirm=true.".into());
+    }
+    let enabled = args["enabled"].as_bool().ok_or("Booléen enabled requis")?;
+    closed()?;
+    let path = dir.join("settings.json");
+    for item in [dir, path.as_path()] {
+        let meta = item
+            .symlink_metadata()
+            .map_err(|_| "Réglages Chroma absents")?;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || (item == dir && !meta.is_dir())
+            || (item != dir && !meta.is_file())
+        {
+            return Err("Emplacement des réglages Chroma non reconnu".into());
+        }
+    }
+    // Exclure les autres rédacteurs tout en permettant la lecture par la CLI et le renommage.
+    let guard = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
+        .open(&path)
+        .map_err(|_| "Réglages Chroma occupés ou protégés")?;
+    const LIMIT: u64 = 2_000_000;
+    let mut original = Vec::new();
+    (&guard)
+        .take(LIMIT)
+        .read_to_end(&mut original)
+        .map_err(|_| "Lecture des réglages impossible")?;
+    if original.len() as u64 >= LIMIT {
+        return Err("Réglages Chroma trop volumineux".into());
+    }
+    // settings.get peut retourner la sauvegarde si le fichier actif est invalide.
+    let mut doc: Value =
+        serde_json::from_slice(&original).map_err(|_| "Réglages Chroma illisibles")?;
+    if doc["version"] != 1
+        || doc.get("keepLights").is_some_and(|v| !v.is_boolean())
+        || doc != native_settings()?
+    {
+        return Err("Réglages Chroma incompatibles ou modifiés".into());
+    }
+    if doc["keepLights"] == enabled {
+        return Ok(json!({"changed":false,"keepLights":enabled}));
+    }
+    doc["keepLights"] = json!(enabled);
+    let next = serde_json::to_vec_pretty(&doc).map_err(|_| "Sérialisation Chroma impossible")?;
+    if next.len() as u64 >= LIMIT
+        || serde_json::from_slice::<Value>(&next).ok().as_ref() != Some(&doc)
+    {
+        return Err("Conservation des réglages Chroma non garantie".into());
+    }
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "Horloge invalide")?
+        .as_nanos();
+    let suffix = format!("json.rustpilot-{}-{stamp}", std::process::id());
+    let backup = path.with_extension(format!("{suffix}.bak"));
+    let tmp = path.with_extension(format!("{suffix}.tmp"));
+    let create = |file: &Path, bytes: &[u8]| -> Result<(), String> {
+        let mut f =
+            fs::File::create_new(file).map_err(|_| "Création du fichier Chroma impossible")?;
+        f.write_all(bytes)
+            .and_then(|()| f.sync_all())
+            .map_err(|_| "Écriture Chroma impossible")?;
+        if fs::read(file).as_deref().ok() != Some(bytes) {
+            return Err("Vérification d’écriture Chroma impossible".into());
+        }
+        Ok(())
+    };
+    create(&backup, &original)?;
+    create(&tmp, &next)?;
+    let replace = || -> Result<(), String> {
+        closed()?;
+        if fs::read(&path).ok().as_ref() != Some(&original) {
+            return Err("Réglages Chroma modifiés entre-temps. Opération annulée.".into());
+        }
+        fs::rename(&tmp, &path).map_err(|_| "Remplacement des réglages impossible".into())
+    };
+    if let Err(error) = replace() {
+        let _ = fs::remove_file(tmp);
+        return Err(error);
+    }
+    if fs::read(&path).ok().as_ref() != Some(&next) || native_settings().ok().as_ref() != Some(&doc)
+    {
+        return Err("Sauvegarde créée. Relire settings.get avant toute nouvelle demande.".into());
+    }
+    Ok(
+        json!({"changed":true,"keepLights":enabled,"effective":"next_start",
+        "backup":backup.file_name().and_then(|name| name.to_str())}),
+    )
+}
+
 fn synapse(action: &str) -> Reply {
     crate::call("rustsynapse", action, &json!({}), Some(false))
 }
@@ -351,6 +458,21 @@ pub fn call(exe: &Path, action: &str, args: &Value) -> Reply {
             )
         }
         "devices.list" => inventory(),
+        "settings.keep_lights" => {
+            let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Profil local absent")?)
+                .join("RustCore Chroma");
+            keep_lights(
+                &dir,
+                args,
+                || {
+                    if !exe.is_file() || !crate::client::matching_pids(exe)?.is_empty() {
+                        return Err("RustCore Chroma doit être installé et fermé.".into());
+                    }
+                    Ok(())
+                },
+                || crate::chroma_cli::call(exe, "settings.get", &json!({})),
+            )
+        }
         "scenes.list" => scenes(&storage()?),
         "scenes.get" => {
             read_scene(&storage()?.join(filename(args["name"].as_str().ok_or("Nom requis")?)?))
@@ -366,6 +488,111 @@ pub fn call(exe: &Path, action: &str, args: &Value) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn with_settings(run: impl FnOnce(&Path, &Path, &[u8])) {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("pilot-keep-{}-{nonce}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let path = root.join("settings.json");
+        let original = br##"{"version":1,"asusHeld":true,"cooling":{"data":[1.25,99]},"scene":{"colors":{"board":"#AA1133"}},"profiles":[{"keepLights":false}]}"##;
+        fs::write(&path, original).unwrap();
+        run(&root, &path, original);
+        for item in fs::read_dir(&root).unwrap() {
+            fs::remove_file(item.unwrap().path()).unwrap();
+        }
+        fs::remove_dir(&root).unwrap();
+    }
+
+    #[test]
+    fn keep_lights_backs_up_only_on_change_and_preserves_every_other_setting() {
+        with_settings(|root, path, original| {
+            let read =
+                || -> Reply { Ok(serde_json::from_slice(&fs::read(path).unwrap()).unwrap()) };
+            let set = |enabled: bool| {
+                keep_lights(
+                    root,
+                    &json!({"enabled":enabled,"confirm":true}),
+                    || Ok(()),
+                    read,
+                )
+                .unwrap()
+            };
+            let mut expected = read().unwrap();
+            for enabled in [true, false] {
+                let before = fs::read(path).unwrap();
+                let receipt = set(enabled);
+                assert_eq!(receipt["changed"], true);
+                assert_eq!(
+                    fs::read(root.join(receipt["backup"].as_str().unwrap())).unwrap(),
+                    before
+                );
+                if enabled {
+                    assert_eq!(before, original);
+                }
+                expected["keepLights"] = json!(enabled);
+                assert_eq!(read().unwrap(), expected);
+                assert_eq!(set(enabled)["changed"], false);
+            }
+            assert_eq!(fs::read_dir(root).unwrap().count(), 3);
+        });
+    }
+
+    #[test]
+    fn keep_lights_refuses_unconfirmed_incompatible_or_open_sessions() {
+        with_settings(|root, path, original| {
+            let args = json!({"enabled":true,"confirm":true});
+            let entry = crate::schema("chroma", "settings.keep_lights").unwrap();
+            assert_eq!(entry["write"], true);
+            crate::validate(&entry, &args).unwrap();
+            assert!(
+                crate::validate(
+                    &entry,
+                    &json!({"confirm":true,"enabled":false,"autoTower":true})
+                )
+                .is_err()
+            );
+            assert!(
+                keep_lights(
+                    root,
+                    &json!({"enabled":true,"confirm":false}),
+                    || panic!(),
+                    || panic!()
+                )
+                .is_err()
+            );
+            assert!(keep_lights(root, &args, || Err("ouvert".into()), || panic!()).is_err());
+            assert!(keep_lights(root, &args, || Ok(()), || Ok(json!({"version":1}))).is_err());
+            assert_eq!(fs::read(path).unwrap(), original);
+            assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+            fs::write(path, b"{").unwrap();
+            assert!(keep_lights(root, &args, || Ok(()), || panic!()).is_err());
+            assert_eq!(fs::read(path).unwrap(), b"{");
+        });
+    }
+
+    #[test]
+    fn keep_lights_does_not_replace_a_concurrently_changed_file() {
+        with_settings(|root, path, original| {
+            let other = root.join("other.tmp");
+            let replacement = br#"{"version":1,"autoTower":false}"#;
+            fs::write(&other, replacement).unwrap();
+            let args = json!({"enabled":true,"confirm":true});
+            let result = keep_lights(
+                root,
+                &args,
+                || Ok(()),
+                || {
+                    fs::rename(&other, path).unwrap();
+                    Ok(serde_json::from_slice(original).unwrap())
+                },
+            );
+            assert!(result.unwrap_err().contains("entre-temps"));
+            assert_eq!(fs::read(path).unwrap(), replacement);
+        });
+    }
     #[test]
     fn filters_serials_and_child_interfaces() {
         let ids:Vec<u16>="USB\\VID_1532&PID_02A6\\PRIVATE\0USB\\VID_1532&PID_02A6&MI_00\\OTHER\0USB\\VID_1E71&PID_170E\\PRIVATE\0USB\\VID_1234&PID_BAAA\\UNSUPPORTED\0\0".encode_utf16().collect();
