@@ -127,7 +127,7 @@ try {
   assert.equal(await count(control("rustapps","homeStart")),0);
   assert.equal(await count(control("rustify","homeStart")),1);
   assert.equal(await text(control("luma","homeStart")),"Lancer");
-  assert.deepEqual(await page.evaluate(()=>[...new Set(log.map(v=>v.action))]),["home.local","suite.identity","suite.status","home.check"]);
+  assert.deepEqual(await page.evaluate(()=>[...new Set(log.map(v=>v.action))]),["home.local","suite.status","suite.identity","home.check"]);
   await run("homeManage","rustapps");
   assert.equal(await count("#modal [data-act=homeRemove]"),1);
   await run("close");
@@ -382,6 +382,20 @@ try {
   assert.equal(await batch.locator(control("rustapps","homeChange")).count(),0);
   assert.equal(await batch.locator(control("luma","homeChange")).count(),0);
   assert.equal(await batch.locator("[data-act=homeStart]").count(),0);
+  await batch.evaluate(async()=>{
+    window.calls=[];
+    await syncRunning(true);
+  });
+  assert.deepEqual(await batch.evaluate(()=>calls),["home.local"]);
+  await batch.evaluate(async()=>{
+    window.noPilot=false;
+    window.calls=[];
+    await syncRunning(true);
+  });
+  assert.deepEqual(await batch.evaluate(()=>calls),["home.local","suite.status","suite.identity","suite.scan"]);
+  assert.equal(await batch.locator("#homeBatch").isVisible(),true);
+  assert.equal(await batch.locator(control("luma","homeStart")).count(),1);
+  assert.equal(await batch.locator(control("luma","homeChange")).count(),1);
   assert.deepEqual(errors,[]);
   console.log(`Accueil et mode avancé · 10 icônes décodées · ${layouts.length} formats · 2 thèmes · lancement simulé, tri, mises à jour et mode hors ligne validés.`);
 }finally{

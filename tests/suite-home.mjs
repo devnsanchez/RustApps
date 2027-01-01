@@ -438,6 +438,160 @@ test("lancer RustCord sans MenusFR et préserver les sessions pendant une vérif
   assert.deepEqual(calls,[["suite.status",undefined],["suite.start","dorion"]]);
 });
 
+// Run the actual startup and visibility handlers with an isolated IPC channel.
+function pilotStartup(available, diagnostic = false) {
+  const home = source("home.js");
+  const events = {}, calls = [], timers = [];
+  const host = {insertAdjacentHTML(){}};
+  let now = 10000;
+  const ctx = {
+    window:{localDiagnostic:diagnostic, addEventListener(key,fn){events[key]=fn;}},
+    document:{hidden:false, addEventListener(key,fn){events[key]=fn;}},
+    Date:{now:()=>now}, setInterval(fn,ms){timers.push([ms,fn]);},
+    M:{open:false}, D:{}, loaded:true, by:()=>host, I:()=>"", fail:assert.fail,
+    suite:[["rustapps","RustApps"],["luma","RustFlix"]], suiteIdentities:new Map(),
+    syncSuiteIdentity(){}, lastIdentityCheck:now, suiteIdentityPeriod:1800000,
+    async call(action) {
+      calls.push(action);
+      if (action === "home.local") return ctx.local();
+      if (action === "home.check") return {};
+      if (action === "suite.status") return ctx.status();
+      throw Error("Commande imprévue " + action);
+    },
+    local:()=>({apps:ctx.suite.map(([id])=>({id,installed:true})),pilotAvailable:available}),
+    status:()=>[{app:"luma",running:true,installed:true}],
+  };
+  let mounted = false;
+  ctx.window.suiteBatch = {
+    mount(){
+      calls.push("mount");
+      if (mounted) return;
+      mounted = true;
+      return Promise.resolve();
+    },
+    async refresh(){calls.push("refresh");},
+    rows:()=>[],
+  };
+  runInNewContext(home.replace('by("modeAdvanced").insertAdjacentHTML',
+    'drawHome=()=>{}; this.item=homeItem; by("modeAdvanced").insertAdjacentHTML'),ctx);
+  return {
+    ctx, calls, events, setAvailable:value=>{available=value;},
+    tick(){now+=30000;timers.find(([ms])=>ms===30000)[1]();},
+    settle:()=>new Promise(resolve=>setImmediate(resolve)),
+  };
+}
+
+test("l’ouverture démarre RustPilot une fois, sans lancer les applications", async () => {
+  const f = pilotStartup(true);
+  await f.settle();
+  f.events.focus();
+  f.events.visibilitychange();
+  await f.settle();
+  assert.deepEqual(f.calls,["home.local","suite.status","mount"]);
+  assert.equal(f.ctx.item("luma").live.running,true);
+});
+
+test("un pilote absent est revérifié localement puis démarre dès que l’installation est prête", async () => {
+  const f = pilotStartup(false);
+  await f.settle();
+  assert.deepEqual(f.calls,["home.local","home.check","home.check"]);
+  f.calls.length=0;
+  f.tick();
+  f.events.focus();
+  await f.settle();
+  assert.deepEqual(f.calls,["home.local"]);
+  f.setAvailable(true);
+  f.tick();
+  await f.settle();
+  assert.deepEqual(f.calls,["home.local","home.local","suite.status","mount"]);
+  assert.equal(f.ctx.item("luma").pilotMissing,false);
+  assert.equal(f.ctx.item("luma").live.running,true);
+});
+
+test("perte du pilote puis retour dans la bibliothèque sans répéter la dernière action", async () => {
+  const f = pilotStartup(true);
+  await f.settle();
+  f.calls.length=0;
+  f.setAvailable(false);
+  const status=f.ctx.status;
+  f.ctx.status=()=>{throw Error("Pilote inaccessible");};
+  f.tick();
+  await f.settle();
+  assert.equal(f.ctx.item("luma").pilotMissing,true);
+  assert.deepEqual(f.calls,["suite.status","home.local","home.check","home.check"]);
+  f.calls.length=0;
+  f.setAvailable(true);
+  f.ctx.status=status;
+  f.tick();
+  await f.settle();
+  assert.deepEqual(f.calls,["home.local","suite.status","mount","refresh"]);
+  assert.equal(f.ctx.item("luma").pilotMissing,false);
+});
+
+test("une réparation partielle actualise la cause locale sans lancer RustPilot", async () => {
+  const f = pilotStartup(false);
+  await f.settle();
+  f.calls.length=0;
+  const local=f.ctx.local;
+  f.ctx.local=()=>({...local(),installationIssue:"worker_missing"});
+  f.tick();
+  await f.settle();
+  assert.deepEqual(f.calls,["home.local"]);
+  assert.equal(f.ctx.item("rustapps").installationIssue,"worker_missing");
+  assert.equal(f.ctx.item("luma").pilotMissing,true);
+});
+
+test("un transfert commencé pendant le contrôle conserve son panneau et son suivi", async () => {
+  const f = pilotStartup(true);
+  await f.settle();
+  f.calls.length=0;
+  f.setAvailable(false);
+  const local=f.ctx.local;
+  f.ctx.status=()=>{throw Error("Pilote inaccessible");};
+  f.ctx.local=()=>{
+    f.ctx.window.suiteBatch.rows=()=>[{id:"luma",state:"downloading",job:"active"}];
+    return local();
+  };
+  f.tick();
+  await f.settle();
+  f.tick();
+  await f.settle();
+  assert.deepEqual(f.calls,["suite.status","home.local","suite.status"]);
+  assert.equal(f.ctx.item("luma").pilotMissing,false);
+});
+
+test("une réponse locale tardive ne remplace jamais une vérification manuelle", async () => {
+  const f = pilotStartup(false);
+  await f.settle();
+  let resolve;
+  const local = f.ctx.local;
+  f.ctx.local=()=>new Promise(done=>{resolve=done;});
+  f.tick();
+  f.ctx.local=local;
+  await f.ctx.loadHome(true);
+  resolve({...local(),pilotAvailable:true});
+  await f.settle();
+  assert.equal(f.ctx.item("luma").pilotMissing,true);
+  assert.ok(!f.calls.includes("suite.status"));
+});
+
+test("ni diagnostic, ni fenêtre masquée, ni dialogue ouvert ne relancent le pilote", async () => {
+  for (const diagnostic of [true,false]) {
+    const f = pilotStartup(false,diagnostic);
+    await f.settle();
+    f.calls.length=0;
+    f.setAvailable(true);
+    f.ctx.document.hidden=!diagnostic;
+    f.tick();
+    await f.settle();
+    f.ctx.document.hidden=false;
+    f.ctx.M.open=!diagnostic;
+    f.tick();
+    await f.settle();
+    assert.deepEqual(f.calls,[]);
+  }
+});
+
 test("seul un nouveau reçu de l’assistant déclenche la relecture d’une installation", async () => {
   const home=source("home.js");
   const calls=[], queue=[], stamps=["before","after"];

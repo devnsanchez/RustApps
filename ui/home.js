@@ -64,18 +64,36 @@ const isRunning = a => a.id === "rustapps" || (a.live ? a.live.running === true 
 const installing = a => inBatch(a) && (a.batch.state !== "checking" || a.batch.job || a.batch.message);
 const canLaunch = a => hostInstalled(a) && !a.locked && !a.pilotMissing &&
   !isRunning(a) && !installing(a) && a.live?.installed !== false;
-let lastStatus = 0, checkingStatus = false;
+let lastStatus = 0, checkingStatus = null;
+
+// While offline only inspect the local installation. A change of availability
+// starts a normal home load, never a replay of a launch, stop or installation.
+async function checkPilotChange(gen, wasAvailable) {
+  const idle = () => gen === generation && !advanced && !homeLoading && !operation &&
+    !document.hidden && !M.open && !launching.size && !stopping.size &&
+    !window.suiteBatch?.rows().some(batch => inBatch({batch}));
+  if (!idle()) return;
+  const local = await call("home.local").catch(() => null);
+  if (!idle() || typeof local?.pilotAvailable !== "boolean") return;
+  if (local.pilotAvailable !== wasAvailable) return loadHome(false, { local });
+  if (!wasAvailable && collection[0].installationIssue !== local.installationIssue) {
+    for (const app of collection) app.installationIssue = local.installationIssue;
+    drawHome();
+  }
+}
 
 async function syncRunning(force = false) {
-  if (advanced || !homeReady || !collection.length || collection[0].pilotMissing ||
-      checkingStatus || window.localDiagnostic || (!force && Date.now() - lastStatus < 3000)) return;
+  if (advanced || !homeReady || !collection.length || checkingStatus === generation ||
+      window.localDiagnostic || (!force && (homeLoading || Date.now() - lastStatus < 3000))) return;
   const gen = generation;
   // Some older pilots return only eight entries. Missing data cannot confirm a stop.
   const targets = collection.map(a => [a, a.live]);
-  checkingStatus = true;
+  checkingStatus = gen;
   try {
+    if (collection[0].pilotMissing) return await checkPilotChange(gen, false);
     const rows = await call("suite.status").catch(() => null);
-    if (generation !== gen || advanced || !Array.isArray(rows)) return;
+    if (generation !== gen || advanced) return;
+    if (!Array.isArray(rows)) return await checkPilotChange(gen, true);
     let changed = false;
     for (const [a, previous] of targets) {
       // A newer launch confirmation always wins over an older status query.
@@ -90,8 +108,10 @@ async function syncRunning(force = false) {
     }
     if (changed) drawHome();
   } finally {
-    checkingStatus = false;
-    lastStatus = Date.now();
+    if (checkingStatus === gen) {
+      checkingStatus = null;
+      lastStatus = Date.now();
+    }
   }
 }
 function recordLaunch(id, result) {
@@ -462,13 +482,13 @@ function reconcileHomeCards(grid, items) {
   }
 }
 let generation = 0;
-async function loadHome(refresh = false, { checkWinRust = false } = {}) {
+async function loadHome(refresh = false, { checkWinRust = false, local } = {}) {
   const gen = ++generation;
   homeLoading = true;
   homeError = "";
   drawHome();
   try {
-    const data = await call("home.local");
+    const data = local ?? await call("home.local");
     if (gen !== generation) return;
     if (!loaded) {
       prefs.theme = data.theme;
@@ -489,15 +509,15 @@ async function loadHome(refresh = false, { checkWinRust = false } = {}) {
     homeReady = true;
     by("homeVersion").textContent = homeItem("rustapps")?.version || "";
     drawHome();
-    syncSuiteIdentity(refresh);
     if (data.pilotAvailable === true) syncRunning(true).catch(fail);
+    syncSuiteIdentity(refresh);
     let batch;
     const shared = window.suiteBatch && data.pilotAvailable !== false && !window.localDiagnostic;
     by("homeBatch").hidden = !shared;
     if (shared) {
       D.locked = data.locked || {};
       const firstCheck = window.suiteBatch.mount(by("homeBatch"), { compact: true });
-      batch = refresh && !firstCheck ? window.suiteBatch.refresh() : firstCheck;
+      batch = (refresh || local) && !firstCheck ? window.suiteBatch.refresh() : firstCheck;
       updateCards(window.suiteBatch.rows());
     }
     // Native setup is offered by the same pilot, including on first install.

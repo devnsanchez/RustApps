@@ -49,6 +49,8 @@ La requête télécharge le même fichier pour tout le monde, sans joindre l’i
 
 ## Démarrer
 
+RustApps lance automatiquement RustPilot en arrière-plan pour repérer les applications ouvertes. Si un composant manque, la bibliothèque reste consultable. À votre retour dans **Mes applications**, puis toutes les 30 secondes tant que la page reste visible, RustApps vérifie si le pilote est de nouveau disponible. Après réparation, le suivi reprend sans redémarrage manuel. Laissez les fichiers signalés en quarantaine.
+
 La fenêtre et l’assistant partagent le fond graphite et les commandes bleues de la suite. La bibliothèque vérifie sa version à l’ouverture puis toutes les six heures, même dans la zone de notification. Pour une même version stable de GitHub, RustPilot espace ses alertes automatiques de 24 heures. La vérification manuelle reste disponible. Le verrouillage et votre choix de mise à jour automatique restent prioritaires.
 
 - Installez le MSI Windows x64 de la [dernière version publiée](https://github.com/devnsanchez/RustApps/releases/latest) pour retrouver RustApps dans Démarrer. WebView2 est installé au premier lancement si nécessaire. Python, Git et Rust ne sont pas requis sur ce PC. Le mode avancé utilise aussi Windows PowerShell. Consultez le [guide du MSI](docs/INSTALLATION.md).
