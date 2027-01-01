@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Banc manuel pour le seul brouillon non signé de RustApps 1.2.38.
+# Banc manuel pour le seul brouillon non signé de RustApps 1.2.39.
 # Aucun réglage de sécurité, aucune publication et aucun poste local.
 [CmdletBinding()]
 param()
@@ -22,7 +22,7 @@ $registry = 'HKCU:\Software\RustApps\Installer'
 if ((Test-Path -LiteralPath $installDir) -or (Test-Path -LiteralPath $profileDir) -or
     (Test-Path -LiteralPath $registry)) { throw 'Poste déjà utilisé.' }
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-if ($version -cne '1.2.38' -or $env:EXPECTED -in @(
+if ($version -cne '1.2.39' -or $env:EXPECTED -in @(
         '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
         'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
         'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
@@ -31,7 +31,7 @@ if ($version -cne '1.2.38' -or $env:EXPECTED -in @(
         '7160fc0c6c90cec55a354a5408f9d27ef5bc45cc77b9f1f15f21a958f8c6d3c8'
     )) { throw 'Version ou empreinte non admissible.' }
 . (Join-Path $PSScriptRoot 'UpgradeChecks.ps1')
-$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.38-x64.msi'
+$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.39-x64.msi'
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
 $fresh = $env:BASELINE -ceq 'fresh'
 switch -CaseSensitive -Exact ($env:BASELINE) {
@@ -115,6 +115,11 @@ switch -CaseSensitive -Exact ($env:BASELINE) {
     }
     '1.2.37' {
         $reference = Get-RustAppsBaseline1237
+        $baselineHash = $reference.Sha256
+        $baselineRevision = $reference.Revision
+    }
+    '1.2.38' {
+        $reference = Get-RustAppsBaseline1238
         $baselineHash = $reference.Sha256
         $baselineRevision = $reference.Revision
     }
@@ -279,7 +284,7 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
         if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne $Digest) { throw 'Empreinte MSI incohérente.' }
         $content = Get-PackageContent $Path $ExpectedVersion $files
         $hashes = $content.Hashes
-        if ($ExpectedVersion -cin '1.2.36','1.2.37') {
+        if ($ExpectedVersion -cin '1.2.36','1.2.37','1.2.38') {
             if ($stream.Length -ne $reference.Bytes) { throw "Taille du MSI $ExpectedVersion incorrecte." }
             foreach ($id in $files.Keys) {
                 if ($hashes[$id] -cne $reference.Files[$files[$id]]) { throw "Contenu $ExpectedVersion incorrect pour $id." }
@@ -397,6 +402,17 @@ $packages = [ordered]@{
 }
 function Assert-OfficialOffer([string]$Id, $Result) {
     $expected = $packages[$Id]
+    if ($Result.version -cmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z' -and [version]$Result.version -gt [version]$expected.version) {
+        # Le banc de migration peut être relancé après une livraison de client.
+        # Exiger le même document signé que le pilote avant de tester le binaire.
+        $tag = if ($Id -in 'rustmeeter','rustify','rustrecord') { "v$($Result.version)" } else { "windows-$($Result.commit)" }
+        $identity = "$Id $($expected.repo) $($Result.version) $tag $($Result.asset) $($Result.size) $($Result.sha256)"
+        $verifier = Join-Path $PSScriptRoot '../pilot/tools/Test-SuiteApproval.ps1'
+        $receipt = & $verifier -Identity $identity
+        if ($receipt -isnot [string] -or $receipt -cne 'OK') { throw 'Autorisation absente.' }
+        $expected = @{repo=$expected.repo; version=$Result.version; tag=$tag; asset=$Result.asset
+            size=$Result.size; sha256=$Result.sha256}
+    }
     $url = "https://github.com/devnsanchez/$($expected.repo)/releases/download/$($expected.tag)/$($expected.asset)"
     if ($Result -isnot [pscustomobject] -or $Result.app -cne $Id -or $Result.repo -cne $expected.repo -or
         $Result.version -cne $expected.version -or $Result.asset -cne $expected.asset -or $Result.url -cne $url -or
@@ -423,7 +439,8 @@ try {
     $verified = @{}
     $updated = 'rustify','rustmeeter','luma','chroma'
     foreach ($id in $packages.Keys) {
-        $verify = $packages[$id].baseline -ceq $env:BASELINE
+        # La migration depuis la dernière version publique doit valider les neuf clients.
+        $verify = $env:BASELINE -ceq '1.2.38' -or $packages[$id].baseline -ceq $env:BASELINE
         if ($env:BASELINE -ceq '1.2.36' -and $id -cin $updated) { $verify = $true }
         if ($id -ceq 'luma' -and $env:BASELINE -cin '1.2.35','1.2.37') { $verify = $true }
         if ($env:BASELINE -ceq '1.2.35' -and $id -in 'rustsynapse','sillage','rustrecord') { $verify = $true }
@@ -464,11 +481,17 @@ try {
             throw "Contrôle de préinstallation non confirmé pour $id."
         }
         Assert-OfficialOffer $id $result
+        foreach ($field in 'version','asset','url','size','sha256') {
+            if ($plan.$field -cne $result.$field) { throw "Changement de publication pour $id." }
+        }
         Assert-AppAbsent $id
         $verified[$id] = $true
         Write-Output "$($result.url) $($result.size) octets SHA-256 $($result.sha256) vérifié sans installation"
     }
     if (!$verified.Count) { throw 'Aucun paquet officiel testé sur ce poste.' }
+    if ($env:BASELINE -ceq '1.2.38' -and $verified.Count -ne 9) {
+        throw 'Les neuf clients doivent être vérifiés après migration depuis la 1.2.38.'
+    }
     if ($env:BASELINE -ceq '1.2.37' -and !$verified['luma']) {
         throw 'Contrôle de RustFlix absent après migration depuis la 1.2.37.'
     }

@@ -117,7 +117,9 @@ RustApps contrôle sa propre version au démarrage. Il ouvre l’assistant uniqu
 
 Sélectionnez **Mettre à jour** sur une fiche ou **Tout mettre à jour** pour le lot affiché. Après vérification du paquet, RustPilot demande à l’application concernée de quitter dès qu’elle est au repos. Il réessaie si une lecture, un transfert, un mix ou une modification la retient. Après installation, il vérifie la version et tente de rouvrir l’application qu’il a fermée.
 
-Pour installer **RustFlix 1.7.0** depuis la bibliothèque, passez d’abord à **RustApps 1.2.38**. L’assistant 1.2.37 limite les mises à jour non signées à sa propre version. Utilisez le [MSI officiel vérifié](docs/INSTALLATION.md#rustapps-1238-pour-windows-x64) puis relancez **Vérifier les mises à jour**. Terminez votre lecture dans RustFlix avant de le mettre à jour, même si le lecteur est réduit.
+Pour installer **RustFlix 1.7.0** depuis la bibliothèque, la version stable **RustApps 1.2.38** reconnaît son MSI. La 1.2.37 limite les mises à jour non signées à sa propre version. Consultez les [conditions de migration](docs/INSTALLATION.md#alerte-microsoft-defender) et suspendez l’installation en cas d’alerte. Terminez votre lecture dans RustFlix avant de le mettre à jour, même si le lecteur est réduit.
+
+**En préparation pour la 1.2.39** — Le [catalogue signé](docs/approvals-v1/README.md) permet à chacun des neuf logiciels de recevoir ses mises à jour ordinaires sans installer une nouvelle version de RustApps à chaque fois. Une première migration de l’assistant reste nécessaire. La [publication stable](https://github.com/devnsanchez/RustApps/releases/latest) indique la version réellement disponible.
 
 RustPilot accepte temporairement [les installateurs non signés de la suite](docs/INSTALLATION.md#paquets-admis-temporairement) dont les empreintes SHA-256 sont intégrées à l’assistant. Une modification du fichier annule cette exception. Pour RustApps lui-même, le MSI doit être signé ou figurer dans le [registre de contrôle](docs/rustapps-msi-v1.txt) de la branche principale et réussir les contrôles de Microsoft Defender.
 

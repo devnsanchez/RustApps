@@ -34,7 +34,9 @@ If Windows explicitly reports an antivirus block, RustApps suspends calls to Rus
 2. Select **Vérifier les mises à jour** (Check for updates). Checking the catalogue alone leaves your software unchanged.
 3. Review each proposed update. An active transfer can delay an update. Let it finish before closing the app.
 
-To install **RustFlix 1.7.0** through the library, update to **RustApps 1.2.38** first. RustApps 1.2.37 rejects newer unsigned releases. Follow the [manual MSI instructions](#install-rustapps) and scan for updates again. Finish playback in RustFlix before updating it, even when using the mini player.
+**RustApps 1.2.38** recognizes the **RustFlix 1.7.0** installer. RustApps 1.2.37 rejects newer unsigned releases. Follow the [manual MSI instructions](#install-rustapps) and stop if Windows reports an alert. Finish playback in RustFlix before updating it, even when using the mini player.
+
+The upcoming 1.2.39 assistant adds a [signed release catalogue](docs/approvals-v1/README.md). After the initial migration, routine client updates can ship independently of RustApps. Check the [latest stable release](https://github.com/devnsanchez/RustApps/releases/latest) for availability.
 
 Since version 1.2.37, choosing **Mettre à jour** or **Tout mettre à jour** checks each selected app against its latest stable GitHub release. If the offer or the installed file changed, review the new offer and confirm again. Other updates can continue.
 

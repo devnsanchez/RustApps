@@ -186,18 +186,22 @@ function Get-ExpectedRustAppsSigner {
 function Get-ApprovedUnsignedRevision {
     # Exception de transition limitée au pilote de mise à jour et au canal
     # non signé. Les vérifications de fabrication restent intégralement signées.
-    if (!$Update -or $Version -notmatch '\A1\.2\.(1[5-9]|2[0-9]|3[0-8])\z') { return }
+    if (!$Update) { return }
+    $catalogue = [version]$Version -gt [version]'1.2.39'
+    if (!$catalogue -and $Version -notmatch '\A1\.2\.(1[5-9]|2[0-9]|3[0-8])\z') { return }
     $signature = Get-AuthenticodeSignature -LiteralPath $Msi
     if ($signature.Status -ne 'NotSigned') { return }
     $current = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\RustApps\Installer' -Name Version
-    if ($current -notin '1.2.10','1.2.14','1.2.15','1.2.20','1.2.21','1.2.22','1.2.23','1.2.24','1.2.25','1.2.26','1.2.27','1.2.28','1.2.29','1.2.30','1.2.31','1.2.32','1.2.33','1.2.34','1.2.35','1.2.36','1.2.37' -or [version]$current -ge [version]$Version) {
+    $legacy = $current -in '1.2.10','1.2.14','1.2.15','1.2.20','1.2.21','1.2.22','1.2.23','1.2.24','1.2.25','1.2.26','1.2.27','1.2.28','1.2.29','1.2.30','1.2.31','1.2.32','1.2.33','1.2.34','1.2.35','1.2.36','1.2.37'
+    if (($catalogue -and ([version]$current -lt [version]'1.2.39' -or $current -cne ([version]$current).ToString(3))) -or
+        (!$catalogue -and !$legacy) -or [version]$current -ge [version]$Version) {
         throw 'Installation de départ non autorisée.'
     }
     $local = [Environment]::GetFolderPath('LocalApplicationData')
     $root = Join-Path $local 'Programs\RustApps'
     $expectedScript = if ($current -eq '1.2.10') {
         '7b2aebe4c7d2d877864f9e92bca267aab24fb2766f830dfc92a8384f7a859525'
-    } elseif ($current -eq '1.2.37') {
+    } elseif ($catalogue -or $current -eq '1.2.37') {
         'c3ad165e3b2d47d3a23e68f545a2908c0f38d7eaaa5988aab193fffddad5259e'
     } else {
         'fb0e98da0298d8e82f3cccd437a272a86879c62aa25a61750a64e8d2f5dee4b6'
@@ -219,6 +223,28 @@ function Get-ApprovedUnsignedRevision {
     }
     # Cette permission distincte du canal des Releases est écrite après revue
     # du MSI exact. Aucun chemin, hôte, argument ou réglage fourni par le client.
+    $text = Read-RustAppsRegistry
+    if ($text -cnotmatch '\A([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,5}) windows-([0-9a-f]{40}) ([1-9][0-9]{0,9}) ([0-9a-f]{64})\r?\n?\z') {
+        throw 'Référence du MSI absente.'
+    }
+    if ($Matches[1] -cne $Version -or [long]$Matches[3] -ne (Get-Item -LiteralPath $Msi).Length -or
+        $Matches[4] -ne $Sha256 -or $Matches[4] -ne (Get-FileHash -LiteralPath $Msi).Hash) {
+        throw 'Aucune autorisation pour ce MSI.'
+    }
+    $revision = $Matches[2]
+    if ($catalogue) {
+        # Le registre historique ne suffit jamais pour une nouvelle version.
+        $identity = "rustapps RustApps $Version windows-$revision RustApps-$Version-x64.msi $($Matches[3]) $($Matches[4])"
+        $verifier = Get-ReleasePath (Join-Path $PSScriptRoot 'Test-SuiteApproval.ps1') $false
+        try {
+            $receipt = & $verifier -Identity $identity
+            if ($receipt -isnot [string] -or $receipt -cne 'OK') { throw 'Signature' }
+        } catch { throw 'RUSTAPPS_CATALOGUE' }
+    }
+    return $revision
+}
+
+function Read-RustAppsRegistry {
     $endpoint = 'https://raw.githubusercontent.com/devnsanchez/RustApps/main/docs/rustapps-msi-v1.txt'
     $request = [Net.HttpWebRequest]::Create($endpoint)
     $request.AllowAutoRedirect = $false
@@ -238,16 +264,8 @@ function Get-ApprovedUnsignedRevision {
             $count += $n
             if ($count -gt 256) { throw 'Réponse de contrôle trop longue.' }
         } while ($n -gt 0)
-        $text = [Text.Encoding]::ASCII.GetString($buffer,0,$count)
+        return [Text.Encoding]::ASCII.GetString($buffer,0,$count)
     } finally { $response.Dispose() }
-    if ($text -cnotmatch '\A(1\.2\.[0-9]{2}) windows-([0-9a-f]{40}) ([1-9][0-9]{0,9}) ([0-9a-f]{64})\r?\n?\z') {
-        throw 'Référence du MSI absente.'
-    }
-    if ($Matches[1] -cne $Version -or [long]$Matches[3] -ne (Get-Item -LiteralPath $Msi).Length -or
-        $Matches[4] -ne $Sha256 -or $Matches[4] -ne (Get-FileHash -LiteralPath $Msi).Hash) {
-        throw 'Aucune autorisation pour ce MSI.'
-    }
-    return $Matches[2]
 }
 
 function Assert-RustAppsSignatures($Hashes) {
@@ -350,15 +368,27 @@ function Get-ReleaseProtection([string]$Destination = '') {
     if (!$state.AMServiceEnabled -or !$state.AntivirusEnabled -or !$state.RealTimeProtectionEnabled -or
         $state.AMRunningMode -ne 'Normal' -or $state.DefenderSignaturesOutOfDate -ne $false -or
         !$state.AntivirusSignatureVersion -or !$state.AMEngineVersion) { throw 'Protection indisponible.' }
+    # Une analyse sans alerte est insuffisante si la menace précédemment
+    # signalée sur RustApps est autorisée par la stratégie locale.
+    $preferences = Get-CimInstance -Namespace 'root/Microsoft/Windows/Defender' -ClassName MSFT_MpPreference -Property ThreatIDDefaultAction_Ids,ThreatIDDefaultAction_Actions
+    if (!$preferences) { throw 'RUSTAPPS_DEFENDER_POLICY' }
+    $ids = @($preferences.ThreatIDDefaultAction_Ids | Where-Object { $null -ne $_ })
+    $actions = @($preferences.ThreatIDDefaultAction_Actions | Where-Object { $null -ne $_ })
+    if ($ids.Count -ne $actions.Count) { throw 'RUSTAPPS_DEFENDER_POLICY' }
+    for ($i = 0; $i -lt $ids.Count; $i++) {
+        if ($ids[$i] -eq 2147731250 -and $actions[$i] -notin 1,2,3,10) { throw 'RUSTAPPS_DEFENDER_ALLOW' }
+    }
     # Une alerte sur ces mêmes chemins peut précéder le début de l'analyse.
     # Ne jamais reproduire les ressources ni les noms de menace dans le rapport.
     $detections = Get-CimInstance -Namespace 'root/Microsoft/Windows/Defender' -ClassName MSFT_MpThreatDetection -Property Resources
     foreach ($detection in $detections) {
         foreach ($resource in $detection.Resources) {
+            if ($resource -and $Destination -and $resource.IndexOf("$Destination\", [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                throw 'RUSTAPPS_DEFENDER_DESTINATION'
+            }
             if ($resource -and ($resource.IndexOf($Msi, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
-                $resource.IndexOf("$Extracted\", [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
-                ($Destination -and $resource.IndexOf("$Destination\", [StringComparison]::OrdinalIgnoreCase) -ge 0))) {
-                throw 'Alerte associée au candidat.'
+                $resource.IndexOf("$Extracted\", [StringComparison]::OrdinalIgnoreCase) -ge 0)) {
+                throw 'RUSTAPPS_DEFENDER_PACKAGE'
             }
         }
     }
@@ -560,6 +590,9 @@ try {
     if ($requiresSignature -and $approvedRevision) {
         $proof | Add-Member -NotePropertyName Authenticode -NotePropertyValue 'NotSigned'
         $proof | Add-Member -NotePropertyName ApprovedRevision -NotePropertyValue $approvedRevision
+        if ([version]$Version -gt [version]'1.2.39') {
+            $proof | Add-Member -NotePropertyName SignedCatalogue -NotePropertyValue 'v1'
+        }
     } elseif ($requiresSignature) {
         $proof | Add-Member -NotePropertyName Authenticode -NotePropertyValue 'OK'
         $proof | Add-Member -NotePropertyName SignerSHA256 -NotePropertyValue $signer
@@ -573,5 +606,7 @@ try {
         $proof | ConvertTo-Json -Compress
     } else { $proof }
 } catch {
+    if ($_.Exception.Message -cin 'RUSTAPPS_CATALOGUE','RUSTAPPS_DEFENDER_POLICY','RUSTAPPS_DEFENDER_ALLOW',
+            'RUSTAPPS_DEFENDER_DESTINATION','RUSTAPPS_DEFENDER_PACKAGE') { throw $_.Exception.Message }
     throw "Contrôle RustApps interrompu ($stage)."
 }

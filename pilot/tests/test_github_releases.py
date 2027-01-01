@@ -26,7 +26,10 @@ class GithubReleases(unittest.TestCase):
                     self.assertIs(plan.get("native"), True)
                     pin = u.OFFICIAL_CHROMA_BUNDLE if key == "chroma" else u.OFFICIAL_INSTALLERS[key]
                     offer = dict(app=key, repo=app.repo, **plan)
-                    self.assertTrue(pin.matches(offer, Path(plan["asset"])),
-                                    f"{app.title} {plan['version']} diffère du paquet contrôlé {pin.version}")
+                    path = Path(plan["asset"])
+                    if not pin.matches(offer, path):
+                        self.assertGreater(tuple(map(int, plan["version"].split("."))),
+                                           tuple(map(int, pin.version.split("."))))
+                        u.verify_catalogue(offer, path, u.ROOT / "tools")
                     if key == "rustify":
                         u.check_rustify_sums(plan)

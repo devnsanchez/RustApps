@@ -513,6 +513,7 @@ def latest(key, *, record_limit=True):
         with request(url) as remote:
             data = remote.read(1024 * 1024 + 1)
     except urllib.error.HTTPError as error:
+        error.close()
         if error.code == 404:
             return None
         if error.code == 403 and error.headers and error.headers.get("X-RateLimit-Remaining") == "0":
@@ -958,7 +959,13 @@ def approved_unsigned_update(plan, path, proof, previous):
     version = plan["version"]
     name = f"RustApps-{version}-x64.msi"
     tag = f"windows-{revision}"
-    return (re.fullmatch(r"1\.2\.(?:1[5-9]|2[0-9]|3[0-8])", version)
+    catalogue = (proof.get("SignedCatalogue") == "v1" and FROZEN
+                 and re.fullmatch(r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}", version)
+                 and tuple(map(int, version.split("."))) > (1, 2, 39)
+                 and Path(sys.executable) == installed_suite_worker()
+                 and (previous is None or previous.get("SignedCatalogue") == "v1"))
+    return ((catalogue or ("SignedCatalogue" not in proof
+                           and re.fullmatch(r"1\.2\.(?:1[5-9]|2[0-9]|3[0-8])", version)))
             and version not in WITHDRAWN_RUSTAPPS
             and plan.get("sha256") not in WITHDRAWN_RUSTAPPS.values()
             and isinstance(revision, str) and re.fullmatch(r"[a-f0-9]{40}", revision)
@@ -1014,6 +1021,15 @@ def scan_rustapps(plan, path, previous=None):
             return proof
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         # Les erreurs natives peuvent contenir des chemins privés.
+        for code, reason in {
+            "RUSTAPPS_DEFENDER_ALLOW": "Defender autorise une menace déjà signalée sur RustApps. Vérifiez les menaces autorisées dans Sécurité Windows.",
+            "RUSTAPPS_DEFENDER_POLICY": "Impossible de vérifier les paramètres de protection de Microsoft Defender.",
+            "RUSTAPPS_DEFENDER_DESTINATION": "L’historique Defender contient une alerte sur le dossier RustApps. Consultez l’historique de protection.",
+            "RUSTAPPS_DEFENDER_PACKAGE": "Defender a signalé cet installateur ou un de ses composants. Ne l’exécutez pas.",
+            "RUSTAPPS_CATALOGUE": "Le catalogue signé ne confirme pas cette version de RustApps. Relancez la recherche plus tard.",
+        }.items():
+            if code in str(exc):
+                raise RuntimeError(f"Mise à jour RustApps suspendue. {reason}") from None
         raise RuntimeError("Mise à jour RustApps suspendue. La signature Authenticode ou le contrôle "
                            "Microsoft Defender n’a pas pu être validé. Consultez l’historique de protection.") from exc
 
@@ -1494,8 +1510,8 @@ class OfficialInstaller:
                 and type(plan.get("size")) is int and plan["size"] == self.size and plan.get("sha256") == self.sha256)
 
 
-# Transition limitée aux fichiers ci-dessous. Retirer les entrées à la relève
-# signée. Aucun certificat, dépôt, fichier ou paramètre local ne les étend.
+# Références historiques immuables. Seule une version strictement supérieure
+# peut emprunter le nouveau canal de validation signé, à identité native égale.
 OFFICIAL_INSTALLERS = {
     "rustrecord": OfficialInstaller(
         "RustRecord", "v0.3.0", "0.3.0",
@@ -1561,21 +1577,61 @@ def installed_suite_worker():
     return Path(directory.value) / "Programs/RustApps/RustPilot/RustApps-Update.exe"
 
 
+def catalogue_identity(plan, path):
+    """Reconstituer la ligne attendue depuis l'offre, jamais depuis le catalogue."""
+    key = plan["app"]
+    version, tag, sha = (plan.get(field) for field in ("version", "tag", "sha256"))
+    size = plan.get("size")
+    invalid = "Identité de publication incorrecte."
+    require(key in APPS and not plan.get("source") and isinstance(version, str)
+            and re.fullmatch(r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}", version)
+            and type(size) is int and 0 < size <= MAX_PACKAGE and isinstance(sha, str)
+            and re.fullmatch(r"[a-f0-9]{64}", sha) and isinstance(tag, str), invalid)
+    check_installer_release(key, version, sha)
+    match = re.fullmatch(installer_pattern(key), path.name)
+    require(match and match[1] == version and
+            (tag == f"v{version}" if key in VERSION_TAGS else re.fullmatch(r"windows-[a-f0-9]{40}", tag)), invalid)
+    candidate = OfficialInstaller(APPS[key].repo, tag, version, path.name, size, sha)
+    require(candidate.matches(plan, path), invalid)
+    return f"{key} {candidate.repo} {version} {tag} {path.name} {size} {sha}"
+
+
+def verify_catalogue(plan, path, tools):
+    identity = catalogue_identity(plan, path)
+    script = tools / "Test-SuiteApproval.ps1"
+    plain(script)
+    require(script.is_file(), "Contrôleur du catalogue absent.")
+    result = run(system_powershell(), "-NoProfile", "-NonInteractive", "-File", script,
+                 "-Identity", identity, timeout=35)
+    require(result == "OK", "Autorisation de publication non confirmée.")
+
+
 def verify_official_installer(plan, path):
     key = plan["app"]
     package = OFFICIAL_CHROMA_BUNDLE if chroma_bundle(key, path.name) else OFFICIAL_INSTALLERS.get(key)
     require(FROZEN and package, "Paquet non signé hors de la liste des publications officielles autorisées.")
-    if not package.matches(plan, path):
-        version = plan.get("version")
-        if isinstance(version, str) and re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", version) and version != package.version:
-            raise RuntimeError(
-                f"Installateur non signé {version} refusé. Cet assistant reconnaît la version {package.version}. "
-                "Vérifiez les mises à jour de RustApps en premier.")
+    check_installer_release(key, plan["version"], plan.get("sha256"))
+    pinned = package.matches(plan, path)
+    if not pinned and plan["version"] == package.version:
         raise RuntimeError("L’installateur non signé ne correspond pas au fichier officiel vérifié. "
                            "Installation suspendue.")
+    if not pinned:
+        version = plan["version"]
+        floor = OFFICIAL_CHROMA_BUNDLE if key == "chroma" else package
+        message = (f"Installateur non signé {version} refusé. RustApps exige une autorisation signée "
+                   f"pour les versions après {floor.version}. Relancez la recherche plus tard.")
+        require(isinstance(version, str) and re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", version)
+                and tuple(map(int, version.split("."))) > tuple(map(int, floor.version.split(".")))
+                and (key != "chroma" or chroma_bundle(key, path.name)), message)
     worker = installed_suite_worker()
     plain(worker)
     require(Path(sys.executable) == worker and worker.is_file(), "Assistant RustApps installé requis.")
+    if not pinned:
+        try:
+            verify_catalogue(plan, path, Path(sys._MEIPASS))
+        except (AttributeError, OSError, RuntimeError, subprocess.SubprocessError):
+            raise RuntimeError(message) from None
+        package = OfficialInstaller(plan["repo"], plan["tag"], version, path.name, plan["size"], plan["sha256"])
     # native_update conserve son verrou de la validation jusqu'à la fin de
     # l’installation. Revérifier les octets épinglés à chaque tentative MSI.
     with locked_installer(path, package.sha256):

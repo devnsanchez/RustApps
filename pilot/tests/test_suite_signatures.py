@@ -81,6 +81,71 @@ class OfficialSuite(unittest.TestCase):
         }))
         return self.plan(key), path
 
+    def future(self, key):
+        baseline = self.plan(key, bundle=key == "chroma")
+        version = "8.9.10"
+        asset = baseline["asset"].replace(baseline["version"], version)
+        path = self.root / asset
+        path.write_bytes(b"synthetic new version")
+        tag = "v" + version if key in u.VERSION_TAGS else "windows-" + "7" * 40
+        plan = dict(baseline, version=version, asset=asset, tag=tag, commit=tag.removeprefix("windows-"),
+                    size=path.stat().st_size, sha256=u.digest(path),
+                    url=f"https://github.com/devnsanchez/{baseline['repo']}/releases/download/{tag}/{asset}")
+        return plan, path
+
+    def test_signed_metadata_authorizes_new_native_releases_without_changing_pins(self):
+        with patch.object(sys, "_MEIPASS", str(u.ROOT / "tools"), create=True):
+            for key, pin in u.OFFICIAL_INSTALLERS.items():
+                with self.subTest(key=key):
+                    plan, path = self.future(key)
+                    self.command.side_effect = ["NotSigned", "OK"]
+                    self.assertEqual(u.verify_suite_publisher(plan, path), "NotSigned")
+                    args = self.command.call_args.args
+                    self.assertEqual(args[-3].name, "Test-SuiteApproval.ps1")
+                    self.assertEqual(args[-2], "-Identity")
+                    self.assertEqual(args[-1], " ".join(str(plan[field]) for field in
+                                     ("app", "repo", "version", "tag", "asset", "size", "sha256")))
+                    self.assertIs(u.OFFICIAL_INSTALLERS[key], pin)
+                    path.write_bytes(b"modified")
+                    self.command.side_effect = ["NotSigned", "OK"]
+                    with self.assertRaisesRegex(RuntimeError, "modifié"):
+                        u.verify_suite_publisher(plan, path)
+
+    def test_no_catalogue_for_replacements_or_wrong_origin(self):
+        plan, path = self.future("luma")
+        with patch.object(sys, "_MEIPASS", str(u.ROOT / "tools"), create=True):
+            for changes in (dict(repo="other"), dict(url=plan["url"] + "?x"), dict(commit="0" * 40),
+                            dict(sha256=plan["sha256"].upper()), dict(size=True), dict(native=False),
+                            dict(asset="other.msi"), dict(source="local-msi"), dict(tag="latest"),
+                            dict(version="01.8.0"), dict(version="1.6.1")):
+                with self.subTest(changes=changes), self.assertRaises(RuntimeError):
+                    u.verify_official_installer(dict(plan, **changes), path)
+            self.command.assert_not_called()
+            old = self.plan("luma")
+            with self.assertRaisesRegex(RuntimeError, "fichier officiel"):
+                u.verify_official_installer(dict(old, sha256="d" * 64), self.root / old["asset"])
+            self.command.assert_not_called()
+
+    def test_catalogue_revalidated_after_wait_and_unavailable_before_close(self):
+        plan, path = self.future("luma")
+        with patch.object(sys, "_MEIPASS", str(u.ROOT / "tools"), create=True), \
+                patch.object(u, "download"), patch.object(u, "wait_for_exit", return_value=True) as wait, \
+                patch.object(u, "registration", return_value=None), patch.object(u, "launch_installer") as launch:
+            for failure in ("", "OK\nOK", RuntimeError("private"), OSError("private")):
+                with self.subTest(error=failure):
+                    self.command.side_effect = ["NotSigned", failure]
+                    with self.assertRaisesRegex(RuntimeError, "autorisation signée") as error:
+                        u.native_update(plan, path.parent, lambda *args: None, threading.Event(), True)
+                    self.assertNotIn("private", str(error.exception))
+                    wait.assert_not_called()
+                    launch.assert_not_called()
+            self.command.side_effect = ["NotSigned", "OK", "{" + u.MSI["luma"] + "}\n8.9.10",
+                                        "NotSigned", RuntimeError("revoked")]
+            with self.assertRaisesRegex(RuntimeError, "autorisation signée"):
+                u.native_update(plan, path.parent, lambda *args: None, threading.Event(), True)
+            wait.assert_called_once()
+            launch.assert_not_called()
+
     def test_exactement_un_installateur_natif_par_produit(self):
         self.assertEqual(set(u.OFFICIAL_INSTALLERS), set(u.APPS) - {"rustapps"})
         for key, pin in u.OFFICIAL_INSTALLERS.items():

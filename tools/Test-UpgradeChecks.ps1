@@ -38,9 +38,9 @@ foreach ($change in @(
     Assert-UpgradeRefusal { Assert-RustAppsUpgradeDiagnostic 0 $invalid } 'Diagnostic'
 }
 
-$previous = Get-RustAppsBaseline1236
-$reference = Get-RustAppsBaseline1237
-foreach ($baseline in $previous, $reference) {
+$reference = Get-RustAppsBaseline1238
+$baselines = @((Get-RustAppsBaseline1236), (Get-RustAppsBaseline1237), $reference)
+foreach ($baseline in $baselines) {
     if ($baseline.Files.Count -ne 7 -or $baseline.Revision -cnotmatch '\A[a-f0-9]{40}\z' -or
         $baseline.Sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or $baseline.Bytes -le 0) {
         throw 'Référence de migration incomplète.'
@@ -48,10 +48,14 @@ foreach ($baseline in $previous, $reference) {
     foreach ($hash in $baseline.Files.Values) {
         if ($hash -cnotmatch '\A[0-9A-F]{64}\z') { throw 'Empreinte invalide.' }
     }
+    if (Compare-Object @($baseline.Files.Keys) @($reference.Files.Keys) -CaseSensitive) {
+        throw 'Fichiers des références de migration incompatibles.'
+    }
 }
-if ($previous.Sha256 -ceq $reference.Sha256 -or $previous.Revision -ceq $reference.Revision -or
-    (Compare-Object @($previous.Files.Keys) @($reference.Files.Keys) -CaseSensitive)) {
-    throw 'Références de migration incompatibles.'
+foreach ($field in 'Revision', 'Sha256') {
+    if (@($baselines | Select-Object -ExpandProperty $field -Unique).Count -ne $baselines.Count) {
+        throw "Références de migration en double ($field)."
+    }
 }
 $root = [IO.Directory]::CreateTempSubdirectory('RustApps-Proof-').FullName
 $pilotDir = Join-Path $root 'RustPilot'

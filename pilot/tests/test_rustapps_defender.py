@@ -234,7 +234,11 @@ Assert-Rejected { Get-ExpectedRustAppsSigner }
 $env:RUSTAPPS_SIGNER_SHA256 = $expected
 $Extracted = (Get-Location).Path
 $Msi = Join-Path $Extracted 'test.msi'
-function Get-CimInstance([string]$Namespace, [string]$ClassName, [string]$Property) {
+$actions = @(2)
+function Get-CimInstance([string]$Namespace, [string]$ClassName, [string[]]$Property) {
+    if ($ClassName -eq 'MSFT_MpPreference') {
+        return [pscustomobject]@{ThreatIDDefaultAction_Ids=@(2147731250);ThreatIDDefaultAction_Actions=$actions}
+    }
     if ($ClassName -eq 'MSFT_MpThreatDetection') { return [pscustomobject]@{ Resources=@($resource) } }
     if ($ClassName -ne 'MSFT_MpComputerStatus') { throw 'Unexpected class.' }
     return [pscustomobject]@{AMServiceEnabled=$true;AntivirusEnabled=$true;RealTimeProtectionEnabled=$true
@@ -246,6 +250,13 @@ $null = Get-ReleaseProtection
 Assert-Rejected { Get-ReleaseProtection $destination }
 $resource = 'file:_C:\fixture\Programs\RustApps-old\RustApps.exe'
 $null = Get-ReleaseProtection $destination
+foreach ($action in 6,9,8,255) {
+    $actions = @($action)
+    Assert-Rejected { Get-ReleaseProtection $destination }
+}
+$actions = @()
+Assert-Rejected { Get-ReleaseProtection $destination }
+$actions = @(2)
 $resource = "file:_$Extracted\RustApps.exe"
 Assert-Rejected { Get-ReleaseProtection $destination }
 $resource = "file:_$Msi"
@@ -275,6 +286,43 @@ Assert-Rejected { Get-ApprovedUnsignedRevision }
     try { Get-ApprovedUnsignedRevision; throw 'Missing check' } catch {
         if ($_.Exception.Message -ne 'script checked') { throw }
     }
+}
+& {
+    $Version = '1.2.40'
+    $Sha256 = 'a' * 64
+    $rev = 'f' * 40
+    $names = @{DesktopExe='desktop.exe';CliExe='cli.exe';PilotExe='pilot.exe';PilotWorker='worker.exe';UpdateScript='test.ps1'}
+    function Get-ItemPropertyValue { '1.2.39' }
+    function Get-Item { [pscustomobject]@{Length=512} }
+    function Get-FileHash([string]$LiteralPath) {
+        if ($LiteralPath -eq $Msi) { return [pscustomobject]@{Hash=$Sha256} }
+        [pscustomobject]@{Hash='c3ad165e3b2d47d3a23e68f545a2908c0f38d7eaaa5988aab193fffddad5259e'}
+    }
+    function Read-RustAppsRegistry { "1.2.40 windows-$rev 512 $Sha256" }
+    # La fonction extraite sans fichier n'a pas de PSScriptRoot.
+    function Join-Path([string]$Path, [string]$ChildPath) {
+        if (!$Path -and $ChildPath -ceq 'Test-SuiteApproval.ps1') { return $ChildPath }
+        return [IO.Path]::Combine($Path, $ChildPath)
+    }
+    function Get-ReleasePath([string]$Path) {
+        if ($Path.EndsWith('Test-SuiteApproval.ps1')) { return 'Confirm-TestApproval' }
+        return $Path
+    }
+    function Confirm-TestApproval([string]$Identity) {
+        if ($Identity -cne "rustapps RustApps 1.2.40 windows-$rev RustApps-1.2.40-x64.msi 512 $Sha256") {
+            throw 'Unexpected catalogue request.'
+        }
+        return $reply
+    }
+    $reply = 'OK'
+    if ((Get-ApprovedUnsignedRevision) -cne $rev) { throw 'Expected approved revision.' }
+    foreach ($reply in '', 'NO', @('OK','OK')) { Assert-Rejected { Get-ApprovedUnsignedRevision } }
+    $reply = 'OK'
+    function Get-ItemPropertyValue { '1.2.38' }
+    Assert-Rejected { Get-ApprovedUnsignedRevision }
+    function Get-ItemPropertyValue { '1.2.39' }
+    function Read-RustAppsRegistry { "1.2.40 windows-$rev 513 $Sha256" }
+    Assert-Rejected { Get-ApprovedUnsignedRevision }
 }
 $Update = $false
 $payload = @{DesktopExe='desktop.exe';CliExe='cli.exe';PilotExe='pilot.exe';PilotWorker='worker.exe';UpdateScript='test.ps1'}
@@ -560,6 +608,38 @@ Write-Output 'verified'
                 self.assertEqual(bool(u.approved_unsigned_update(plan, path, proof, None)), minor in (32, 35, 36, 37, 38))
                 plan["sha256"] = u.WITHDRAWN_RUSTAPPS["1.2.34"]
                 self.assertFalse(u.approved_unsigned_update(plan, path, proof, None))
+
+    def test_catalogue_requires_installed_worker_and_signed_proof_each_time(self):
+        revision = "a" * 40
+        version = "1.2.40"
+        tag = f"windows-{revision}"
+        asset = f"RustApps-{version}-x64.msi"
+        path = self.root / asset
+        path.write_bytes(b"abc")
+        plan = dict(self.plan, version=version, repo="RustApps", commit=revision, tag=tag, asset=asset,
+                    url=f"https://github.com/devnsanchez/RustApps/releases/download/{tag}/{asset}")
+        proof = dict(ApprovedRevision=revision, Authenticode="NotSigned", SignedCatalogue="v1")
+        with patch.object(u, "FROZEN", True), patch.object(u, "installed_suite_worker", return_value=Path(sys.executable)):
+            self.assertTrue(u.approved_unsigned_update(plan, path, proof, proof))
+            for changes in (dict(SignedCatalogue=""), dict(ApprovedRevision="b" * 40)):
+                self.assertFalse(u.approved_unsigned_update(plan, path, dict(proof, **changes), None))
+                self.assertFalse(u.approved_unsigned_update(plan, path, proof, dict(proof, **changes)))
+            with patch.object(u, "installed_suite_worker", return_value=path):
+                self.assertFalse(u.approved_unsigned_update(plan, path, proof, None))
+        with patch.object(u, "FROZEN", False):
+            self.assertFalse(u.approved_unsigned_update(plan, path, proof, None))
+
+    def test_diagnostics_do_not_expose_native_output(self):
+        msi = self.mock_extraction()
+        for marker, message in (("RUSTAPPS_DEFENDER_ALLOW", "menaces autorisées"),
+                                ("RUSTAPPS_DEFENDER_DESTINATION", "dossier RustApps"),
+                                ("RUSTAPPS_DEFENDER_PACKAGE", "cet installateur"),
+                                ("RUSTAPPS_CATALOGUE", "catalogue signé")):
+            self.run.side_effect = RuntimeError(f"private {marker} private")
+            with self.subTest(marker=marker), self.assertRaisesRegex(RuntimeError, message) as error:
+                u.scan_rustapps(self.plan, msi)
+            self.assertNotIn("private", str(error.exception))
+        self.install.assert_not_called()
 
     def test_temporary_msi_requires_reviewed_revision_and_identical_history(self):
         version = "1.2.15"

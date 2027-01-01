@@ -16,6 +16,12 @@ Depuis la 1.2.37, RustApps attend une réponse de RustPilot avant de rechercher 
 
 Le test de migration vérifie sur un poste Windows isolé que RustApps obtient les états des dix applications par son pilote intégré au démarrage puis après rechargement. Il vérifie de nouveau le profil et les sept fichiers installés. Ce test fonctionnel complète les analyses Defender. Il ne prédit pas la décision antivirus sur un autre PC.
 
+## Mises à jour indépendantes des logiciels
+
+Les assistants jusqu’à la 1.2.38 utilisent une liste intégrée d’installateurs précis. Le code de la 1.2.39 ajoute un [catalogue signé par logiciel](approvals-v1/README.md). Une fois cette version publiée, une première migration sera nécessaire. Les mises à jour ordinaires des neuf logiciels pourront ensuite être validées depuis le catalogue, sans remplacement systématique de RustApps.
+
+Si une autorisation du catalogue manque ou a expiré, relancez la recherche après sa publication. Si le message signale une menace autorisée ou une détection sur le dossier RustApps, suspendez l’installation et vérifiez les informations de Sécurité Windows. L’assistant ne modifie aucun réglage antivirus.
+
 ## RustApps 1.2.38 pour Windows x64
 
 Pour mettre à jour RustFlix vers la 1.7.0 depuis la bibliothèque, passez d’abord à RustApps 1.2.38. Le MSI est fourni sans signature Authenticode. L’assistant de RustApps 1.2.37 refuse les versions ultérieures de RustApps sans signature. Depuis la 1.2.10, la 1.2.14 ou la 1.2.37, utilisez le MSI vérifié de la publication officielle.

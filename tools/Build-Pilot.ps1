@@ -73,7 +73,7 @@ VSVersionInfo(
     if (!$rc) { throw 'Compilateur de ressources du SDK Windows absent.' }
     & $rc.FullName /nologo /i $root /fo $resPath $rcPath
     if ($LASTEXITCODE) { throw 'Version ou icône du pilote manquante.' }
-    & $py -m PyInstaller --clean --noconfirm --onefile --console --noupx --log-level WARN --name RustApps-Update --icon $icon --version-file $workerVersion --specpath $target --workpath "$target\build" --distpath $Dist --add-data "$root\assets\suite\rust*.png:icons" --add-data "$root\pilot\tools\Test-RustAppsPackage.ps1:." "$root\pilot\tools\updater.py" | Out-Host
+    & $py -m PyInstaller --clean --noconfirm --onefile --console --noupx --log-level WARN --name RustApps-Update --icon $icon --version-file $workerVersion --specpath $target --workpath "$target\build" --distpath $Dist --add-data "$root\assets\suite\rust*.png:icons" --add-data "$root\pilot\tools\Test-RustAppsPackage.ps1:." --add-data "$root\pilot\tools\Test-SuiteApproval.ps1:." "$root\pilot\tools\updater.py" | Out-Host
     if ($LASTEXITCODE) { throw 'Échec de compilation du module de mise à jour.' }
     $flags = $env:CARGO_ENCODED_RUSTFLAGS
     try {
