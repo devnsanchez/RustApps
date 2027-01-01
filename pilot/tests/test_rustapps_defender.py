@@ -251,9 +251,13 @@ Assert-Rejected { Get-ReleaseProtection $destination }
 $resource = "file:_$Msi"
 Assert-Rejected { Get-ReleaseProtection }
 $Update = $true
-$Version = '1.2.37'
+$Version = '1.2.38'
 function Get-AuthenticodeSignature { throw 'New versions require the signed path.' }
 if (Get-ApprovedUnsignedRevision) { throw 'Invalid exception.' }
+$Version = '1.2.37'
+function Get-AuthenticodeSignature { [pscustomobject]@{ Status = 'NotSigned' } }
+function Get-ItemPropertyValue { '1.2.37' }
+Assert-Rejected { Get-ApprovedUnsignedRevision }
 $Update = $false
 $payload = @{DesktopExe='desktop.exe';CliExe='cli.exe';PilotExe='pilot.exe';PilotWorker='worker.exe';UpdateScript='test.ps1'}
 $names = @{}
@@ -523,10 +527,10 @@ Write-Output 'verified'
         self.install.assert_not_called()
         self.wait.assert_not_called()
 
-    def test_unsigned_transition_ends_at_36_and_excludes_suspended_releases(self):
+    def test_unsigned_transition_ends_at_37_and_excludes_suspended_releases(self):
         revision = "a" * 40
         tag = "windows-" + revision
-        for minor in (32, 33, 34, 35, 36, 37, 99):
+        for minor in (32, 33, 34, 35, 36, 37, 38, 99):
             with self.subTest(minor=minor):
                 version = f"1.2.{minor}"
                 asset = f"RustApps-{version}-x64.msi"
@@ -535,7 +539,7 @@ Write-Output 'verified'
                 plan = dict(self.plan, version=version, repo="RustApps", commit=revision, tag=tag, asset=asset,
                             url=f"https://github.com/devnsanchez/RustApps/releases/download/{tag}/{asset}")
                 proof = dict(ApprovedRevision=revision, Authenticode="NotSigned")
-                self.assertEqual(bool(u.approved_unsigned_update(plan, path, proof, None)), minor in (32, 35, 36))
+                self.assertEqual(bool(u.approved_unsigned_update(plan, path, proof, None)), minor in (32, 35, 36, 37))
                 plan["sha256"] = u.WITHDRAWN_RUSTAPPS["1.2.34"]
                 self.assertFalse(u.approved_unsigned_update(plan, path, proof, None))
 

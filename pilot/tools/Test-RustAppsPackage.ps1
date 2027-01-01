@@ -186,7 +186,7 @@ function Get-ExpectedRustAppsSigner {
 function Get-ApprovedUnsignedRevision {
     # Exception de transition limitée au pilote de mise à jour et au canal
     # non signé. Les vérifications de fabrication restent intégralement signées.
-    if (!$Update -or $Version -notmatch '\A1\.2\.(1[5-9]|2[0-9]|3[0-6])\z') { return }
+    if (!$Update -or $Version -notmatch '\A1\.2\.(1[5-9]|2[0-9]|3[0-7])\z') { return }
     $signature = Get-AuthenticodeSignature -LiteralPath $Msi
     if ($signature.Status -ne 'NotSigned') { return }
     $current = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\RustApps\Installer' -Name Version

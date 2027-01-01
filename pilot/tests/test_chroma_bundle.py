@@ -74,11 +74,15 @@ class ChromaBundleTests(unittest.TestCase):
         with patch.object(u, "verify_official_installer") as legacy, \
              patch.dict(u.os.environ, RUSTSUITE_SIGNER_SHA256="f" * 64):
             for frozen, version in ((True, VERSION), (False, "0.0.1")):
-                for invalid in ("NotSigned", "UnknownError", "", "OK\nunexpected"):
+                for invalid in ("UnknownError", "", "OK\nunexpected"):
                     self.run.side_effect = [invalid]
                     with patch.object(u, "FROZEN", frozen), self.assertRaisesRegex(RuntimeError, "Authenticode"):
                         u.validate_installer(dict(self.plan, version=version), Path(EXE.replace(VERSION, version)))
             legacy.assert_not_called()
+        with patch.object(u, "FROZEN", False), patch.dict(u.os.environ, RUSTSUITE_SIGNER_SHA256="f" * 64), \
+             self.assertRaisesRegex(RuntimeError, "hors de la liste"):
+            self.run.side_effect = ["NotSigned"]
+            u.validate_installer(dict(self.plan, version="0.0.1"), Path(EXE.replace(VERSION, "0.0.1")))
 
     def test_verified_unsigned_bundle_requires_exact_release_and_rechecks_bytes(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -190,7 +194,7 @@ class ChromaBundleTests(unittest.TestCase):
     def test_unsigned_or_reopened_at_last_check_cannot_install(self):
         self.run.side_effect = ["NotSigned"]
         with patch.object(u, "registration", return_value=None), patch.object(u, "launch_installer") as launch:
-            with self.assertRaisesRegex(RuntimeError, "Authenticode"):
+            with self.assertRaisesRegex(RuntimeError, "Installateur non signé " + VERSION):
                 u.install_native(self.plan, Path(EXE))
             launch.assert_not_called()
         self.run.reset_mock()

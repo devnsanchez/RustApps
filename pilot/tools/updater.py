@@ -958,7 +958,7 @@ def approved_unsigned_update(plan, path, proof, previous):
     version = plan["version"]
     name = f"RustApps-{version}-x64.msi"
     tag = f"windows-{revision}"
-    return (re.fullmatch(r"1\.2\.(?:1[5-9]|2[0-9]|3[0-6])", version)
+    return (re.fullmatch(r"1\.2\.(?:1[5-9]|2[0-9]|3[0-7])", version)
             and version not in WITHDRAWN_RUSTAPPS
             and plan.get("sha256") not in WITHDRAWN_RUSTAPPS.values()
             and isinstance(revision, str) and re.fullmatch(r"[a-f0-9]{40}", revision)
@@ -1564,8 +1564,15 @@ def installed_suite_worker():
 def verify_official_installer(plan, path):
     key = plan["app"]
     package = OFFICIAL_CHROMA_BUNDLE if chroma_bundle(key, path.name) else OFFICIAL_INSTALLERS.get(key)
-    require(FROZEN and package and package.matches(plan, path),
-            "Paquet non signé hors de la liste des publications officielles autorisées.")
+    require(FROZEN and package, "Paquet non signé hors de la liste des publications officielles autorisées.")
+    if not package.matches(plan, path):
+        version = plan.get("version")
+        if isinstance(version, str) and re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", version) and version != package.version:
+            raise RuntimeError(
+                f"Installateur non signé {version} refusé. Cet assistant reconnaît la version {package.version}. "
+                "Vérifiez les mises à jour de RustApps en premier.")
+        raise RuntimeError("L’installateur non signé ne correspond pas au fichier officiel vérifié. "
+                           "Installation suspendue.")
     worker = installed_suite_worker()
     plain(worker)
     require(Path(sys.executable) == worker and worker.is_file(), "Assistant RustApps installé requis.")
@@ -1623,7 +1630,7 @@ if ($pin -ceq 'NotSigned') { 'NotSigned' } else { 'OK' }
                      env={"RP_INSTALLER": str(path), **reference})
     except (RuntimeError, OSError, subprocess.SubprocessError):
         result = ""
-    if result == "NotSigned" and (not bundle or OFFICIAL_CHROMA_BUNDLE.matches(plan, path)):
+    if result == "NotSigned":
         verify_official_installer(plan, path)
         return "NotSigned"
     require(result == "OK", "Installation suspendue. Signature Authenticode, horodatage "

@@ -66,8 +66,8 @@ class OfficialSuite(unittest.TestCase):
         self.enterContext(patch.object(u, "installed_suite_worker", return_value=self.worker))
         self.command = self.enterContext(patch.object(u, "run", return_value="NotSigned"))
 
-    def plan(self, key):
-        pin = u.OFFICIAL_INSTALLERS[key]
+    def plan(self, key, *, bundle=False):
+        pin = u.OFFICIAL_CHROMA_BUNDLE if bundle else u.OFFICIAL_INSTALLERS[key]
         return dict(app=key, native=True, repo=pin.repo, tag=pin.tag, version=pin.version,
                     commit=pin.tag.removeprefix("windows-"), asset=pin.asset, sha256=pin.sha256, size=pin.size,
                     url=f"https://github.com/devnsanchez/{pin.repo}/releases/download/{pin.tag}/{pin.asset}")
@@ -131,6 +131,23 @@ class OfficialSuite(unittest.TestCase):
                         u.verify_official_installer(dict(plan, **{field: value}), path)
             with self.assertRaises(RuntimeError):
                 u.verify_official_installer(plan, path.with_name("setup.exe"))
+
+    def test_refus_distingue_version_non_reconnue_et_fichier_different(self):
+        for key in ("luma", "rustify", "rustmeeter", "chroma"):
+            plan = self.plan(key, bundle=key == "chroma")
+            path = self.root / plan["asset"]
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(RuntimeError, "fichier officiel"):
+                    u.validate_installer(dict(plan, sha256="0" * 64), path)
+                future = path.with_name(path.name.replace(plan["version"], "99.0.0"))
+                with self.assertRaises(RuntimeError) as refused:
+                    u.validate_installer(dict(plan, asset=future.name, version="99.0.0"), future)
+                message = str(refused.exception)
+                self.assertIn("99.0.0", message)
+                self.assertIn(plan["version"], message)
+                self.assertIn("RustApps", message)
+                self.assertNotIn("Authenticode", message)
+                self.assertLessEqual(len(message), 180)
 
     def test_paire_non_signee_avec_relecture_du_paquet(self):
         for key in u.OFFICIAL_INSTALLERS.copy():
