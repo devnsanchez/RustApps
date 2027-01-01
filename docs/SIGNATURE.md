@@ -42,13 +42,17 @@ Le script signe les deux composants RustPilot avant de compiler RustApps avec le
 
 ## Vérification de la suite
 
-L’assistant embarqué refuse les huit autres installateurs sans signature Authenticode valide, horodatage et certificat de signature de code identique à celui de l’assistant. Ce contrôle précède la demande de fermeture et est renouvelé avant chaque tentative d’installation. Les anciennes publications non signées des autres produits deviennent donc ininstallables depuis cet assistant. Coordonnez la mise en service des paquets signés avant la diffusion large de RustApps. L’installation manuelle d’un paquet téléchargé ailleurs ne bénéficie pas de cette vérification.
+Sur le canal signé, l’assistant refuse les installateurs des neuf clients sans signature Authenticode valide, horodatage et certificat de signature de code identique à celui de l’assistant. Ce contrôle précède la demande de fermeture et est renouvelé avant chaque tentative d’installation. Les anciennes publications non signées des autres produits deviennent donc ininstallables depuis cet assistant. Coordonnez la mise en service des paquets signés avant la diffusion large de RustApps. L’installation manuelle d’un paquet téléchargé ailleurs ne bénéficie pas de cette vérification.
 
 Dans le pilote de développement, les anciennes versions antérieures à la transition restent soumises aux contrôles historiques. Pour les nouvelles versions, fournissez l’empreinte publique vérifiée dans `RUSTSUITE_SIGNER_SHA256`. Le binaire de distribution ignore cette variable.
 
 ## Vérification et renouvellement
 
-La 1.2.36 est la dernière destination admise par l’exception de transition non signée dans les sources 1.2.37. Une ancienne installation non signée peut refuser la première version signée. Prévoyez une migration par MSI officiel après validation de la signature et de l’empreinte, une fois toute alerte résolue. Le test de migration depuis la 1.2.36 couvre ce passage sur une machine jetable. Il ne valide pas la mise à jour automatique d’un ancien assistant.
+La 1.2.37 est la dernière destination admise par l’exception de transition non signée de cette version. Le [registre de contrôle](rustapps-msi-v1.txt) doit désigner son MSI exact. Pour les clients, l’assistant non signé contrôle les [paquets admis temporairement](INSTALLATION.md#paquets-admis-temporairement) avant toute demande de fermeture et de nouveau avant installation.
+
+Le [banc Windows de la 1.2.37](https://github.com/devnsanchez/RustApps/actions/runs/53168986342) teste notamment la migration depuis la 1.2.36. Le MSI est installé sur une machine jetable. L’assistant de la 1.2.37 y télécharge et vérifie les quatre installateurs mis à jour sans lancer les clients. La mise à niveau sur un poste existant dépend des contrôles de son ancien assistant.
+
+Une ancienne installation non signée peut refuser la première version signée. Prévoyez une migration par MSI officiel après validation de la signature et de l’empreinte, une fois toute alerte résolue.
 
 Le contrôle de distribution et le test GitHub exigent l’empreinte de référence. Sur un poste équipé de la version signée, l’assistant vérifie le MSI et les cinq fichiers RustApps signés avec le certificat du script installé. Les versions antérieures à la 1.2.11 ne possèdent pas cette règle. Pour la première installation signée, vérifiez l’empreinte de l’éditeur par un canal indépendant. Le contrôle Microsoft Defender reste obligatoire dans l’assistant.
 
