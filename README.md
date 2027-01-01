@@ -14,7 +14,7 @@ RustApps réunit **dix applications Windows** dans une bibliothèque. Depuis **M
 
 *Bibliothèque de démonstration. Six applications sont installées et trois sont ouvertes. Le bouton **Lancer** apparaît sur les fiches des applications installées qui sont fermées.*
 
-**[RustApps pour Windows x64](https://github.com/devnsanchez/RustApps/releases/latest)** permet de mettre à jour les applications depuis la bibliothèque. Son MSI est fourni sans signature Windows. Depuis la 1.2.10, la 1.2.14 ou la 1.2.37, prévoyez une mise à niveau manuelle. [Vérifiez le fichier avant de l’ouvrir](docs/INSTALLATION.md).
+**[RustApps pour Windows x64](https://github.com/devnsanchez/RustApps/releases/latest)** permet de mettre à jour les applications depuis la bibliothèque. Son MSI est fourni sans signature Windows. Depuis la 1.2.10, la 1.2.14, la 1.2.37 ou la 1.2.38, suivez les [étapes de mise à niveau manuelle](docs/INSTALLATION.md#rustapps-1239-pour-windows-x64) vers la 1.2.39.
 
 [Signaler un problème de sécurité](SECURITY.md) · [Licence MIT](LICENSE) · [Code signing policy](CODE_SIGNING.md) · [Confidentialité](PRIVACY.md) · [Composants tiers](THIRD_PARTY.md)
 
@@ -117,11 +117,11 @@ RustApps contrôle sa propre version au démarrage. Il ouvre l’assistant uniqu
 
 Sélectionnez **Mettre à jour** sur une fiche ou **Tout mettre à jour** pour le lot affiché. Après vérification du paquet, RustPilot demande à l’application concernée de quitter dès qu’elle est au repos. Il réessaie si une lecture, un transfert, un mix ou une modification la retient. Après installation, il vérifie la version et tente de rouvrir l’application qu’il a fermée.
 
-Pour installer **RustFlix 1.7.0** depuis la bibliothèque, la version stable **RustApps 1.2.38** reconnaît son MSI. La 1.2.37 limite les mises à jour non signées à sa propre version. Consultez les [conditions de migration](docs/INSTALLATION.md#alerte-microsoft-defender) et suspendez l’installation en cas d’alerte. Terminez votre lecture dans RustFlix avant de le mettre à jour, même si le lecteur est réduit.
+RustApps 1.2.38 et 1.2.39 reconnaissent le MSI de **RustFlix 1.7.0**. Depuis la 1.2.37, passez directement à la [1.2.39 avec le MSI officiel](docs/INSTALLATION.md#rustapps-1239-pour-windows-x64). En cas d’alerte, suspendez l’installation et consultez [l’historique de protection](docs/INSTALLATION.md#alerte-microsoft-defender). Terminez votre lecture dans RustFlix avant de le mettre à jour, même si le lecteur est réduit.
 
-**En préparation pour la 1.2.39** — Le [catalogue signé](docs/approvals-v1/README.md) permet à chacun des neuf logiciels de recevoir ses mises à jour ordinaires sans installer une nouvelle version de RustApps à chaque fois. Une première migration de l’assistant reste nécessaire. La [publication stable](https://github.com/devnsanchez/RustApps/releases/latest) indique la version réellement disponible.
+À partir de **RustApps 1.2.39**, le [catalogue signé](docs/approvals-v1/README.md) permet aux neuf logiciels de recevoir leurs mises à jour ordinaires sans réinstaller RustApps à chaque fois. Après la migration, ouvrez **Mes applications → Vérifier les mises à jour**.
 
-RustPilot accepte temporairement [les installateurs non signés de la suite](docs/INSTALLATION.md#paquets-admis-temporairement) dont les empreintes SHA-256 sont intégrées à l’assistant. Une modification du fichier annule cette exception. Pour RustApps lui-même, le MSI doit être signé ou figurer dans le [registre de contrôle](docs/rustapps-msi-v1.txt) de la branche principale et réussir les contrôles de Microsoft Defender.
+RustPilot reconnaît les [installateurs historiques](docs/INSTALLATION.md#paquets-admis-temporairement) à leur empreinte SHA-256 exacte. Chaque nouvelle version sans signature Authenticode nécessite une autorisation signée propre au fichier. Pour RustApps lui-même, le MSI doit aussi correspondre au [registre de contrôle](docs/rustapps-msi-v1.txt) de la branche principale. Les contrôles Microsoft Defender restent obligatoires pour les mises à jour de RustApps.
 
 Si une session a changé ou si RustPilot ne peut pas vérifier son activité, l’installation attend. Le panneau précise quand quitter le navigateur, le client RustCord, un lecteur ou un aperçu. Les paquets tiers du mode avancé conservent leurs propres règles. Une action verrouillée peut être réactivée dans **Mode avancé → Pilotage Codex**.
 

@@ -8,7 +8,7 @@ Des détections `Trojan:Win32/Bearfoos.A!ml` ont concerné `RustApps.exe` puis `
 
 Si un composant manque ou si Windows vous avertit, arrêtez la mise à jour et consultez **Sécurité Windows → Protection contre les virus et menaces → Historique de protection**. Gardez les protections actives et les fichiers en quarantaine. N’ajoutez aucune exclusion. Attendez la résolution de l’alerte et un paquet vérifié avant de réinstaller. Ces consignes priment sur les étapes ci-dessous.
 
-Depuis la 1.2.37, RustApps bloque ces deux destinations par version et par empreinte. L’assistant de RustApps 1.2.38 refuse tout MSI RustApps non signé de version supérieure. Le registre de contrôle doit désigner le fichier exact. L’assistant contrôle aussi l’historique des détections dans le dossier de destination avant l’installation. Une ancienne alerte sur ce dossier peut bloquer la mise à jour même si le nouveau fichier a passé l’analyse. Dans ce cas, suspendez la mise à jour et consultez l’historique de protection.
+Depuis la 1.2.37, RustApps bloque ces deux destinations par version et par empreinte. Les assistants 1.2.37 et 1.2.38 refusent les MSI non signés de RustApps plus récents que leur propre version. Le registre de contrôle doit désigner le fichier exact. L’assistant contrôle aussi l’historique des détections dans le dossier de destination avant l’installation. Une ancienne alerte sur ce dossier peut bloquer la mise à jour même si le nouveau fichier a passé l’analyse. Dans ce cas, suspendez la mise à jour et consultez l’historique de protection.
 
 Avant de rouvrir RustApps, l’assistant vérifie les sept fichiers installés, leurs empreintes et le journal Defender. Un contrôle incomplet empêche la réouverture automatique. Ces contrôles s’appliquent aux mises à jour gérées par cet assistant. Le lancement direct d’un MSI ne passe pas par lui.
 
@@ -18,20 +18,22 @@ Le test de migration vérifie sur un poste Windows isolé que RustApps obtient l
 
 ## Mises à jour indépendantes des logiciels
 
-Les assistants jusqu’à la 1.2.38 utilisent une liste intégrée d’installateurs précis. Le code de la 1.2.39 ajoute un [catalogue signé par logiciel](approvals-v1/README.md). Une fois cette version publiée, une première migration sera nécessaire. Les mises à jour ordinaires des neuf logiciels pourront ensuite être validées depuis le catalogue, sans remplacement systématique de RustApps.
+Depuis la 1.2.39, RustApps peut valider les nouvelles versions des neuf logiciels grâce à un [catalogue signé par logiciel](approvals-v1/README.md). Après la première migration, leurs mises à jour ordinaires ne nécessitent plus de réinstaller RustApps. Un changement de format d’installation ou de protocole peut encore nécessiter une nouvelle version de l’assistant.
 
 Si une autorisation du catalogue manque ou a expiré, relancez la recherche après sa publication. Si le message signale une menace autorisée ou une détection sur le dossier RustApps, suspendez l’installation et vérifiez les informations de Sécurité Windows. L’assistant ne modifie aucun réglage antivirus.
 
-## RustApps 1.2.38 pour Windows x64
+## RustApps 1.2.39 pour Windows x64
 
-Pour mettre à jour RustFlix vers la 1.7.0 depuis la bibliothèque, passez d’abord à RustApps 1.2.38. Le MSI est fourni sans signature Authenticode. L’assistant de RustApps 1.2.37 refuse les versions ultérieures de RustApps sans signature. Depuis la 1.2.10, la 1.2.14 ou la 1.2.37, utilisez le MSI vérifié de la publication officielle.
+Depuis la 1.2.10, la 1.2.14, la 1.2.37 ou la 1.2.38, la mise à niveau vers la 1.2.39 se fait manuellement, après résolution de toute alerte de sécurité. Vous pouvez passer directement de la 1.2.37 à la 1.2.39 en conservant votre profil. Le MSI est fourni sans signature Authenticode.
 
-1. Téléchargez `RustApps-1.2.38-x64.msi` depuis la [publication officielle](https://github.com/devnsanchez/RustApps/releases/tag/windows-26c59d33a358f5ed2f866fe3a52c71db665b138c). Si une version plus récente est installée, conservez-la.
-2. Dans le dossier du téléchargement, exécutez `Get-FileHash .\RustApps-1.2.38-x64.msi -Algorithm SHA256` dans PowerShell. Comparez les 64 caractères à l’empreinte de la publication officielle et analysez le fichier avec Microsoft Defender.
+1. Téléchargez `RustApps-1.2.39-x64.msi` depuis la [publication officielle](https://github.com/devnsanchez/RustApps/releases/tag/windows-dde27fae954e15e4876a6b36ff8ded13ff9adb1f). Si cette version ou une version plus récente est installée, conservez-la.
+2. Dans le dossier du téléchargement, exécutez `Get-FileHash .\RustApps-1.2.39-x64.msi -Algorithm SHA256` dans PowerShell. Comparez les 64 caractères à l’empreinte de la publication officielle et analysez le fichier avec Microsoft Defender.
+   - Taille attendue du MSI en octets — `19980288`
+   - SHA-256 attendu — `46ed4110514b08281964c7e4fa4a9ba85197a0788200130802b5258d8b2aca95`
 3. En cas d’écart ou d’alerte, arrêtez l’installation et laissez les protections Windows actives. Si votre poste exige un éditeur vérifié, attendez un MSI signé.
 4. Attendez la fin des opérations, quittez RustApps normalement, puis ouvrez le MSI sous le même compte Windows. Conservez votre installation et votre profil.
 
-Dans **Mes applications**, choisissez **Vérifier les mises à jour**, puis **Mettre à jour** sur une fiche ou **Tout mettre à jour**. Pour une première installation, utilisez **Installer** sur la fiche concernée.
+Après l’installation, ouvrez RustApps. Dans **Mes applications**, choisissez **Vérifier les mises à jour**, puis **Mettre à jour** sur une fiche ou **Tout mettre à jour**. Pour une première installation, utilisez **Installer** sur la fiche concernée.
 
 ### Paquets admis temporairement
 
@@ -39,7 +41,7 @@ RustApps 1.2.37 peut détecter RustFlix 1.7.0 puis refuser son MSI, car l’assi
 
 Pour vérifier ces références avant une livraison, exécutez `$env:RUSTAPPS_CHECK_GITHUB='1'` puis `python -B -m unittest discover -s pilot/tests -p test_github_releases.py` dans une session PowerShell dédiée à la racine du dépôt. Le test compare les dernières publications stables des neuf clients aux références relues, sans télécharger ni lancer les installateurs. Il vérifie aussi le fichier d’empreintes de RustIfy. La signature de l’éditeur et les contrôles du MSI de RustApps restent distincts.
 
-RustPilot intégré à RustApps 1.2.38 reconnaît les installateurs Windows non signés ci-dessous lorsque le SHA-256 du fichier correspond exactement à l’empreinte intégrée à l’assistant.
+RustPilot intégré à RustApps 1.2.39 reconnaît les installateurs Windows non signés ci-dessous lorsque le SHA-256 du fichier correspond exactement à l’empreinte intégrée à l’assistant.
 
 | Applications | Version admise |
 | --- | --- |
@@ -55,7 +57,7 @@ RustPilot intégré à RustApps 1.2.38 reconnaît les installateurs Windows non 
 
 Quittez RustCore Chroma normalement avant sa mise à niveau. Son nouvel installateur demande les droits administrateur pour le service de lecture des sondes. Pour RustCord, RustSteam et RustIfy, consultez les [conditions des services tiers](index.html) avant toute connexion. Les essais de migration utilisent des profils fictifs. Un autre fichier portant le même nom ou le même numéro de version ne bénéficie pas de l’exception. Le contrôle par empreinte identifie les octets attendus sans authentifier l’éditeur. Les autres contrôles restent actifs. Cette liste ne couvre ni les logiciels tiers ni les versions futures.
 
-RustApps dispose d’un contrôle distinct. Sur une installation intacte dont le script de maintenance est reconnu, certaines versions de l’assistant acceptent un MSI RustApps 1.2.x plus récent sans signature, sous réserve de la limite de version intégrée à cet assistant. La version, la révision Git, la taille et l’empreinte doivent correspondre à la [référence publiée sur la branche principale](https://github.com/devnsanchez/RustApps/blob/main/docs/rustapps-msi-v1.txt). Les contrôles des sept fichiers et l’analyse Microsoft Defender restent obligatoires. Cette référence et les publications dépendent du même compte GitHub. Elles ne remplacent pas une signature de l’éditeur.
+RustApps dispose d’un contrôle distinct. Pour les mises à jour ultérieures de RustApps sans signature Authenticode, l’assistant de la 1.2.39 exige une autorisation signée du catalogue ainsi qu’une installation intacte et un script de maintenance reconnu. La version, la révision Git, la taille et l’empreinte doivent correspondre à la [référence publiée sur la branche principale](https://github.com/devnsanchez/RustApps/blob/main/docs/rustapps-msi-v1.txt). Les contrôles des sept fichiers et l’analyse Microsoft Defender restent obligatoires. Cette référence et les publications dépendent du même compte GitHub. Elles ne remplacent pas une signature de l’éditeur.
 
 Les icônes du catalogue peuvent changer avant la mise à niveau des applications. Les [essais Windows de RustApps 1.2.14](https://github.com/devnsanchez/RustApps/actions/runs/52737742655) concernent uniquement cette version antérieure.
 
@@ -81,7 +83,7 @@ Pour désinstaller, fermez RustApps et ses processus CLI normalement, puis passe
 
 Pour passer de la 1.2.10 à la première version signée, utilisez le MSI officiel après vérification de sa signature, de son empreinte et de son analyse Defender. Le lecteur de la 1.2.10 refuse les flux Authenticode du MSI. À partir de la 1.2.11, le nouveau lecteur accepte ces flux et vérifie la signature des mises à jour de RustApps.
 
-Si votre assistant accepte la version proposée, choisissez **Mettre à jour** sur la carte de RustApps pour utiliser RustPilot. Depuis la 1.2.37, suivez les [étapes de mise à niveau manuelle](#rustapps-1238-pour-windows-x64) pour passer à la 1.2.38. Le MSI inclut RustPilot, les catalogues et l’assistant autonome. Aucun environnement de développement requis. Le script de maintenance ci-dessous reste réservé aux MSI signés compatibles.
+Si votre assistant accepte la version proposée, choisissez **Mettre à jour** sur la carte de RustApps pour utiliser RustPilot. Depuis la 1.2.37 ou la 1.2.38, suivez les [étapes de mise à niveau manuelle](#rustapps-1239-pour-windows-x64) pour passer à la 1.2.39. Le MSI inclut RustPilot, les catalogues et l’assistant autonome. Aucun environnement de développement requis. Le script de maintenance ci-dessous reste réservé aux MSI signés compatibles.
 
 À partir de la version 1.2.10, l’assistant demande à Microsoft Defender d’analyser le MSI et ses sept fichiers extraits dans un dossier temporaire. Si RustApps est ouvert, ce contrôle précède toute demande de fermeture. L’assistant vérifie ensuite le journal des alertes pendant l’attente et renouvelle l’analyse avant l’installation, y compris si Windows Installer était occupé. Il compare les empreintes des fichiers installés avant de confirmer la mise à jour et de rouvrir RustApps.
 

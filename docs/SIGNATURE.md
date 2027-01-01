@@ -48,11 +48,11 @@ Dans le pilote de développement, les anciennes versions antérieures à la tran
 
 ## Vérification et renouvellement
 
-La branche de développement de RustApps 1.2.39 introduit le [catalogue signé](approvals-v1/README.md) pour les nouveaux fichiers du canal sans signature Authenticode. Les assistants déjà installés conservent leurs contrôles d’origine. La clé du catalogue et le certificat Authenticode ont des usages distincts. Aucune signature Authenticode invalide n’est acceptée par ce mécanisme.
+RustApps 1.2.39 introduit le [catalogue signé](approvals-v1/README.md) pour les nouveaux fichiers du canal sans signature Authenticode. Les assistants déjà installés conservent leurs contrôles d’origine. La clé du catalogue et le certificat Authenticode ont des usages distincts. Aucune signature Authenticode invalide n’est acceptée par ce mécanisme.
 
-La 1.2.38 est la dernière destination admise par l’exception de transition non signée de cette version. Le [registre de contrôle](rustapps-msi-v1.txt) doit désigner son MSI exact. Pour les clients, l’assistant non signé contrôle les [paquets admis temporairement](INSTALLATION.md#paquets-admis-temporairement) avant toute demande de fermeture et de nouveau avant installation.
+Pour passer de la 1.2.37 ou de la 1.2.38 à la 1.2.39, utilisez le [MSI officiel vérifié](INSTALLATION.md#rustapps-1239-pour-windows-x64) une fois toute alerte résolue. Depuis la 1.2.39, une mise à jour de RustApps sans signature Authenticode exige à la fois l’autorisation signée du catalogue et la correspondance exacte du MSI avec le [registre de contrôle](rustapps-msi-v1.txt). Pour les clients, l’assistant non signé contrôle les [paquets admis temporairement](INSTALLATION.md#paquets-admis-temporairement) avant toute demande de fermeture et de nouveau avant installation.
 
-Le [banc Windows de la 1.2.38](https://github.com/devnsanchez/RustApps/actions/runs/53174086684) a validé une installation neuve et vingt mises à niveau sur des machines jetables. Pour la mise à niveau depuis la 1.2.37, le test installe le MSI directement. L’assistant de la 1.2.37 refuse les versions non signées ultérieures. Après la migration, l’assistant de la 1.2.38 télécharge et vérifie le MSI de RustFlix 1.7.0 sans lancer son installation.
+Le [banc Windows de la 1.2.39](https://github.com/devnsanchez/RustApps/actions/runs/53190408442) a validé une installation neuve et 21 mises à niveau sur des machines jetables. Le scénario de migration depuis la 1.2.37 vérifie ensuite le MSI de RustFlix 1.7.0. Celui depuis la 1.2.38 vérifie les installateurs des neuf logiciels. Ces essais n’installent aucun des neuf logiciels.
 
 Une ancienne installation non signée peut refuser la première version signée. Prévoyez une migration par MSI officiel après validation de la signature et de l’empreinte, une fois toute alerte résolue.
 

@@ -14,9 +14,11 @@ RustApps brings ten Windows apps into one library. See which ones are installed,
 
 ## Install RustApps
 
+To upgrade from 1.2.10, 1.2.14, 1.2.37 or 1.2.38, use the [official 1.2.39 MSI](https://github.com/devnsanchez/RustApps/releases/tag/windows-dde27fae954e15e4876a6b36ff8ded13ff9adb1f) manually. Versions 1.2.37 and 1.2.38 cannot install a newer unsigned RustApps release from the library. You can upgrade directly from 1.2.37 to 1.2.39.
+
 1. On the [official release page](https://github.com/devnsanchez/RustApps/releases/latest), find the Windows x64 MSI under **Assets**. Check the release notes for upgrade instructions.
 2. Before opening the installer, run `Get-FileHash -Algorithm SHA256 -LiteralPath 'path-to-your-downloaded-msi'` in PowerShell, replacing the example path with the file you saved. Compare all 64 characters with the published SHA-256 digest. Stop if the digest is missing, differs or Windows raises an alert. If the updater reports an earlier detection in the installation folder, check Windows Security’s protection history before proceeding.
-3. Run the verified MSI and open RustApps from the Start menu. Review the [two demos](https://devnsanchez.github.io/RustApps/en/#demos) to find installed apps and check for updates.
+3. Once all checks pass and any security alerts are resolved, finish active operations and exit RustApps normally. Run the verified MSI under the same Windows account and open RustApps from the Start menu. Review the [two demos](https://devnsanchez.github.io/RustApps/en/#demos) to find installed apps and check for updates.
 
 ## Close an app or create a shortcut
 
@@ -34,9 +36,9 @@ If Windows explicitly reports an antivirus block, RustApps suspends calls to Rus
 2. Select **Vérifier les mises à jour** (Check for updates). Checking the catalogue alone leaves your software unchanged.
 3. Review each proposed update. An active transfer can delay an update. Let it finish before closing the app.
 
-**RustApps 1.2.38** recognizes the **RustFlix 1.7.0** installer. RustApps 1.2.37 rejects newer unsigned releases. Follow the [manual MSI instructions](#install-rustapps) and stop if Windows reports an alert. Finish playback in RustFlix before updating it, even when using the mini player.
+RustApps 1.2.38 and 1.2.39 recognize the **RustFlix 1.7.0** installer. If you have 1.2.37, follow the [manual MSI instructions](#install-rustapps) and stop if Windows reports an alert. Finish playback in RustFlix before updating it, even when using the mini player.
 
-The upcoming 1.2.39 assistant adds a [signed release catalogue](docs/approvals-v1/README.md). After the initial migration, routine client updates can ship independently of RustApps. Check the [latest stable release](https://github.com/devnsanchez/RustApps/releases/latest) for availability.
+Starting with **RustApps 1.2.39**, a [signed release catalogue](docs/approvals-v1/README.md) lets the nine apps receive routine updates independently. After upgrading RustApps, select **Mes applications → Vérifier les mises à jour** to check for updates.
 
 Since version 1.2.37, choosing **Mettre à jour** or **Tout mettre à jour** checks each selected app against its latest stable GitHub release. If the offer or the installed file changed, review the new offer and confirm again. Other updates can continue.
 
