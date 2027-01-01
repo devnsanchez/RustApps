@@ -117,7 +117,7 @@ RustApps contrôle sa propre version au démarrage. Il ouvre l’assistant uniqu
 
 Sélectionnez **Mettre à jour** sur une fiche ou **Tout mettre à jour** pour le lot affiché. Après vérification du paquet, RustPilot demande à l’application concernée de quitter dès qu’elle est au repos. Il réessaie si une lecture, un transfert, un mix ou une modification la retient. Après installation, il vérifie la version et tente de rouvrir l’application qu’il a fermée.
 
-RustApps 1.2.38 et 1.2.39 reconnaissent le MSI de **RustFlix 1.7.0**. Depuis la 1.2.37, passez directement à la [1.2.39 avec le MSI officiel](docs/INSTALLATION.md#rustapps-1239-pour-windows-x64). En cas d’alerte, suspendez l’installation et consultez [l’historique de protection](docs/INSTALLATION.md#alerte-microsoft-defender). Terminez votre lecture dans RustFlix avant de le mettre à jour, même si le lecteur est réduit.
+Pour mettre à jour **RustFlix vers la 1.7.1**, utilisez RustApps 1.2.39 ou une version ultérieure. Depuis la 1.2.37 ou la 1.2.38, passez directement à la [1.2.39 avec le MSI officiel](docs/INSTALLATION.md#rustapps-1239-pour-windows-x64). En cas d’alerte, suspendez l’installation et consultez [l’historique de protection](docs/INSTALLATION.md#alerte-microsoft-defender). Terminez votre lecture dans RustFlix avant de le mettre à jour, même si le lecteur est réduit.
 
 À partir de **RustApps 1.2.39**, le [catalogue signé](docs/approvals-v1/README.md) permet aux neuf logiciels de recevoir leurs mises à jour ordinaires sans réinstaller RustApps à chaque fois. Après la migration, ouvrez **Mes applications → Vérifier les mises à jour**.
 
