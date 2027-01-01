@@ -1393,9 +1393,9 @@ class OfficialInstaller:
 # signée. Aucun certificat, dépôt, fichier ou paramètre local ne les étend.
 OFFICIAL_INSTALLERS = {
     "rustrecord": OfficialInstaller(
-        "RustRecord", "v0.2.6", "0.2.6",
-        "RustRecord-0.2.6-x64.msi", 3121152,
-        "4c902b24163020fab8e930e91ff74141269eff49bf090ca9bd304b3fa2c4fcf2"),
+        "RustRecord", "v0.3.0", "0.3.0",
+        "RustRecord-0.3.0-x64.msi", 3162112,
+        "863c4b900a1c912721c64990a758fa321d3e6dc7cf75cf5a0c46e641d19715a0"),
     "rustify": OfficialInstaller(
         "RustIfy", "v1.1.0", "1.1.0",
         "RustIfy-v1.1.0-x86_64-pc-windows-msvc.msi", 22479003,
@@ -1425,9 +1425,9 @@ OFFICIAL_INSTALLERS = {
         "RustPilot-rustsynapse-1.1.0-windows-x64.msi", 5201920,
         "a5687106ea0f8b030eb314975568a2cd288a81a4d71441d2de5af5160eddabde"),
     "sillage": OfficialInstaller(
-        "RustChrome", "windows-4f6d3e92eee2ac64f0bb7680c1bd5c285834e58c", "1.0.5",
-        "RustChrome-Setup-1.0.5-x64.exe", 458247507,
-        "ab387c1ed52750f9e445ace57bde61e066218eb42d3655db9b81eeaf06519a5a"),
+        "RustChrome", "windows-bee1e64559d5d85072648b4c9bcb1a9cd101275a", "1.0.6",
+        "RustChrome-Setup-1.0.6-x64.exe", 458246717,
+        "f6f17a61a6022cfefeef80a2e05ae2f93ac37245bceffc137f8144eac9ab1787"),
 }
 
 

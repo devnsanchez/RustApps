@@ -2,12 +2,12 @@
 
 [Code signing policy](../CODE_SIGNING.md) · [Licence MIT](../LICENSE) · [Confidentialité](../PRIVACY.md)
 
-## RustApps 1.2.33 pour Windows x64
+## RustApps 1.2.34 pour Windows x64
 
-Depuis les versions 1.2.15, 1.2.20, 1.2.21, 1.2.22, 1.2.23, 1.2.24, 1.2.25, 1.2.26, 1.2.27, 1.2.28, 1.2.29, 1.2.30, 1.2.31 ou 1.2.32, commencez par **Mettre à jour** sur la fiche RustApps. Relancez ensuite la recherche pour les autres applications. Le MSI de RustApps 1.2.33 est fourni sans signature Authenticode. Depuis la 1.2.10 ou la 1.2.14, prévoyez une mise à niveau manuelle. L’ancien assistant peut refuser le MSI.
+Depuis les versions 1.2.15, 1.2.20, 1.2.21, 1.2.22, 1.2.23, 1.2.24, 1.2.25, 1.2.26, 1.2.27, 1.2.28, 1.2.29, 1.2.30, 1.2.31, 1.2.32 ou 1.2.33, commencez par **Mettre à jour** sur la fiche RustApps. Relancez ensuite la recherche pour les autres applications. Le MSI de RustApps 1.2.34 est fourni sans signature Authenticode. Depuis la 1.2.10 ou la 1.2.14, prévoyez une mise à niveau manuelle. L’ancien assistant peut refuser le MSI.
 
-1. Téléchargez `RustApps-1.2.33-x64.msi` depuis la [publication officielle](https://github.com/devnsanchez/RustApps/releases/latest). Si une version plus récente est installée, conservez-la.
-2. Dans le dossier du téléchargement, exécutez `Get-FileHash .\RustApps-1.2.33-x64.msi -Algorithm SHA256` dans PowerShell. Comparez les 64 caractères à l’empreinte de référence et analysez le fichier avec Microsoft Defender.
+1. Téléchargez `RustApps-1.2.34-x64.msi` depuis la [publication officielle](https://github.com/devnsanchez/RustApps/releases/latest). Si une version plus récente est installée, conservez-la.
+2. Dans le dossier du téléchargement, exécutez `Get-FileHash .\RustApps-1.2.34-x64.msi -Algorithm SHA256` dans PowerShell. Comparez les 64 caractères à l’empreinte de référence et analysez le fichier avec Microsoft Defender.
 3. En cas d’écart ou d’alerte, arrêtez l’installation et laissez les protections Windows actives. Si votre poste exige un éditeur vérifié, attendez un MSI signé.
 4. Attendez la fin des opérations, quittez RustApps normalement, puis ouvrez le MSI sous le même compte Windows. Conservez votre installation et votre profil.
 
@@ -15,18 +15,18 @@ Dans **Mes applications**, choisissez **Vérifier les mises à jour**, puis **Me
 
 ### Paquets admis temporairement
 
-RustPilot intégré à RustApps 1.2.33 reconnaît les installateurs Windows non signés ci-dessous lorsque le SHA-256 du fichier correspond exactement à l’empreinte intégrée à l’assistant.
+RustPilot intégré à RustApps 1.2.34 reconnaît les installateurs Windows non signés ci-dessous lorsque le SHA-256 du fichier correspond exactement à l’empreinte intégrée à l’assistant.
 
 | Applications | Version admise |
 | --- | --- |
-| RustChrome | 1.0.5 |
+| RustChrome | 1.0.6 |
 | RustCore Chroma | 1.1.0 (EXE) et 1.0.0 (ancien MSI) |
 | RustFlix | 1.5.0 |
 | RustMeeter | 1.1.0 |
 | RustSynapse | 1.1.0 |
 | RustCord | 7.1.14 |
 | RustSteam | 1.0.11 |
-| RustRecord | 0.2.6 |
+| RustRecord | 0.3.0 |
 | RustIfy | 1.1.0 |
 
 Quittez RustCore Chroma normalement avant sa mise à niveau. Son nouvel installateur demande les droits administrateur pour le service de lecture des sondes. Pour RustCord, RustSteam et RustIfy, consultez les [conditions des services tiers](index.html) avant toute connexion. Les essais de migration utilisent des profils fictifs. Un autre fichier portant le même nom ou le même numéro de version ne bénéficie pas de l’exception. Le contrôle par empreinte identifie les octets attendus sans authentifier l’éditeur. Les autres contrôles restent actifs. Cette liste ne couvre ni les logiciels tiers ni les versions futures.
