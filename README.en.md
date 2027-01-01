@@ -15,7 +15,7 @@ RustApps brings ten Windows apps into one library. See which ones are installed,
 ## Install RustApps
 
 1. On the [official release page](https://github.com/devnsanchez/RustApps/releases/latest), find the Windows x64 MSI under **Assets**. Check the release notes for upgrade instructions.
-2. Before opening the installer, run `Get-FileHash -Algorithm SHA256 -LiteralPath 'path-to-your-downloaded-msi'` in PowerShell, replacing the example path with the file you saved. Compare all 64 characters with the published SHA-256 digest. Stop if the digest is missing, differs or Windows raises an alert.
+2. Before opening the installer, run `Get-FileHash -Algorithm SHA256 -LiteralPath 'path-to-your-downloaded-msi'` in PowerShell, replacing the example path with the file you saved. Compare all 64 characters with the published SHA-256 digest. Stop if the digest is missing, differs or Windows raises an alert. If the updater reports an earlier detection in the installation folder, check Windows Security’s protection history before proceeding.
 3. Run the verified MSI and open RustApps from the Start menu. Review the [two demos](https://devnsanchez.github.io/RustApps/en/#demos) to find installed apps and check for updates.
 
 ## Close an app or create a shortcut
@@ -34,9 +34,9 @@ If Windows explicitly reports an antivirus block, RustApps suspends calls to Rus
 2. Select **Vérifier les mises à jour** (Check for updates). Checking the catalogue alone leaves your software unchanged.
 3. Review each proposed update. An active transfer can delay an update. Let it finish before closing the app.
 
-For RustFlix 1.6.1, RustMeeter 1.2.1, RustIfy 1.1.1 and RustCore Chroma 1.1.1, update RustApps first when the 1.2.37 MSI is available. Scan for updates again. The 1.2.36 installer list only covers earlier versions of these four apps.
+To install **RustFlix 1.7.0** through the library, update to **RustApps 1.2.38** first. RustApps 1.2.37 rejects newer unsigned releases. Follow the [manual MSI instructions](#install-rustapps) and scan for updates again. Finish playback in RustFlix before updating it, even when using the mini player.
 
-In the 1.2.37 sources, choosing **Mettre à jour** or **Tout mettre à jour** checks each selected app against its latest stable GitHub release. If the offer or the installed file changed, review the new offer and confirm again. Other updates can continue.
+Since version 1.2.37, choosing **Mettre à jour** or **Tout mettre à jour** checks each selected app against its latest stable GitHub release. If the offer or the installed file changed, review the new offer and confirm again. Other updates can continue.
 
 ![Sample queue with RustFlix downloading, RustSteam waiting for a transfer and RustChrome showing a connection error](docs/apercus/mises-a-jour.png)
 

@@ -14,7 +14,7 @@ RustApps réunit **dix applications Windows** dans une bibliothèque. Depuis **M
 
 *Bibliothèque de démonstration. Six applications sont installées et trois sont ouvertes. Le bouton **Lancer** apparaît sur les fiches des applications installées qui sont fermées.*
 
-**[RustApps pour Windows x64](https://github.com/devnsanchez/RustApps/releases/latest)** permet de mettre à jour les applications depuis la bibliothèque. Son MSI est fourni sans signature Windows. Depuis la 1.2.10 ou la 1.2.14, prévoyez une mise à niveau manuelle. [Vérifiez le fichier avant de l’ouvrir](docs/INSTALLATION.md).
+**[RustApps pour Windows x64](https://github.com/devnsanchez/RustApps/releases/latest)** permet de mettre à jour les applications depuis la bibliothèque. Son MSI est fourni sans signature Windows. Depuis la 1.2.10, la 1.2.14 ou la 1.2.37, prévoyez une mise à niveau manuelle. [Vérifiez le fichier avant de l’ouvrir](docs/INSTALLATION.md).
 
 [Signaler un problème de sécurité](SECURITY.md) · [Licence MIT](LICENSE) · [Code signing policy](CODE_SIGNING.md) · [Confidentialité](PRIVACY.md) · [Composants tiers](THIRD_PARTY.md)
 
@@ -69,7 +69,7 @@ La fenêtre et l’assistant partagent le fond graphite et les commandes bleues 
 - **Installer** installe la version Windows vérifiée. En cas de migration, l’assistant vous propose de confirmer la transition.
 - **… → Mettre à jour** ouvre la vérification manuelle de chaque application, y compris RustApps. RustCord, RustSteam et RustIfy proposent aussi de mettre à jour respectivement Discord, Steam et Spotify via WinGet. Cette vérification accompagne la mise à jour du client Rust. Seule une installation existante reconnue et fermée est éligible. Si WinGet ne propose rien, le client officiel conserve son propre système de mise à jour.
 - **Mettre à jour** et **Tout mettre à jour** s’appliquent aux versions proposées par RustPilot. Les installations initiales et les migrations restent individuelles. **Vérifier les mises à jour** relit les installations et les publications.
-- Dans les sources 1.2.37, au clic sur **Mettre à jour**, RustApps relit la dernière publication stable sur GitHub pour chaque application choisie. Si l’offre ou le fichier installé a changé, vérifiez la nouvelle proposition et confirmez à nouveau. Les autres applications du lot peuvent continuer.
+- Depuis la 1.2.37, au clic sur **Mettre à jour**, RustApps relit la dernière publication stable sur GitHub pour chaque application choisie. Si l’offre ou le fichier installé a changé, vérifiez la nouvelle proposition et confirmez à nouveau. Les autres applications du lot peuvent continuer.
 - Le menu **…** de chaque fiche regroupe le projet GitHub, les suggestions de remplacement et les options de désinstallation. Une copie de développement ne remplace jamais une installation trouvée dans le dossier Programs.
 
 ### Ajouter WinRust
@@ -117,7 +117,9 @@ RustApps contrôle sa propre version au démarrage. Il ouvre l’assistant uniqu
 
 Sélectionnez **Mettre à jour** sur une fiche ou **Tout mettre à jour** pour le lot affiché. Après vérification du paquet, RustPilot demande à l’application concernée de quitter dès qu’elle est au repos. Il réessaie si une lecture, un transfert, un mix ou une modification la retient. Après installation, il vérifie la version et tente de rouvrir l’application qu’il a fermée.
 
-Pour mettre à jour RustFlix, RustMeeter, RustIfy et RustCore Chroma depuis la 1.2.36, mettez d’abord RustApps à niveau vers la 1.2.37 dès que son MSI est disponible. Relancez ensuite **Vérifier les mises à jour**. RustPilot accepte temporairement [les installateurs non signés de la suite](docs/INSTALLATION.md#paquets-admis-temporairement) dont les empreintes SHA-256 sont intégrées à l’assistant. Une modification du fichier annule cette exception. Pour RustApps lui-même, le MSI doit être signé ou figurer dans le [registre de contrôle](docs/rustapps-msi-v1.txt) de la branche principale et réussir les contrôles de Microsoft Defender.
+Pour installer **RustFlix 1.7.0** depuis la bibliothèque, passez d’abord à **RustApps 1.2.38**. L’assistant 1.2.37 limite les mises à jour non signées à sa propre version. Utilisez le [MSI officiel vérifié](docs/INSTALLATION.md#rustapps-1238-pour-windows-x64) puis relancez **Vérifier les mises à jour**. Terminez votre lecture dans RustFlix avant de le mettre à jour, même si le lecteur est réduit.
+
+RustPilot accepte temporairement [les installateurs non signés de la suite](docs/INSTALLATION.md#paquets-admis-temporairement) dont les empreintes SHA-256 sont intégrées à l’assistant. Une modification du fichier annule cette exception. Pour RustApps lui-même, le MSI doit être signé ou figurer dans le [registre de contrôle](docs/rustapps-msi-v1.txt) de la branche principale et réussir les contrôles de Microsoft Defender.
 
 Si une session a changé ou si RustPilot ne peut pas vérifier son activité, l’installation attend. Le panneau précise quand quitter le navigateur, le client RustCord, un lecteur ou un aperçu. Les paquets tiers du mode avancé conservent leurs propres règles. Une action verrouillée peut être réactivée dans **Mode avancé → Pilotage Codex**.
 
