@@ -286,6 +286,26 @@ test("RustIfy attend la fermeture manuelle du lecteur", () => {
   assert.match(api.restartNotice([{id:"rustify",running:false}]),/Spotify.+WinGet/);
 });
 
+test("une nouvelle publication au clic attend une autre confirmation dans les deux vues", async () => {
+  const { api, host, responses, calls } = fixture();
+  const compact = host(), full = host();
+  const offer = available.map(r => r.id === "luma"
+    ? { ...r, version: "2.1", commit: "a2", message: "Offre modifiée <GitHub>" }
+    : r);
+  responses.push(available, offer, offer);
+  await api.mount(compact, { compact: true });
+  api.mount(full);
+  await api.update("luma");
+  assert.match(compact.innerHTML, /À confirmer à nouveau · RustFlix/);
+  assert.match(full.innerHTML, /Offre modifiée &lt;GitHub>/);
+  assert.doesNotMatch(full.innerHTML, /<GitHub>/);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][1].items[0].commit, "a1");
+  await api.update("luma");
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2][1].items[0].commit, "a2");
+});
+
 test("une seule offre affiche sa cible et son avancement sans déplier la liste", async () => {
   const { api, host, responses, tick } = fixture();
   const compact = host(), full = host();

@@ -27,6 +27,10 @@ Dans **Mes applications**, choisissez **Vérifier les mises à jour**, puis **Me
 
 ### Paquets admis temporairement
 
+Les sources 1.2.37 actualisent quatre références par rapport au tableau de la 1.2.36 ci-dessous. Elles concernent RustFlix 1.6.1, RustMeeter 1.2.1, RustIfy 1.1.1 et RustCore Chroma 1.1.1. Elles ne modifient pas les installations existantes. L’assistant contrôle toujours la provenance, l’identité du produit et les octets du paquet. Une publication GitHub ne dispense pas de ces contrôles.
+
+Pour vérifier ces références avant une livraison, exécutez `$env:RUSTAPPS_CHECK_GITHUB='1'` puis `python -B -m unittest discover -s pilot/tests -p test_github_releases.py` dans une session PowerShell dédiée à la racine du dépôt. Le test compare les dernières publications stables des neuf clients aux références relues, sans télécharger ni lancer les installateurs. Il vérifie aussi le fichier d’empreintes de RustIfy. La signature de l’éditeur et les contrôles du MSI de RustApps restent distincts.
+
 RustPilot intégré à RustApps 1.2.36 reconnaît les installateurs Windows non signés ci-dessous lorsque le SHA-256 du fichier correspond exactement à l’empreinte intégrée à l’assistant.
 
 | Applications | Version admise |

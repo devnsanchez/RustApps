@@ -99,7 +99,7 @@ test("la bibliothèque et le panneau partagent une seule recherche pour les dix 
   };
   const ctx = {
     window, D:{locked:{}}, loaded:true, by:()=>host, icon:()=>"",
-    $:()=>({outerHTML:"<svg/>"}), e:v=>String(v ?? ""), I:()=>"",
+    $:()=>({outerHTML:"<svg/>"}), e:v=>String(v ?? "").replaceAll("<", "&lt;"), I:()=>"",
     btn:(_,label)=>label, clearTimeout(){}, setTimeout(){},
     verbs:{"apps.update":"Mettre à jour"},
     CustomEvent:class {constructor(type,init){this.type=type;this.detail=init.detail;}},
@@ -160,6 +160,12 @@ test("la bibliothèque et le panneau partagent une seule recherche pour les dix 
   assert.match(ctx.card("rustapps"),/reprendra à la fermeture/);
   assert.match(ctx.card("luma"),/Mise à jour installée/);
   assert.deepEqual([...ctx.updates()], ["rustapps"]); // The pending update must stay visible.
+  ctx.updateCards([{id:"luma",state:"available",version:"2.2.0",commit:"d".repeat(40),
+    message:"La version a changé. <Vérifiez>"}]);
+  assert.match(ctx.card("luma"),/La version a changé\. &lt;Vérifiez/);
+  assert.doesNotMatch(ctx.card("luma"),/<Vérifiez>/);
+  assert.match(ctx.card("luma"),/Mettre à jour/);
+  assert.equal(actions.length,4);
 });
 
 test("WinRust reste facultatif et indépendant des dix applications de la suite", async () => {

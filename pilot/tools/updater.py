@@ -1502,9 +1502,9 @@ OFFICIAL_INSTALLERS = {
         "RustRecord-0.3.0-x64.msi", 3162112,
         "863c4b900a1c912721c64990a758fa321d3e6dc7cf75cf5a0c46e641d19715a0"),
     "rustify": OfficialInstaller(
-        "RustIfy", "v1.1.0", "1.1.0",
-        "RustIfy-v1.1.0-x86_64-pc-windows-msvc.msi", 22479003,
-        "07366b82846c21867f81b5163b0603b0294edd74a560555d4d1c2ec884f130eb"),
+        "RustIfy", "v1.1.1", "1.1.1",
+        "RustIfy-v1.1.1-x86_64-pc-windows-msvc.msi", 22483099,
+        "cd64487a8727c93a41a4e3b418ba929fd28b22d140e7cdb3b17bd9c3488a553e"),
     "aurora": OfficialInstaller(
         "RustSteam", "windows-054a15e407840f7af3ef1d10ae6868ae105cdbaa", "1.0.11",
         "RustPilot-aurora-1.0.11-windows-x64.msi", 23871488,
@@ -1514,13 +1514,13 @@ OFFICIAL_INSTALLERS = {
         "RustPilot-dorion-7.1.14-windows-x64-setup.exe", 5258285,
         "aa86a461557cb37762d61c661f5a088a42373403811a608c3c7b075b0c19bd55"),
     "luma": OfficialInstaller(
-        "RustFlix", "windows-f167048e0e72640d79bc8b4166e5569c06cf0322", "1.5.1",
-        "RustPilot-luma-1.5.1-windows-x64.msi", 50053120,
-        "33a825a50f88204bdbcfa3e534d759912a05ddd1d16659bc6df6db38c0d1e8e3"),
+        "RustFlix", "windows-4bea4aad05bbaf50d38ad1d487ee19aa5d874737", "1.6.1",
+        "RustPilot-luma-1.6.1-windows-x64.msi", 50098176,
+        "3f844b5b61080b30d8e92ec6d5c86f84fbbbeac19b617a37d90a9d6879fb7ce7"),
     "rustmeeter": OfficialInstaller(
-        "RustMeeter", "v1.1.0", "1.1.0",
-        "RustMeeter-1.1.0-windows-x64-setup.exe", 2791499,
-        "ab35413ca8c00902b7f29c60b1a4fc174f3ccc524cede68f97d0fe72ed96940e"),
+        "RustMeeter", "v1.2.1", "1.2.1",
+        "RustMeeter-1.2.1-windows-x64-setup.exe", 2805816,
+        "683b5456ca7aa6eeb4a84c7afa7210bd4ccb46d2b60bcb6c44b7bf3e03be9428"),
     "chroma": OfficialInstaller(
         "RustCore-Chroma", "windows-3b91e319171230ee85fa0b86dab07e6c411822a3", "1.0.0",
         "RustPilot-chroma-1.0.0-windows-x64.msi", 2019328,
@@ -1539,9 +1539,9 @@ OFFICIAL_INSTALLERS = {
 # Transition contrôlée pour ce bundle uniquement. Le MSI 1.0.0 reste
 # épinglé séparément pour les installations historiques.
 OFFICIAL_CHROMA_BUNDLE = OfficialInstaller(
-    "RustCore-Chroma", "windows-e9082eff47b88bedd2907881617500a4a65c8e96", "1.1.0",
-    "RustPilot-chroma-1.1.0-windows-x64-setup.exe", 3522690,
-    "ad731ce9a0ef5e696e661fa54b6c1dac4819e72770d996a965b08a2bac7f95e2")
+    "RustCore-Chroma", "windows-0de9ba81929d92bee24c0de22830915ab78fc623", "1.1.1",
+    "RustPilot-chroma-1.1.1-windows-x64-setup.exe", 3524046,
+    "35330dc4d54be29bee0a60beb54cd83c18e7280af9d46143afbaeb871036ef15")
 
 
 def system_powershell():

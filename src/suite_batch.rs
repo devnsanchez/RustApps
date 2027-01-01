@@ -302,6 +302,8 @@ fn native(id: &str, p: &Value) -> Result<Value> {
             "État de la mise à jour incomplet."
         );
         row["state"] = json!("available");
+        row["tag"] = p["tag"].clone();
+        row["asset"] = p["asset"].clone();
         if id == "rustapps" {
             row["autoEligible"] = json!(automatic_msi(p, version, commit));
         }
@@ -358,6 +360,13 @@ fn locked(db: &Db, id: &str) -> Result<bool> {
     Ok(db.get("locked")?[id] == true)
 }
 
+fn locked_for_check(locks: &Mutex<Db>, id: &str) -> Result<bool> {
+    let db = locks
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Verrous indisponibles."))?;
+    locked(&db, id)
+}
+
 fn check_one(
     locks: &Mutex<Db>,
     id: &str,
@@ -366,13 +375,7 @@ fn check_one(
     refresh: bool,
     check: impl FnOnce(&str) -> Result<Value>,
 ) -> Result<Value> {
-    let blocked = {
-        let db = locks
-            .lock()
-            .map_err(|_| anyhow::anyhow!("Verrous indisponibles."))?;
-        locked(&db, id)?
-    };
-    if blocked {
+    if locked_for_check(locks, id)? {
         return Ok(json!({"id":id,"state":"locked","message":"Gestion verrouillée."}));
     }
     // CLI-only products carry the installation and process state in the
@@ -393,7 +396,9 @@ fn check_one(
         && last["managed"] == false
         && now().saturating_sub(last["checked"].as_u64().unwrap_or_default()) < FRESH
         && (last["state"] != "available"
-            || cache(id, "installed.json").unwrap_or_default()["commit"] != last["commit"])
+            || (last["tag"].is_string()
+                && last["asset"].is_string()
+                && cache(id, "installed.json").unwrap_or_default()["commit"] != last["commit"]))
     {
         let mut row = last.clone();
         row["running"] = status["running"].clone();
@@ -406,11 +411,13 @@ fn check_one(
 // for checks only. Submitting an update still follows the serial path below.
 fn check_pending(
     set: &mut Value,
+    ids: &[&str],
     check: impl Fn(&str, &Value) -> Result<Value> + Sync + std::panic::RefUnwindSafe,
 ) {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let pending = IDS
-        .into_iter()
+    let pending = ids
+        .iter()
+        .copied()
         .filter(|id| !active(&set[*id]))
         .collect::<Vec<_>>();
     let next = AtomicUsize::new(0);
@@ -446,7 +453,7 @@ fn scan(root: &Path, db: &Db, set: &mut Value, refresh: bool) -> Result<()> {
     // with RustPilot. Submissions recheck on the caller's connection.
     let locks = Mutex::new(Db::open(root)?);
     let checks = pilot::UpdateChecks::default();
-    check_pending(set, |id, last| {
+    check_pending(set, &IDS, |id, last| {
         let info = rows(&status)
             .iter()
             .find(|r| r["app"] == id)
@@ -509,6 +516,68 @@ fn submit(db: &Db, id: &str, row: &mut Value) -> Result<()> {
     Ok(())
 }
 
+// Recheck only the selected products. Never reuse the scan cache at click time.
+// The worker will verify the same intent again under its installation locks.
+fn submit_selection(
+    root: &Path,
+    db: &Db,
+    set: &mut Value,
+    request: &Value,
+    check: impl Fn(&str) -> Result<Value> + Sync + std::panic::RefUnwindSafe,
+    mut send: impl FnMut(&Db, &str, &mut Value) -> Result<()>,
+) -> Result<()> {
+    let ids = selected(set, request)?;
+    let locks = Mutex::new(Db::open(root)?);
+    let mut checked = json!({});
+    check_pending(&mut checked, &ids, |id, _| {
+        ensure!(
+            set[id]["managed"] == false && !locked_for_check(&locks, id)?,
+            "Gestion verrouillée ou ancienne copie. Relancez la recherche."
+        );
+        native(id, &check(id)?)
+    });
+
+    // Keep the original order, with RustApps last. Never submit an offer
+    // that became available only after the user made the selection.
+    for id in ids {
+        let accepted = &set[id];
+        let mut row = checked[id].take();
+        if row["state"] == "available" {
+            let changed = [
+                "repo",
+                "commit",
+                "version",
+                "tag",
+                "asset",
+                "sha256",
+                "setup_sha256",
+                "size",
+                "currentVersion",
+                "before",
+            ]
+            .iter()
+            .any(|key| row[*key] != accepted[*key]);
+            if changed {
+                row["message"] = json!(
+                    "Offre ou installation modifiée. Vérifiez la version et confirmez à nouveau."
+                );
+            } else {
+                // A new session was never part of the original consent.
+                // A zero PID explicitly instructs the worker to wait.
+                if row["close_pid"] != accepted["close_pid"] {
+                    row["close_pid"] = json!("0");
+                }
+                if let Err(e) = send(db, id, &mut row) {
+                    row = fail(id, e);
+                }
+            }
+        }
+        set[id] = row;
+        db.set(KEY, set)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn dispatch(root: &Path, db: &Db, cmd: &str, p: &Value) -> Result<Value> {
     let _guard = SERIAL
         .lock()
@@ -546,13 +615,8 @@ pub(crate) fn dispatch(root: &Path, db: &Db, cmd: &str, p: &Value) -> Result<Val
             db.set(KEY, &set)?;
         }
         "suite.batch" => {
-            let ids = selected(&set, p)?;
-            for id in ids {
-                if let Err(e) = submit(db, id, &mut set[id]) {
-                    set[id] = fail(id, e);
-                }
-                db.set(KEY, &set)?;
-            }
+            let checks = pilot::UpdateChecks::default();
+            submit_selection(root, db, &mut set, p, |id| checks.check(id), submit)?;
         }
         "suite.progress" => {
             if db.get(KEY)? != set {
@@ -602,7 +666,7 @@ mod tests {
         let mut set = json!({"rustapps":{"state":"downloading","job":"ongoing"}});
         let started = Mutex::new(Vec::new());
         let ready = Condvar::new();
-        check_pending(&mut set, |id, _| {
+        check_pending(&mut set, &IDS, |id, _| {
             let mut ids = started.lock().unwrap();
             ids.push(id.to_owned());
             ready.notify_all();
@@ -898,6 +962,139 @@ mod tests {
         }
         p["close_pid"] = json!(u64::MAX);
         assert!(native("luma", &p).is_err());
+        Ok(())
+    }
+
+    fn selection(set: &Value, ids: &[&str]) -> Value {
+        let items: Vec<_> = ids
+            .iter()
+            .map(|&id| json!({"id":id,"commit":set[id]["commit"]}))
+            .collect();
+        json!({"items":items})
+    }
+
+    #[test]
+    fn a_changed_offer_requires_another_click_even_for_the_same_revision() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(dir.path())?;
+        let mut p = plan("rustmeeter");
+        p["commit"] = json!("v1.0.4");
+        p["tag"] = p["commit"].clone();
+        p["asset"] = json!("RustMeeter-1.0.4-windows-x64-setup.exe");
+        p["setup"] = json!({"sha256":"e".repeat(64),"size":42});
+        set_url(&mut p);
+        for field in ["sha256", "setup", "before", "disk_version", "size"] {
+            let mut set = json!({"rustmeeter":native("rustmeeter",&p)?});
+            let mut next = p.clone();
+            match field {
+                "setup" => next["setup"]["sha256"] = json!("d".repeat(64)),
+                "disk_version" => next[field] = json!("1.0.3"),
+                "size" => next[field] = json!(12346),
+                _ => next[field] = json!("d".repeat(64)),
+            }
+            let click = selection(&set, &["rustmeeter"]);
+            let check = |_: &str| Ok(next.clone());
+            submit_selection(dir.path(), &db, &mut set, &click, check, |_, _, _| {
+                panic!("Unexpected submission after changing {field}")
+            })?;
+            let shown = display(&set);
+            assert_eq!(shown[0]["state"], "available");
+            assert!(required(&shown[0], "message")?.contains("confirmez"));
+            for key in ["asset", "tag", "sha256", "before", "setup_sha256"] {
+                assert!(shown[0].get(key).is_none());
+            }
+            assert_eq!(db.get(KEY)?, set);
+            let mut sent = false;
+            submit_selection(dir.path(), &db, &mut set, &click, check, |_, _, row| {
+                assert_eq!(row["sha256"], next["sha256"]);
+                assert_eq!(row["setup_sha256"], next["setup"]["sha256"]);
+                assert_eq!(row["before"], next["before"]);
+                assert!(row.get("message").is_none());
+                sent = true;
+                Ok(())
+            })?;
+            assert!(sent);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn fresh_checks_isolate_failures_and_never_grant_a_new_session_permission() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(dir.path())?;
+        let ids = [
+            "rustapps",
+            "luma",
+            "chroma",
+            "sillage",
+            "rustsynapse",
+            "aurora",
+            "dorion",
+        ];
+        let mut set = json!({"rustrecord":{"state":"downloading","job":"ongoing"}});
+        for id in ids {
+            let mut p = plan(id);
+            p["close_pid"] = json!(42);
+            set[id] = native(id, &p)?;
+        }
+        let click = selection(&set, &ids);
+        let old_chroma = selection(&set, &["chroma"]);
+        let checked = Mutex::new(Vec::new());
+        let mut sent = Vec::new();
+        submit_selection(
+            dir.path(),
+            &db,
+            &mut set,
+            &click,
+            |id| {
+                checked.lock().unwrap().push(id.to_owned());
+                let mut p = plan(id);
+                p["close_pid"] = json!(42);
+                match id {
+                    "luma" => p["close_pid"] = json!(123),
+                    "chroma" => {
+                        p["commit"] = json!("d".repeat(40));
+                        p["tag"] = json!(format!("windows-{}", "d".repeat(40)));
+                        p["version"] = json!("1.0.5");
+                        p["asset"] = json!("RustPilot-chroma-1.0.5-windows-x64.msi");
+                        set_url(&mut p);
+                    }
+                    "sillage" => p["current"] = json!(true),
+                    "rustsynapse" => p["pending"] = json!(true),
+                    "aurora" => bail!("Hors ligne"),
+                    "dorion" => p["repo"] = json!("other"),
+                    "rustapps" => {}
+                    _ => bail!("Unexpected application"),
+                }
+                Ok(p)
+            },
+            |_, id, row| {
+                sent.push((id.to_owned(), row["close_pid"].clone()));
+                row["state"] = json!("checking");
+                Ok(())
+            },
+        )?;
+        let mut checked = checked.into_inner().unwrap();
+        checked.sort();
+        let mut expected = ids;
+        expected.sort();
+        assert_eq!(checked, expected);
+        assert_eq!(
+            sent,
+            [
+                ("luma".to_owned(), json!("0")),
+                ("rustapps".to_owned(), json!("42"))
+            ]
+        );
+        assert_eq!(set["chroma"]["state"], "available");
+        assert_eq!(set["chroma"]["version"], "1.0.5");
+        assert!(selected(&set, &old_chroma).is_err());
+        assert_eq!(set["sillage"]["state"], "current");
+        assert_eq!(set["rustsynapse"]["state"], "manual");
+        assert_eq!(set["aurora"]["state"], "error");
+        assert_eq!(set["dorion"]["state"], "error");
+        assert_eq!(set["rustrecord"]["job"], "ongoing");
+        assert_eq!(db.get(KEY)?, set);
         Ok(())
     }
 

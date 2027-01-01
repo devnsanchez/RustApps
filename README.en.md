@@ -34,6 +34,8 @@ If Windows explicitly reports an antivirus block, RustApps suspends calls to Rus
 2. Select **Vérifier les mises à jour** (Check for updates). Checking the catalogue alone leaves your software unchanged.
 3. Review each proposed update. An active transfer can delay an update. Let it finish before closing the app.
 
+In the 1.2.37 sources, choosing **Mettre à jour** or **Tout mettre à jour** checks each selected app against its latest stable GitHub release. If the offer or the installed file changed, review the new offer and confirm again. Other updates can continue.
+
 ![Sample queue with RustFlix downloading, RustSteam waiting for a transfer and RustChrome showing a connection error](docs/apercus/mises-a-jour.png)
 
 In this example, **En attente** means RustSteam is waiting. **Échec** means the RustChrome check or update failed. Check the connection before retrying.

@@ -410,7 +410,7 @@ function homeCard(a) {
     state = "Hors ligne · non vérifiée";
   const error = a.batch?.state === "error" || a.failure;
   if (!own && !locked && needsReview(a)) tone = "waiting";
-  const detail = error ? note : ["waiting","done"].includes(a.batch?.state)
+  const detail = error || newer ? note : ["waiting","done"].includes(a.batch?.state)
     ? window.suiteBatch.note(a.batch) : "";
   const starting = launching.has(id);
   const active = isRunning(a);

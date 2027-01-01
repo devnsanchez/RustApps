@@ -119,7 +119,7 @@ window.suiteBatch = (() => {
   }
 
   function note(r) {
-    if (ready(r)) return restartNotice([r]);
+    if (ready(r)) return [r.message, restartNotice([r])].filter(Boolean).join(" ");
     if (r.state === "waiting") return r.message || "L’installation reprendra à la fermeture.";
     if (r.state === "manual") return r.message || "Version à confirmer.";
     if (r.state === "error") return r.message || "Vérifiez la connexion puis réessayez.";
@@ -194,6 +194,8 @@ window.suiteBatch = (() => {
     if (failed) notes.push(failed + (failed === 1 ? " échec" : " échecs"));
     if (manual && (count || working.length || failed || warning)) notes.push(manual + " à vérifier");
     if (locked) notes.push(locked + (locked === 1 ? " application verrouillée" : " applications verrouillées"));
+    const changed = compact ? available.filter(r => r.message).map(r => name(r.id)) : [];
+    if (changed.length) notes.push("À confirmer à nouveau · " + changed.join(", "));
     const notice = compact ? restartNotice(available) : "";
     const sub = notes.filter(Boolean).join(" · ");
     return `<span class="sb-emblem" data-glyph="${glyph}">${I(glyph)}</span>
@@ -308,7 +310,7 @@ window.suiteBatch = (() => {
       if (args.items)
         snapshot = snapshot.map((r) =>
           args.items.some((i) => i.id === r.id)
-            ? { ...r, state: "checking", message: "Préparation de la mise à jour…" }
+            ? { ...r, state: "checking", message: "Vérification de la dernière version sur GitHub…" }
             : r,
         );
       render();

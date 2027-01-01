@@ -69,6 +69,7 @@ La fenêtre et l’assistant partagent le fond graphite et les commandes bleues 
 - **Installer** installe la version Windows vérifiée. En cas de migration, l’assistant vous propose de confirmer la transition.
 - **… → Mettre à jour** ouvre la vérification manuelle de chaque application, y compris RustApps. RustCord, RustSteam et RustIfy proposent aussi de mettre à jour respectivement Discord, Steam et Spotify via WinGet. Cette vérification accompagne la mise à jour du client Rust. Seule une installation existante reconnue et fermée est éligible. Si WinGet ne propose rien, le client officiel conserve son propre système de mise à jour.
 - **Mettre à jour** et **Tout mettre à jour** s’appliquent aux versions proposées par RustPilot. Les installations initiales et les migrations restent individuelles. **Vérifier les mises à jour** relit les installations et les publications.
+- Dans les sources 1.2.37, au clic sur **Mettre à jour**, RustApps relit la dernière publication stable sur GitHub pour chaque application choisie. Si l’offre ou le fichier installé a changé, vérifiez la nouvelle proposition et confirmez à nouveau. Les autres applications du lot peuvent continuer.
 - Le menu **…** de chaque fiche regroupe le projet GitHub, les suggestions de remplacement et les options de désinstallation. Une copie de développement ne remplace jamais une installation trouvée dans le dossier Programs.
 
 ### Ajouter WinRust
