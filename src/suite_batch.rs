@@ -439,7 +439,8 @@ fn check_pending(
 }
 
 fn scan(root: &Path, db: &Db, set: &mut Value, refresh: bool) -> Result<()> {
-    let status = launch::status().unwrap_or_default();
+    // A failed pilot startup must not fan out into ten update commands.
+    let status = launch::status()?;
     // Share one connection, never a cached permission. Read the current
     // lock just before each check, then release the mutex before any I/O
     // with RustPilot. Submissions recheck on the caller's connection.

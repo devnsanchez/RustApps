@@ -10,6 +10,10 @@ Si un composant manque ou si Windows vous avertit, arrêtez la mise à jour et c
 
 La 1.2.36 publique est antérieure aux changements décrits ici. Les sources 1.2.37 bloquent les deux destinations par version et par empreinte. Elles limitent la transition non signée à la 1.2.36 et aux versions antérieures autorisées. L’assistant contrôle aussi les alertes sur le dossier de destination avant l’installation. Avant de rouvrir RustApps, il vérifie les sept fichiers installés, leurs empreintes et le journal Defender. Un contrôle incomplet empêche la réouverture automatique. Ces contrôles s’appliquent aux mises à jour gérées par cet assistant. Le lancement direct d’un MSI ne passe pas par lui.
 
+Dans les sources 1.2.37, RustApps attend une réponse de RustPilot avant de rechercher les mises à jour avec lui. Un fichier manquant ne prouve pas une détection. Si Windows renvoie une [erreur antivirus 225 ou 226](https://learn.microsoft.com/windows/win32/debug/system-error-codes--0-499-) lors du contrôle des composants ou du démarrage, RustApps suspend les appels au pilote pour toute la durée du processus. Réduire la fenêtre dans la zone de notification conserve cette suspension.
+
+Le test du MSI signé vérifie sur un poste Windows isolé que RustApps obtient les états des dix applications par son pilote intégré au démarrage puis après rechargement. Il vérifie de nouveau le profil et les sept fichiers installés. Ce test fonctionnel complète les analyses Defender. Il ne prédit pas la décision antivirus sur un autre PC.
+
 ## RustApps 1.2.36 pour Windows x64
 
 Depuis les versions 1.2.15, 1.2.20, 1.2.21, 1.2.22, 1.2.23, 1.2.24, 1.2.25, 1.2.26, 1.2.27, 1.2.28, 1.2.29, 1.2.30, 1.2.31, 1.2.32, 1.2.33, 1.2.34 ou 1.2.35, commencez par **Mettre à jour** sur la fiche RustApps. Relancez ensuite la recherche pour les autres applications. Le MSI de RustApps 1.2.36 est fourni sans signature Authenticode. Depuis la 1.2.10 ou la 1.2.14, prévoyez une mise à niveau manuelle. L’ancien assistant peut refuser le MSI.

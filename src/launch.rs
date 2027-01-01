@@ -42,6 +42,7 @@ pub(crate) fn status() -> Result<Value> {
             .map(summary)
             .collect(),
     );
+    ensure!(!rows(&data).is_empty(), "Aucun état RustPilot reçu.");
     *slot = Some((Instant::now(), data.clone()));
     Ok(data)
 }

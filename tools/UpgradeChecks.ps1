@@ -37,6 +37,26 @@ function Assert-RustAppsUpgradeFiles([string]$Directory, [hashtable]$Hashes) {
     }
 }
 
+function Assert-RustAppsUpgradeDiagnostic($ExitCode, [string[]]$Lines) {
+    # Cargo retourne aussi zéro si le filtre --exact ne trouve plus le test.
+    $report = @($Lines | Where-Object { ![string]::IsNullOrWhiteSpace($_) })
+    if ($ExitCode -isnot [int] -or $ExitCode -ne 0 -or $report.Count -ne 3 -or
+        $report[0] -cne 'running 1 test' -or
+        $report[1] -cne 'test rustapps::tests::isolated_msi_diagnostic ... ok' -or
+        $report[2] -cnotmatch '\Atest result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; [0-9]+ filtered out; finished in [0-9]+(?:\.[0-9]+)?s\z') {
+        throw 'Diagnostic de démarrage absent, ambigu ou en échec.'
+    }
+}
+
+function Assert-RustAppsUpgradeProfile([string]$Marker, [bool]$Fresh, [string]$Proof) {
+    if ($Fresh) {
+        if (Test-Path -LiteralPath $Marker) { throw 'Fichier inattendu dans le profil neuf.' }
+    } elseif (!$Proof -or !(Test-Path -LiteralPath $Marker -PathType Leaf) -or
+        (Get-Content -LiteralPath $Marker -Raw) -cne $Proof) {
+        throw 'Profil non conservé.'
+    }
+}
+
 function Assert-RustAppsUpgradeOffer([string]$Id, $Offer) {
     $repo = @{ luma='RustFlix'; sillage='RustChrome'; chroma='RustCore-Chroma' }[$Id]
     $version = $Offer.version

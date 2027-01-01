@@ -142,6 +142,8 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
         } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer) }
     }
     if ($Path -ne $baseline) {
+        # Conserver la référence extraite du candidat signé, pas celle du disque installé.
+        $script:candidateHashes = $content.Hashes.Clone()
         $license = Join-Path $installDir 'RustPilot\LICENSE.txt'
         if ((Get-FileHash -LiteralPath $license).Hash -ne (Get-FileHash -LiteralPath "$PSScriptRoot\..\LICENSE").Hash -or
             (Test-Path -LiteralPath (Join-Path $installDir 'RustPilot\MicrosoftEdgeWebview2Setup.exe'))) {
@@ -165,6 +167,7 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
     Write-Output "RustApps $ExpectedVersion OK"
 }
 $marker = Join-Path $profileDir 'test-profil.txt'
+$proof = ''
 if (!$fresh) {
     Install-TestPackage $baseline $baselineHash $env:BASELINE
     [void][IO.Directory]::CreateDirectory($profileDir)
@@ -174,8 +177,7 @@ if (!$fresh) {
 # Passage manuel par Windows Installer. Aucun accord de confiance n’est
 # demandé à l’ancien assistant non signé pour authentifier le nouvel éditeur.
 Install-TestPackage $msi $env:EXPECTED $version
-if (!$fresh -and (Get-Content -LiteralPath $marker -Raw) -cne $proof) { throw 'Profil non conservé.' }
-if ($fresh -and (Test-Path -LiteralPath $marker)) { throw 'Fichier inattendu dans le profil neuf.' }
+Assert-RustAppsUpgradeProfile $marker $fresh $proof
 foreach ($id in 'luma','sillage','chroma') {
     $status = & $pilot status $id | ConvertFrom-Json
     if ($LASTEXITCODE -or $status.app -ne $id -or $status.running) { throw "État incorrect pour $id" }
@@ -186,7 +188,10 @@ foreach ($id in 'luma','sillage','chroma') {
     Assert-RustAppsUpgradeOffer $id $p
     Write-Output "$($p.repo) $($p.version) $($p.sha256)"
 }
-cargo test --locked --release --manifest-path pilot/Cargo.toml --target-dir target/pilot-tests -- rustapps::tests::isolated_msi_diagnostic --ignored --exact
-if ($LASTEXITCODE) { throw 'Diagnostic de démarrage en échec.' }
+$diagnostic = & cargo test --locked --release --bin rustpilot --manifest-path pilot/Cargo.toml --target-dir target/pilot-tests -- rustapps::tests::isolated_msi_diagnostic --ignored --exact --format pretty --color never
+Assert-RustAppsUpgradeDiagnostic $LASTEXITCODE $diagnostic
+$diagnostic
+Assert-RustAppsUpgradeFiles $installDir $candidateHashes
+Assert-RustAppsUpgradeProfile $marker $fresh $proof
 $final = & $pilot status rustapps | ConvertFrom-Json
 if ($LASTEXITCODE -or !$final.installed -or !$final.online -or $final.running) { throw 'État final non confirmé.' }

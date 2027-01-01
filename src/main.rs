@@ -283,15 +283,23 @@ fn run() -> Result<()> {
         .replace("<!--BRAND-->", include_str!("../assets/brand.svg"))
         .replace("/*SUITE_ICONS*/", &suite_icons());
     if diagnostic {
+        // The signed MSI test alone probes the real bundled pilot. Leave the
+        // network, update queue and tray disabled in both diagnostic modes.
+        let probe = std::env::args().nth(2).as_deref() == Some("--check-pilot")
+            && std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("RUNNER_ENVIRONMENT").as_deref() == Ok("github-hosted")
+            && std::env::var_os("RUSTAPPS_DATA").is_some()
+            && option_env!("RUSTAPPS_PILOT_SHA256").is_some();
         html = html.replace(
             "<body class=\"simple\">",
-            "<body class=\"simple\"><script>window.localDiagnostic=true;</script>",
+            &format!("<body class=\"simple\"><script>window.localDiagnostic=true;window.pilotDiagnostic={probe};</script>"),
         );
         html=html.replace("</body>",r#"<script>
         (async()=>{
           const end=Date.now()+90000;
-          while((!homeReady||!document.querySelector('.home-card'))&&Date.now()<end)await new Promise(r=>setTimeout(r,200));
+          while((!homeReady||homeLoading||!document.querySelector('.home-card'))&&Date.now()<end)await new Promise(r=>setTimeout(r,200));
           const summary=()=>({
+            pilotVerified:window.pilotVerified===true,
             loaded:homeReady,records:collection.length,
             rows:document.querySelectorAll('.home-card').length,
             rustrecord:document.querySelectorAll('.home-card[data-app="rustrecord"]').length,

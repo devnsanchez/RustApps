@@ -14,6 +14,30 @@ function Assert-UpgradeRefusal([scriptblock]$Test, [string]$Expected) {
     throw "Refus attendu ($Expected)."
 }
 
+$report = @(
+    'running 1 test'
+    'test rustapps::tests::isolated_msi_diagnostic ... ok'
+    'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 12.35s'
+)
+Assert-RustAppsUpgradeDiagnostic 0 (@('') + $report + @(''))
+Assert-UpgradeRefusal { Assert-RustAppsUpgradeDiagnostic 101 $report } 'Diagnostic'
+Assert-UpgradeRefusal { Assert-RustAppsUpgradeDiagnostic $null $report } 'Diagnostic'
+Assert-UpgradeRefusal { Assert-RustAppsUpgradeDiagnostic 0 @() } 'Diagnostic'
+Assert-UpgradeRefusal { Assert-RustAppsUpgradeDiagnostic 0 ($report + $report) } 'Diagnostic'
+Assert-UpgradeRefusal { Assert-RustAppsUpgradeDiagnostic 0 $report[0..1] } 'Diagnostic'
+foreach ($change in @(
+    @('running 1 test', 'running 0 tests'),
+    @('isolated_msi_diagnostic', 'isolated_candidate_diagnostic'),
+    @(' \.\.\. ok', ' ... ignored'),
+    @('1 passed', '0 passed'),
+    @('1 passed', '2 passed'),
+    @('0 failed', '1 failed'),
+    @('0 ignored', '1 ignored')
+)) {
+    $invalid = $report -creplace $change[0], $change[1]
+    Assert-UpgradeRefusal { Assert-RustAppsUpgradeDiagnostic 0 $invalid } 'Diagnostic'
+}
+
 $reference = Get-RustAppsBaseline1236
 if ($reference.Files.Count -ne 7 -or $reference.Revision -cnotmatch '\A[a-f0-9]{40}\z' -or
     $reference.Sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or $reference.Bytes -le 0) {
@@ -40,6 +64,16 @@ try {
     [IO.File]::WriteAllText($extra, 'Témoin en trop')
     Assert-UpgradeRefusal { Assert-RustAppsUpgradeFiles $root $fixtures } 'Sept fichiers'
     [IO.File]::Delete($extra)
+    Assert-RustAppsUpgradeProfile $extra $true ''
+    Assert-UpgradeRefusal { Assert-RustAppsUpgradeProfile $extra $false 'témoin' } 'Profil non conservé'
+    [IO.File]::WriteAllText($extra, 'témoin')
+    Assert-RustAppsUpgradeProfile $extra $false 'témoin'
+    Assert-UpgradeRefusal { Assert-RustAppsUpgradeProfile $extra $true '' } 'profil neuf'
+    [IO.File]::WriteAllText($extra, 'modifié')
+    Assert-UpgradeRefusal { Assert-RustAppsUpgradeProfile $extra $false 'témoin' } 'Profil non conservé'
+    [IO.File]::Delete($extra)
+    [IO.File]::WriteAllText((Join-Path $pilotDir 'rustpilot.exe'), 'Témoin modifié après diagnostic')
+    Assert-UpgradeRefusal { Assert-RustAppsUpgradeFiles $root $fixtures } 'modifié'
     [IO.File]::Delete((Join-Path $pilotDir 'LICENSE.txt'))
     Assert-UpgradeRefusal { Assert-RustAppsUpgradeFiles $root $fixtures } 'Sept fichiers'
 } finally {
@@ -73,4 +107,4 @@ foreach ($case in @(
     $invalid.url += '.exe'
     Assert-UpgradeRefusal { Assert-RustAppsUpgradeOffer $offer.app ([pscustomobject]$invalid) } 'Offre non conforme'
 }
-Write-Output "Sept fichiers et quatre variantes d’offres vérifiés hors installation."
+Write-Output "Diagnostic, profil, sept fichiers et quatre variantes d’offres vérifiés hors installation."

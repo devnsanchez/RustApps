@@ -1,6 +1,56 @@
 use super::*;
 use std::io::{Read, Write};
 use std::process::{Child, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+// An explicit antivirus refusal applies to every caller in this process,
+// including concurrent scans and the periodic self-update check.
+#[derive(Default)]
+struct Protection(AtomicBool);
+
+static PROTECTION: Protection = Protection(AtomicBool::new(false));
+
+impl Protection {
+    fn blocked(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+
+    fn check(&self) -> Result<()> {
+        ensure!(
+            !self.blocked(),
+            "Windows a signalé un composant de RustPilot. Consultez l’historique de protection."
+        );
+        Ok(())
+    }
+
+    fn guard<T>(&self, operation: impl FnOnce() -> Result<T>) -> Result<T> {
+        use windows_sys::Win32::Foundation::{ERROR_VIRUS_DELETED, ERROR_VIRUS_INFECTED};
+        self.check()?;
+        let result = operation();
+        if let Err(error) = &result
+            && let Some(code) = error
+                .downcast_ref::<std::io::Error>()
+                .and_then(|e| e.raw_os_error())
+            && matches!(code as u32, ERROR_VIRUS_INFECTED | ERROR_VIRUS_DELETED)
+        {
+            self.0.store(true, Ordering::Release);
+            self.check()?;
+        }
+        result
+    }
+}
+
+fn component(path: &Path, hash: &str) -> Result<std::fs::File> {
+    PROTECTION.guard(|| verified_component(path, hash))
+}
+
+// Path::is_file would discard an antivirus error returned by Windows.
+fn present(path: &Path) -> bool {
+    PROTECTION
+        .guard(|| Ok(path.metadata()?.is_file()))
+        .unwrap_or(false)
+}
+
 pub(crate) fn run(words: &[&str], input: Option<&Value>) -> Result<Value> {
     run_with_job(words, input, None, None)
 }
@@ -74,39 +124,46 @@ fn executable() -> Option<PathBuf> {
     let packaged = std::env::var_os("LOCALAPPDATA")
         .map(|p| PathBuf::from(p).join(r"Programs\RustApps\RustPilot\rustpilot.exe"));
     packaged
-        .filter(|p| p.is_absolute() && p.is_file())
+        .filter(|p| p.is_absolute() && present(p))
         .or_else(|| {
             if option_env!("RUSTAPPS_PILOT_SHA256").is_some() {
                 return None;
             }
             std::env::var_os("USERPROFILE")
                 .map(|p| PathBuf::from(p).join(r".cargo\bin\rustpilot.exe"))
-                .filter(|p| p.is_absolute() && p.is_file())
+                .filter(|p| p.is_absolute() && present(p))
         })
 }
 
 // Report only fixed component names. A missing file by itself cannot tell us
 // whether the installation was interrupted, modified or quarantined.
 pub(crate) fn installation_issue() -> Option<&'static str> {
-    let Some(path) = executable() else {
-        return Some("pilot_missing");
+    let issue = match (executable(), option_env!("RUSTAPPS_PILOT_SHA256")) {
+        (None, _) => Some("pilot_missing"),
+        (Some(path), Some(hash)) => {
+            packaged_issue(&path, hash, option_env!("RUSTAPPS_WORKER_SHA256"))
+        }
+        (Some(_), None) => None,
     };
-    let pilot = option_env!("RUSTAPPS_PILOT_SHA256")?;
-    packaged_issue(&path, pilot, option_env!("RUSTAPPS_WORKER_SHA256"))
+    if PROTECTION.blocked() {
+        Some("protection_blocked")
+    } else {
+        issue
+    }
 }
 
 fn packaged_issue(path: &Path, pilot: &str, worker: Option<&str>) -> Option<&'static str> {
-    if !path.is_file() {
+    if !present(path) {
         return Some("pilot_missing");
     }
     let helper = path.with_file_name("RustApps-Update.exe");
-    if !helper.is_file() {
+    if !present(&helper) {
         return Some("worker_missing");
     }
-    if verified_component(path, pilot).is_err() {
+    if component(path, pilot).is_err() {
         return Some("pilot_invalid");
     }
-    if worker.is_none_or(|hash| verified_component(&helper, hash).is_err()) {
+    if worker.is_none_or(|hash| component(&helper, hash).is_err()) {
         return Some("worker_invalid");
     }
     missing_update_file(path)
@@ -114,10 +171,10 @@ fn packaged_issue(path: &Path, pilot: &str, worker: Option<&str>) -> Option<&'st
 
 fn missing_update_file(path: &Path) -> Option<&'static str> {
     let root = path.parent().and_then(Path::parent);
-    if !root.is_some_and(|p| p.join("rustapps-cli.exe").is_file()) {
+    if !root.is_some_and(|p| present(&p.join("rustapps-cli.exe"))) {
         return Some("cli_missing");
     }
-    if !root.is_some_and(|p| p.join("self-update.ps1").is_file()) {
+    if !root.is_some_and(|p| present(&p.join("self-update.ps1"))) {
         return Some("script_missing");
     }
     None
@@ -133,10 +190,10 @@ fn check_components(
 ) -> Result<Vec<std::fs::File>> {
     let mut guards = Vec::new();
     if let Some(hash) = pilot {
-        guards.push(verified_component(path, hash).context("RustPilot non vérifié.")?);
+        guards.push(component(path, hash).context("RustPilot non vérifié.")?);
         if update {
             guards.push(
-                verified_component(
+                component(
                     &path.with_file_name("RustApps-Update.exe"),
                     worker.context("Empreinte de l’assistant absente.")?,
                 )
@@ -148,6 +205,7 @@ fn check_components(
 }
 
 fn verified_pilot(update: bool) -> Result<(PathBuf, Vec<std::fs::File>)> {
+    PROTECTION.check()?;
     let path = executable().context(
         "RustPilot est absent. Consultez l’historique de protection dans Sécurité Windows. Laissez les fichiers signalés en quarantaine.",
     )?;
@@ -199,11 +257,12 @@ fn same_component(path: &Path, guard: &std::fs::File) -> bool {
         (ok != 0 && info.FileId.Identifier != [0; 16])
             .then_some((info.VolumeSerialNumber, info.FileId.Identifier))
     }
-    let Ok(current) = std::fs::OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .open(path)
-    else {
+    let Ok(current) = PROTECTION.guard(|| {
+        Ok(std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(path)?)
+    }) else {
         return false;
     };
     identity(guard).is_some_and(|id| identity(&current) == Some(id))
@@ -275,7 +334,7 @@ fn execute_pilot(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = cmd.spawn()?;
+    let mut child = PROTECTION.guard(|| Ok(cmd.spawn()?))?;
     if let Some(v) = input {
         child
             .stdin
@@ -350,14 +409,14 @@ pub(crate) fn offer_self_update() {
         return;
     }
     if let Ok((path, _guards)) = verified_pilot(true) {
-        let _ = hidden(&path)
-            .env_remove("RUSTPILOT_BATCH_V1")
+        let mut cmd = hidden(&path);
+        cmd.env_remove("RUSTPILOT_BATCH_V1")
             .env("RUSTPILOT_UPDATE_STARTUP", "1")
             .args(["update", "rustapps"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
+            .stderr(Stdio::null());
+        let _ = PROTECTION.guard(|| Ok(cmd.spawn()?));
     }
 }
 
@@ -459,6 +518,26 @@ pub fn invoke(db: &Db, args: &Value, write: bool) -> Result<Value> {
 #[cfg(test)]
 mod update_tests {
     use super::*;
+
+    #[test]
+    fn antivirus_refusal_stops_all_later_attempts_but_other_errors_can_recover() {
+        for code in [225, 226, 2, 5, 32, 1260] {
+            let protection = Protection::default();
+            let refusal = || -> Result<()> {
+                Err(std::io::Error::from_raw_os_error(code)).context("component")
+            };
+            assert!(protection.guard(refusal).is_err());
+            let mut attempted = false;
+            let later = protection.guard(|| {
+                attempted = true;
+                Ok(())
+            });
+            let blocked = matches!(code, 225 | 226);
+            assert_eq!(protection.blocked(), blocked);
+            assert_eq!(attempted, !blocked);
+            assert_eq!(later.is_err(), blocked);
+        }
+    }
 
     #[test]
     fn incomplete_installation_is_detected_without_executing_a_component() -> Result<()> {

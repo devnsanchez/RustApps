@@ -31,6 +31,8 @@ function channel(id) {
   return stableIds.has(id) ? "Canal stable" : "Diffusion suspendue";
 }
 const installationIssues = new Map([
+  ["protection_blocked", "Windows a signalé un composant de RustPilot. Aucun nouvel essai pendant cette session."],
+  ["pilot_unavailable", "RustPilot n’a pas répondu au démarrage."],
   ["pilot_missing", "RustPilot est absent (rustpilot.exe)."],
   ["pilot_invalid", "Impossible de vérifier rustpilot.exe."],
   ["worker_missing", "L’assistant de mise à jour est absent (RustApps-Update.exe)."],
@@ -40,6 +42,8 @@ const installationIssues = new Map([
 ]);
 function installationWarning(a) {
   if (!a?.pilotMissing) return "";
+  if (a.installationIssue === "pilot_unavailable")
+    return installationIssues.get(a.installationIssue) + " La bibliothèque réessaiera automatiquement.";
   const reason = installationIssues.get(a.installationIssue) || "RustPilot est absent ou indisponible.";
   return reason + " Mises à jour suspendues. Consultez l’historique de protection dans Sécurité Windows. Laissez les fichiers signalés en quarantaine.";
 }
@@ -98,16 +102,29 @@ async function checkPilotChange(gen, wasAvailable) {
 
 async function syncRunning(force = false) {
   if (advanced || !homeReady || !collection.length || checkingStatus === generation ||
-      window.localDiagnostic || (!force && (homeLoading || Date.now() - lastStatus < 3000))) return;
+      (window.localDiagnostic && !(force && window.pilotDiagnostic)) ||
+      (!force && (homeLoading || Date.now() - lastStatus < 3000))) return;
   const gen = generation;
   // Some older pilots return only eight entries. Missing data cannot confirm a stop.
   const targets = collection.map(a => [a, a.live]);
   checkingStatus = gen;
   try {
-    if (collection[0].pilotMissing) return await checkPilotChange(gen, false);
+    if (collection[0].pilotMissing) {
+      if (collection[0].installationIssue !== "protection_blocked") await checkPilotChange(gen, false);
+      return;
+    }
     const rows = await call("suite.status").catch(() => null);
     if (generation !== gen || advanced) return;
-    if (!Array.isArray(rows)) return await checkPilotChange(gen, true);
+    if (!Array.isArray(rows) || !rows.length) {
+      if (!homeLoading && !window.localDiagnostic && !Array.isArray(rows)) await checkPilotChange(gen, true);
+      return false;
+    }
+    if (window.pilotDiagnostic) {
+      const current = rows.find(row => row.app === "rustapps");
+      window.pilotVerified = rows.length === collection.length &&
+        collection.every(a => rows.some(row => row.app === a.id)) &&
+        current?.installed === true && current.running === true && current.online === true;
+    }
     let changed = false;
     for (const [a, previous] of targets) {
       // A newer launch confirmation always wins over an older status query.
@@ -121,6 +138,7 @@ async function syncRunning(force = false) {
       }
     }
     if (changed) drawHome();
+    return true;
   } finally {
     if (checkingStatus === gen) {
       checkingStatus = null;
@@ -525,10 +543,24 @@ async function loadHome(refresh = false, { checkWinRust = false, local } = {}) {
     homeReady = true;
     by("homeVersion").textContent = homeItem("rustapps")?.version || "";
     drawHome();
-    if (data.pilotAvailable === true) syncRunning(true).catch(fail);
+    if (window.pilotDiagnostic) window.pilotVerified = false;
+    // Let RustPilot confirm it can start before scheduling the update scan.
+    // A file can be present at inventory time and blocked at process creation.
+    const probe = data.pilotAvailable === true && (!window.localDiagnostic || window.pilotDiagnostic);
+    const failed = probe && !(await syncRunning(true));
+    if (gen !== generation) return;
+    if (failed && !window.localDiagnostic) {
+      const current = await call("home.local").catch(() => null);
+      if (gen !== generation) return;
+      for (const app of collection) {
+        app.pilotMissing = true;
+        app.installationIssue = current?.installationIssue || "pilot_unavailable";
+      }
+      drawHome();
+    }
     syncSuiteIdentity(refresh);
     let batch;
-    const shared = window.suiteBatch && data.pilotAvailable !== false && !window.localDiagnostic;
+    const shared = window.suiteBatch && !failed && data.pilotAvailable !== false && !window.localDiagnostic;
     by("homeBatch").hidden = !shared;
     if (shared) {
       D.locked = data.locked || {};
@@ -538,7 +570,7 @@ async function loadHome(refresh = false, { checkWinRust = false, local } = {}) {
     }
     // Native setup is offered by the same pilot, including on first install.
     // Read the fallback catalogue only when the pilot is unavailable.
-    const queue = shared ? [] : [...collection];
+    const queue = shared || failed ? [] : [...collection];
     async function checkNext() {
       while (queue.length && generation === gen) {
         const a = queue.shift();

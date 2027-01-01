@@ -107,7 +107,7 @@ mod tests {
         assert!(std::env::var_os("RUSTAPPS_DATA").is_none());
         let exe = crate::path("rustapps").unwrap();
         let temp = PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap());
-        diagnostic(&exe, &temp);
+        diagnostic(&exe, &temp, true);
     }
 
     #[test]
@@ -127,10 +127,10 @@ mod tests {
             candidate.starts_with(target.canonicalize().unwrap())
                 || installed.canonicalize().as_ref().ok() == Some(&candidate)
         );
-        diagnostic(&candidate.join("RustApps.exe"), &target);
+        diagnostic(&candidate.join("RustApps.exe"), &target, false);
     }
 
-    fn diagnostic(exe: &Path, temp: &Path) {
+    fn diagnostic(exe: &Path, temp: &Path, check_pilot: bool) {
         use std::os::windows::process::CommandExt;
         let state = status(exe).unwrap();
         assert_eq!(state["installed"], true);
@@ -139,8 +139,12 @@ mod tests {
         check_contract(exe, "state").unwrap();
         let root = temp.join(format!("rustapps-diagnostic-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
-        let mut process = Command::new(exe)
-            .arg("--diagnostic")
+        let mut command = Command::new(exe);
+        command.arg("--diagnostic");
+        if check_pilot {
+            command.arg("--check-pilot");
+        }
+        let mut process = command
             .env("RUSTAPPS_DATA", &root)
             .current_dir(exe.parent().unwrap())
             .creation_flags(0x08000000)
@@ -168,6 +172,11 @@ mod tests {
             let file = root.join(format!("diagnostic.{stage}.json"));
             let result: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
             assert_eq!(result["loaded"], true);
+            assert_eq!(
+                result["pilotVerified"] == true,
+                check_pilot,
+                "{stage}: RustPilot"
+            );
             let expected = APPS.len() + CLI_ONLY.len();
             assert_eq!(result["records"], expected, "{stage}: catalogue");
             assert_eq!(result["rows"], expected, "{stage}: fiches");

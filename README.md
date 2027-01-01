@@ -51,7 +51,9 @@ La requête télécharge le même fichier pour tout le monde, sans joindre l’i
 
 ## Démarrer
 
-RustApps lance automatiquement RustPilot en arrière-plan pour repérer les applications ouvertes. Si un composant manque, la bibliothèque reste consultable. À votre retour dans **Mes applications**, puis toutes les 30 secondes tant que la page reste visible, RustApps vérifie si le pilote est de nouveau disponible. Après réparation, le suivi reprend sans redémarrage manuel. Laissez les fichiers signalés en quarantaine.
+RustApps lance automatiquement RustPilot en arrière-plan pour repérer les applications ouvertes. Si un composant manque, la bibliothèque reste consultable. À votre retour dans **Mes applications**, puis toutes les 30 secondes tant que la page reste visible, RustApps vérifie si le pilote est de nouveau disponible.
+
+Si Windows signale explicitement un blocage antivirus, RustApps suspend les appels à RustPilot jusqu’à la fermeture complète de RustApps. Laissez les fichiers signalés en quarantaine et consultez les [consignes en cas d’alerte](docs/INSTALLATION.md#alerte-microsoft-defender) avant toute nouvelle tentative.
 
 La fenêtre et l’assistant partagent le fond graphite et les commandes bleues de la suite. La bibliothèque vérifie sa version à l’ouverture puis toutes les six heures, même dans la zone de notification. Pour une même version stable de GitHub, RustPilot espace ses alertes automatiques de 24 heures. La vérification manuelle reste disponible. Le verrouillage et votre choix de mise à jour automatique restent prioritaires.
 

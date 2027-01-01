@@ -511,6 +511,67 @@ test("l’ouverture démarre RustPilot une fois, sans lancer les applications", 
   assert.equal(f.ctx.item("luma").live.running,true);
 });
 
+test("un refus antivirus après inventaire interrompt les commandes et les essais automatiques", async () => {
+  const f = pilotStartup(true);
+  const local=f.ctx.local;
+  f.ctx.status=()=>{
+    f.ctx.local=()=>({...local(),pilotAvailable:false,installationIssue:"protection_blocked"});
+    throw Error("message privé");
+  };
+  await f.settle();
+  f.tick();
+  await f.settle();
+  f.tick();
+  await f.settle();
+  assert.deepEqual(f.calls,["home.local","suite.status","home.local"]);
+  const app=f.ctx.item("rustapps");
+  assert.equal(app.pilotMissing,true);
+  assert.match(f.ctx.installationWarning(app),/Aucun nouvel essai/);
+  assert.doesNotMatch(f.ctx.installationWarning(app),/privé/);
+  await f.ctx.homeAction("homeStart","luma");
+  assert.ok(!f.calls.includes("suite.start"));
+});
+
+test("une panne temporaire ne vaut pas détection et ne déclenche pas dix commandes", async () => {
+  const f = pilotStartup(true);
+  const status=f.ctx.status;
+  f.ctx.status=()=>{throw Error("délai");};
+  await f.settle();
+  const app=f.ctx.item("luma");
+  assert.equal(app.installationIssue,"pilot_unavailable");
+  assert.doesNotMatch(f.ctx.installationWarning(app),/quarantaine/);
+  f.ctx.status=status;
+  f.tick();
+  await f.settle();
+  assert.deepEqual(f.calls,["home.local","suite.status","home.local","home.local","suite.status","mount"]);
+  assert.equal(f.ctx.item("luma").pilotMissing,false);
+});
+
+test("le diagnostic MSI exige une réponse complète et une bibliothèque réellement en cours", async () => {
+  const self={app:"rustapps",installed:true,running:true,online:true};
+  const other={app:"luma",installed:false,running:false,online:false};
+  for (const [rows,expected] of [
+    [[self,other],true],[[other,other],false],[[self,self],false],[[self],false],
+    [[self,other,other],false],[[{...self,online:false},other],false],
+    [[{...self,running:false},other],false],[[{...self,installed:false},other],false],[[],false],
+  ]) {
+    const f=pilotStartup(true,true);
+    f.ctx.window.pilotDiagnostic=true;
+    f.ctx.status=()=>rows;
+    await f.settle();
+    assert.equal(f.ctx.window.pilotVerified,expected);
+    f.tick();
+    await f.settle();
+    assert.deepEqual(f.calls,["home.local","suite.status"]);
+    f.setAvailable(false);
+    await f.ctx.loadHome();
+    assert.equal(f.ctx.window.pilotVerified,false);
+  }
+  const local=pilotStartup(true,true);
+  await local.settle();
+  assert.deepEqual(local.calls,["home.local"]);
+});
+
 test("un pilote absent est revérifié localement puis démarre dès que l’installation est prête", async () => {
   const f = pilotStartup(false);
   await f.settle();

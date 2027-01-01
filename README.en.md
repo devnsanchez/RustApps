@@ -26,7 +26,9 @@ Open **… → Raccourcis Windows** to create a desktop shortcut. For taskbar or
 
 ## Read the update queue
 
-RustApps starts RustPilot in the background to check which apps are running. If a component is missing, you can still browse the library. RustApps checks again when you return to **Mes applications** and every 30 seconds while the page is visible. After a successful repair, session tracking resumes automatically. Leave any flagged files in quarantine.
+RustApps starts RustPilot in the background to check which apps are running. If a component is missing, you can still browse the library. RustApps checks again when you return to **Mes applications** and every 30 seconds while the page is visible.
+
+If Windows explicitly reports an antivirus block, RustApps suspends calls to RustPilot until RustApps exits completely. Leave flagged files in quarantine and follow the [Defender guidance](docs/INSTALLATION.md#alerte-microsoft-defender) before trying again.
 
 1. In **Mes applications** (My apps), choose **Ouvertes** (Open) to see which sessions are running.
 2. Select **Vérifier les mises à jour** (Check for updates). Checking the catalogue alone leaves your software unchanged.
