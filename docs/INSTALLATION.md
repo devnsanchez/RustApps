@@ -37,6 +37,8 @@ Après l’installation, ouvrez RustApps. Dans **Mes applications**, choisissez 
 
 ### Paquets admis temporairement
 
+L’EXE de **RustCore Chroma 1.1.3** est reconnu à partir de RustApps 1.2.39 grâce au [catalogue signé](approvals-v1/chroma.txt). Après la mise à jour, activez votre profil dans Chroma. Sur la B550-F AR42 en mode Gen1, le maintien de la couleur du ruban continue dans la zone de notification et s’arrête quand vous quittez Chroma.
+
 Le MSI de **RustFlix 1.7.2** est admis par le [catalogue signé](approvals-v1/luma.txt) à partir de RustApps 1.2.39. Les versions 1.2.37 et 1.2.38 peuvent afficher cette mise à jour sans pouvoir valider son fichier. Après la mise à niveau de RustApps, relancez **Vérifier les mises à jour**. Terminez votre lecture avant de mettre à jour RustFlix, y compris si le lecteur est réduit. Si le fichier diffère de la référence à version identique, interrompez l’installation.
 
 Pour vérifier ces références avant une livraison, exécutez `$env:RUSTAPPS_CHECK_GITHUB='1'` puis `python -B -m unittest discover -s pilot/tests -p test_github_releases.py` dans une session PowerShell dédiée à la racine du dépôt. Le test compare les dernières publications stables des neuf clients aux références relues, sans télécharger ni lancer les installateurs. Il vérifie aussi le fichier d’empreintes de RustIfy. La signature de l’éditeur et les contrôles du MSI de RustApps restent distincts.
