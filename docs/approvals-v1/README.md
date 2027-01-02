@@ -2,7 +2,7 @@
 
 RustApps 1.2.39 reconnaît un nouveau MSI ou EXE de la suite à partir d’une autorisation signée par produit. Une mise à jour ordinaire de RustFlix, par exemple, ne nécessite plus de recompiler RustApps. Un changement du format d’installation, du moteur multimédia contrôlé, de la clé ou du protocole peut encore nécessiter une nouvelle version de l’assistant.
 
-**Depuis RustApps 1.2.37 ou 1.2.38, la première migration se fait manuellement.** Après résolution de toute alerte de sécurité, suivez les [instructions d’installation](../INSTALLATION.md#rustapps-1239-pour-windows-x64) du [MSI officiel de la 1.2.39](https://github.com/devnsanchez/RustApps/releases/tag/windows-dde27fae954e15e4876a6b36ff8ded13ff9adb1f). Les assistants antérieurs conservent leurs contrôles d’origine.
+**Depuis RustApps 1.2.39 ou une version antérieure**, utilisez le [MSI officiel de la 1.2.40](https://github.com/devnsanchez/RustApps/releases/tag/windows-87cbb5bc39df625fcf5f07f472d858b2e88d08e9) après résolution de toute alerte, en suivant les [instructions d’installation](../INSTALLATION.md#rustapps-1240-pour-windows-x64). La 1.2.39 peut refuser sa propre copie temporaire lors de la mise à niveau.
 
 ## Règles de vérification
 
@@ -10,7 +10,7 @@ RustApps 1.2.39 reconnaît un nouveau MSI ou EXE de la suite à partir d’une a
 - Sur le canal Authenticode, l’assistant et le paquet doivent avoir le même éditeur vérifié et un horodatage valide. Un certificat invalide, une signature partielle ou un échec du contrôle ne permettent aucun repli sur le catalogue.
 - Sur le canal sans signature Authenticode, les références historiques restent limitées aux fichiers exacts déjà contrôlés. Une version supérieure exige le document signé du produit. Un remplacement différent à version identique, une version retirée et une empreinte retirée restent refusés. Pour RustCore Chroma, les nouvelles versions utilisent le programme d’installation EXE.
 - Le pilote vérifie l’identité native Windows et les octets sous verrou avant toute demande de fermeture, puis renouvelle le contrôle avant chaque tentative d’installation. Une autorisation manquante, modifiée, expirée ou indisponible suspend la mise à jour.
-- Pour mettre à jour RustApps lui-même depuis la 1.2.39 ou une version ultérieure compatible, le MSI sans signature Authenticode exige aussi le [registre MSI](../rustapps-msi-v1.txt), les contrôles du script de départ, de ses composants et de Microsoft Defender. Une alerte sur le paquet ou la destination bloque la procédure.
+- Pour mettre à jour RustApps lui-même depuis la 1.2.40 ou une version ultérieure compatible, le MSI sans signature Authenticode exige aussi le [registre MSI](../rustapps-msi-v1.txt), les contrôles du script de départ, de ses composants et de Microsoft Defender. Une alerte sur le paquet ou la destination bloque la procédure.
 
 ## Préparer une autorisation
 

@@ -14,7 +14,7 @@ RustApps réunit **dix applications Windows** dans une bibliothèque. Depuis **M
 
 *Bibliothèque de démonstration. Six applications sont installées et trois sont ouvertes. Le bouton **Lancer** apparaît sur les fiches des applications installées qui sont fermées.*
 
-**[RustApps pour Windows x64](https://github.com/devnsanchez/RustApps/releases/latest)** permet de mettre à jour les applications depuis la bibliothèque. Son MSI est fourni sans signature Windows. Depuis la 1.2.10, la 1.2.14, la 1.2.37 ou la 1.2.38, suivez les [étapes de mise à niveau manuelle](docs/INSTALLATION.md#rustapps-1239-pour-windows-x64) vers la 1.2.39.
+**[RustApps pour Windows x64](https://github.com/devnsanchez/RustApps/releases/latest)** permet de mettre à jour les applications depuis la bibliothèque. Son MSI est fourni sans signature Windows. Depuis la 1.2.39 ou une version antérieure, [utilisez le MSI officiel de la 1.2.40](docs/INSTALLATION.md#rustapps-1240-pour-windows-x64). Votre profil est conservé.
 
 [Signaler un problème de sécurité](SECURITY.md) · [Licence MIT](LICENSE) · [Code signing policy](CODE_SIGNING.md) · [Confidentialité](PRIVACY.md) · [Composants tiers](THIRD_PARTY.md)
 
@@ -68,7 +68,7 @@ La fenêtre et l’assistant partagent le fond graphite et les commandes bleues 
 - **RustRecord** requiert FFmpeg et FFprobe dans le PATH de Windows. [Consultez le guide de RustRecord](https://github.com/devnsanchez/RustRecord#readme) pour les installer. Avant de mettre à jour RustRecord, terminez les prises en cours et quittez-le depuis son icône près de l’horloge.
 - **Installer** installe la version Windows vérifiée. En cas de migration, l’assistant vous propose de confirmer la transition.
 - **… → Mettre à jour** ouvre la vérification manuelle de chaque application, y compris RustApps. RustCord, RustSteam et RustIfy proposent aussi de mettre à jour respectivement Discord, Steam et Spotify via WinGet. Cette vérification accompagne la mise à jour du client Rust. Seule une installation existante reconnue et fermée est éligible. Si WinGet ne propose rien, le client officiel conserve son propre système de mise à jour.
-- **Mettre à jour** et **Tout mettre à jour** s’appliquent aux versions proposées par RustPilot. Les installations initiales et les migrations restent individuelles. **Vérifier les mises à jour** relit les installations et les publications.
+- **Mettre à jour** et **Tout mettre à jour** s’appliquent aux versions proposées par RustPilot. Les téléchargements peuvent reprendre après une coupure. Les installateurs passent un par un et RustApps attend les autres mises à jour avant de remplacer son assistant. En cas de suivi interrompu, **Actualiser le suivi** relit la progression sans relancer les installations. Les premières installations et les migrations restent individuelles. **Vérifier les mises à jour** relit les installations et les publications.
 - Depuis la 1.2.37, au clic sur **Mettre à jour**, RustApps relit la dernière publication stable sur GitHub pour chaque application choisie. Si l’offre ou le fichier installé a changé, vérifiez la nouvelle proposition et confirmez à nouveau. Les autres applications du lot peuvent continuer.
 - Le menu **…** de chaque fiche regroupe le projet GitHub, les suggestions de remplacement et les options de désinstallation. Une copie de développement ne remplace jamais une installation trouvée dans le dossier Programs.
 
@@ -117,7 +117,7 @@ RustApps contrôle sa propre version au démarrage. Il ouvre l’assistant uniqu
 
 Sélectionnez **Mettre à jour** sur une fiche ou **Tout mettre à jour** pour le lot affiché. Après vérification du paquet, RustPilot demande à l’application concernée de quitter dès qu’elle est au repos. Il réessaie si une lecture, un transfert, un mix ou une modification la retient. Après installation, il vérifie la version et tente de rouvrir l’application qu’il a fermée.
 
-Pour mettre à jour **RustFlix vers la 1.7.2**, utilisez RustApps 1.2.39 ou une version ultérieure. Depuis la 1.2.37 ou la 1.2.38, passez directement à la [1.2.39 avec le MSI officiel](docs/INSTALLATION.md#rustapps-1239-pour-windows-x64). En cas d’alerte, suspendez l’installation et consultez [l’historique de protection](docs/INSTALLATION.md#alerte-microsoft-defender). Terminez votre lecture dans RustFlix avant de le mettre à jour, même si le lecteur est réduit.
+Pour mettre à jour **RustFlix vers la 1.7.2**, utilisez RustApps 1.2.39 ou une version ultérieure. Depuis la 1.2.37 ou la 1.2.38, passez directement à la [1.2.40 avec le MSI officiel](docs/INSTALLATION.md#rustapps-1240-pour-windows-x64). En cas d’alerte, suspendez l’installation et consultez [l’historique de protection](docs/INSTALLATION.md#alerte-microsoft-defender). Terminez votre lecture dans RustFlix avant de le mettre à jour, même si le lecteur est réduit.
 
 À partir de **RustApps 1.2.39**, le [catalogue signé](docs/approvals-v1/README.md) permet aux neuf logiciels de recevoir leurs mises à jour ordinaires sans réinstaller RustApps à chaque fois. Après la migration, ouvrez **Mes applications → Vérifier les mises à jour**.
 

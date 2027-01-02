@@ -14,7 +14,9 @@ RustApps brings ten Windows apps into one library. See which ones are installed,
 
 ## Install RustApps
 
-To upgrade from 1.2.10, 1.2.14, 1.2.37 or 1.2.38, use the [official 1.2.39 MSI](https://github.com/devnsanchez/RustApps/releases/tag/windows-dde27fae954e15e4876a6b36ff8ded13ff9adb1f) manually. Versions 1.2.37 and 1.2.38 cannot install a newer unsigned RustApps release from the library. You can upgrade directly from 1.2.37 to 1.2.39.
+If you use 1.2.39 or earlier, run the [official 1.2.40 MSI](https://github.com/devnsanchez/RustApps/releases/tag/windows-87cbb5bc39df625fcf5f07f472d858b2e88d08e9) once. The previous updater can reject its own temporary copy. Your profile is preserved.
+
+With 1.2.40, interrupted downloads can resume. Windows installers run one at a time. If progress reporting stops, select **Actualiser le suivi** to check it again without restarting the installation.
 
 1. On the [official release page](https://github.com/devnsanchez/RustApps/releases/latest), find the Windows x64 MSI under **Assets**. Check the release notes for upgrade instructions.
 2. Before opening the installer, run `Get-FileHash -Algorithm SHA256 -LiteralPath 'path-to-your-downloaded-msi'` in PowerShell, replacing the example path with the file you saved. Compare all 64 characters with the published SHA-256 digest. Stop if the digest is missing, differs or Windows raises an alert. If the updater reports an earlier detection in the installation folder, check Windows Security’s protection history before proceeding.
