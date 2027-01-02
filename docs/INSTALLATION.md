@@ -53,6 +53,8 @@ Le MSI de **RustRecord 0.4.1** utilise le [catalogue signé](approvals-v1/rustre
 
 Le MSI de **RustFlix 1.7.3** est admis par le [catalogue signé](approvals-v1/luma.txt) à partir de RustApps 1.2.39. Les versions 1.2.37 et 1.2.38 peuvent afficher cette mise à jour sans pouvoir valider son fichier. Après la mise à niveau de RustApps, relancez **Vérifier les mises à jour**. Terminez votre lecture avant de mettre à jour RustFlix, y compris si le lecteur est réduit. Si le fichier diffère de la référence à version identique, interrompez l’installation.
 
+L’EXE de **RustCord 7.1.15** est reconnu à partir de RustApps 1.2.39 grâce au [catalogue signé](approvals-v1/dorion.txt). Terminez votre appel ou votre partage, puis quittez RustCord depuis son icône près de l’horloge avant la mise à jour. Le [guide du partage](https://github.com/devnsanchez/RustCord#réglages-vidéo-pendant-un-partage) décrit les profils vidéo et les options audio.
+
 Pour vérifier ces références avant une livraison, exécutez `$env:RUSTAPPS_CHECK_GITHUB='1'` puis `python -B -m unittest discover -s pilot/tests -p test_github_releases.py` dans une session PowerShell dédiée à la racine du dépôt. Le test compare les dernières publications stables des neuf clients aux références relues, sans télécharger ni lancer les installateurs. Il vérifie aussi le fichier d’empreintes de RustIfy. La signature de l’éditeur et les contrôles du MSI de RustApps restent distincts.
 
 RustPilot intégré à RustApps 1.2.39 reconnaît les installateurs Windows non signés ci-dessous lorsque le SHA-256 du fichier correspond exactement à l’empreinte intégrée à l’assistant.
