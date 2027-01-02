@@ -45,6 +45,8 @@ Après l’installation, ouvrez RustApps. Dans **Mes applications**, choisissez 
 
 ### Paquets admis temporairement
 
+L’EXE de **RustMeeter 1.2.2** est reconnu via le [catalogue signé](approvals-v1/rustmeeter.txt) depuis RustApps 1.2.39. Terminez votre mix avant de quitter RustMeeter depuis la zone de notification. La mise à jour conserve la session et les affectations MIDI.
+
 L’EXE de **RustCore Chroma 1.1.4** est reconnu à partir de RustApps 1.2.39 grâce au [catalogue signé](approvals-v1/chroma.txt). Cette version réserve les commandes à la page intégrée et limite les scripts autorisés. Après la mise à jour, activez votre profil dans Chroma. Sur la B550-F AR42 en mode Gen1, le maintien de la couleur du ruban continue dans la zone de notification et s’arrête quand vous quittez Chroma.
 
 Le MSI de **RustRecord 0.4.1** utilise le [catalogue signé](approvals-v1/rustrecord.txt) pris en charge depuis RustApps 1.2.39. Terminez les prises et quittez RustRecord depuis son icône près de l’horloge. Dans RustApps, cliquez sur **Vérifier les mises à jour**, puis sur **Mettre à jour** pour RustRecord. Conservez FFmpeg et FFprobe dans le PATH de Windows.
