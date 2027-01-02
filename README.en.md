@@ -50,7 +50,7 @@ In this example, **En attente** means RustSteam is waiting. **Échec** means the
 
 ## Requirements and limits
 
-[RustRecord](https://github.com/devnsanchez/RustRecord#readme) records video and saves instant replays. Install FFmpeg and FFprobe separately and make both commands available on the Windows PATH. Finish recording and quit RustRecord from the system tray before updating it.
+[RustRecord 0.4.1](https://github.com/devnsanchez/RustRecord#readme) records video, keeps up to five minutes of instant replay and resumes replay after temporary interruptions. Install FFmpeg and FFprobe separately and make both commands available on the Windows PATH. Finish recording and quit RustRecord from the system tray before updating it.
 
 The library uses Microsoft Edge WebView2. If you already use the library, update RustApps first, then check the other apps. Older versions of RustPilot may reject newer installer formats. For RustCord, RustSteam and RustIfy, see each project’s guide for service restrictions. The [installation guide in French](docs/INSTALLATION.md) covers manual upgrades and file checks.
 
