@@ -44,6 +44,19 @@ class UpdateExitTests(unittest.TestCase):
         self.assertEqual(u.close_pid("rustify", self.info), 0)
         self.assertEqual(u.close_pid("dorion", self.info), 0)
 
+    def test_batch_natural_exit_is_preserved_through_plan_refresh_and_session_change(self):
+        for key in u.APPS:
+            with self.subTest(key=key):
+                intent = dict(app=key, job="1" * 32, commit="3" * 40, sha256="d" * 64,
+                              before="a" * 64, setup_sha256="", close_pid="0")
+                current = dict(intent, running=True, close_pid=42, current=False, pending=False)
+                with patch.object(u, "fetch", return_value=current), patch.object(u, "request_exit") as close:
+                    plan = u.confirmed_batch(intent)
+                    self.assertEqual(plan["close_pid"], 0)
+                    self.status.side_effect = [self.info, dict(self.info, pid=456), dict(running=False)]
+                    self.assertFalse(u.wait_for_exit(plan, self.report, self.cancel, True))
+                    close.assert_not_called()
+
     def test_rustrecord_never_requests_exit_or_reopens_even_with_a_supplied_pid(self):
         self.assertEqual(u.close_pid("rustrecord", self.info), 0)
         self.assertFalse(u.request_exit("rustrecord", self.info, self.cancel))

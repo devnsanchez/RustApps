@@ -21,7 +21,9 @@ mod shortcuts;
 mod sources;
 mod stop;
 mod suite_batch;
+mod suite_history;
 mod suite_identity;
+mod suite_policy;
 pub use suite_batch::watch_release;
 mod yard;
 use db::{Db, now};
@@ -591,10 +593,20 @@ fn execute(root: &Path, db: &Db, cmd: &str, p: &Value, ui: bool) -> Result<Value
             let app = required(p, "app")?;
             db.patch("locked", &json!({(app):p["locked"]==true}))
         }
-        "suite.scan" | "suite.install" | "suite.batch" | "suite.progress" if ui => {
+        "suite.scan" | "suite.prepare" | "suite.install" | "suite.batch" | "suite.progress"
+        | "suite.control" | "suite.retry" | "suite.diagnose" | "suite.repairPlan"
+        | "suite.repair"
+            if ui =>
+        {
             suite_batch::dispatch(root, db, cmd, p)
         }
+        "suite.policy" if ui => suite_policy::change(db, id, required(p, "mode")?),
         "suite.update" if ui => {
+            suite_batch::ensure_available(db, id)?;
+            ensure!(
+                !suite_policy::deferred(db, id)?,
+                "Fermeture automatique désactivée. Actualisez le lot dans Mes applications."
+            );
             ensure!(
                 db.get("locked")?[id] != true,
                 "Les actions RustPilot sont verrouillées pour cette application."

@@ -141,7 +141,7 @@ class OfficialSuite(unittest.TestCase):
                     self.assertNotIn("private", str(error.exception))
                     wait.assert_not_called()
                     launch.assert_not_called()
-            self.command.side_effect = ["NotSigned", "OK", "{" + u.MSI["luma"] + "}\n8.9.10",
+            self.command.side_effect = ["NotSigned", "OK", "NotSigned", "OK", "{" + u.MSI["luma"] + "}\n8.9.10",
                                         "NotSigned", RuntimeError("revoked")]
             with self.assertRaisesRegex(RuntimeError, "autorisation signée"):
                 u.native_update(plan, path.parent, lambda *args: None, threading.Event(), True)
@@ -280,7 +280,7 @@ class OfficialSuite(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Authenticode"):
                 u.native_update(plan, path.parent, report, threading.Event(), False)
             wait.assert_not_called()
-            self.command.side_effect = ["NotSigned", "{" + u.MSI["luma"] + "}\n" + plan["version"], "NotSigned", "wrong"]
+            self.command.side_effect = ["NotSigned", "NotSigned", "{" + u.MSI["luma"] + "}\n" + plan["version"], "NotSigned", "wrong"]
             with self.assertRaisesRegex(RuntimeError, "Produit ou version"):
                 u.native_update(plan, path.parent, report, threading.Event(), False)
             wait.assert_called_once()

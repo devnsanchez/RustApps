@@ -1099,14 +1099,28 @@ const eventNames = {
   "suite.start": "Lancement de l’application",
   "suite.stop": "Arrêt de l’application",
   "suite.shortcut": "Raccourci Windows",
+  "suite.repair": "Réparation",
+  "suite.install": "Première installation",
+  "suite.batch": "Mise à jour",
   "apps.shortcut": "Raccourci Windows",
   "developer.build": "Compilation locale",
   ...verbs,
 };
+function activityLine(r) {
+  const lifecycle = ["suite.repair","suite.batch","suite.install"].includes(r.action);
+  const detail = r.detail || "";
+  const [id] = detail.split(" ");
+  const name = suite.find(([key]) => key === id)?.[1];
+  const text = lifecycle ? (name || id) + detail.slice(id.length) :
+    (displayName(app(detail)) || detail || "RustApps") + " · " + (r.ok ? "Terminé" : "Échec ou report");
+  const pending = lifecycle && r.ok && !detail.endsWith("Installation vérifiée");
+  const icon = pending ? I("clock") : I(r.ok ? "circle-check" : "circle-alert", r.ok ? "green" : "warn");
+  return `<div class="line">${icon}<div class="grow"><b>${e(eventNames[r.action] || r.action)}</b><p>${e(text)}</p></div><small>${date(r.at)}</small></div>`;
+}
 function activity() {
   heading("Les dernières opérations enregistrées sur ce PC.");
   B.innerHTML = history.length
-    ? `<div class="card">${history.map((r) => `<div class="line">${I(r.ok ? "circle-check" : "circle-alert", r.ok ? "green" : "warn")}<div class="grow"><b>${e(eventNames[r.action] || r.action)}</b><p>${e(displayName(app(r.detail)) || r.detail || "RustApps")} · ${r.ok ? "Terminé" : "Échec ou report"}</p></div><small>${date(r.at)}</small></div>`).join("")}</div>`
+    ? `<div class="card">${history.map(activityLine).join("")}</div>`
     : empty(
         "Aucune opération enregistrée",
         "Les résultats de vos vérifications et installations apparaîtront ici.",
@@ -1234,7 +1248,7 @@ async function run(a, id, el) {
   if (a === "confirmStop") return confirmStop(id);
   if (a === "desktopSettings") return desktopSettings();
   if (a === "advanced" || a === "simple") return changeMode(a === "advanced");
-  if (!advanced && a !== "close") return homeAction(a, id);
+  if (!advanced && a !== "close") return homeAction(a, id, el?.dataset?.mode);
   switch (a) {
     case "close":
       M.close();

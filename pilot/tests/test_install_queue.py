@@ -78,6 +78,16 @@ except RuntimeError:
         self.assertEqual(beats, [1000, 1020, 1040])
         self.assertEqual(clock[0], 1042)
 
+    def test_client_wait_does_not_consume_the_installation_timeout(self):
+        clock = [100.0]
+        def advance(delay):
+            clock[0] += delay
+        with patch.object(u, "client_updates_pending", side_effect=lambda: clock[0] < 105), \
+                patch.object(u, "time", SimpleNamespace(monotonic=lambda: clock[0])), \
+                patch.object(self.cancel, "wait", side_effect=advance), \
+                u.installation_slot(self.cancel, None, timeout=1, self_update=True):
+            self.assertEqual(clock[0], 105)
+
     def test_cancel_during_contention_never_invokes_an_installer(self):
         with u.installation_slot(self.cancel, None), patch.object(u, "_install_native") as install, \
                 self.assertRaisesRegex(RuntimeError, "annulée"):

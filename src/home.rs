@@ -91,6 +91,7 @@ fn snapshot(root: &Path, db: &Db, native: &[Value]) -> Result<Value> {
         "apps":apps, "winrust":winrust::card(db, false)?,
         "theme":settings["theme"].as_str().unwrap_or("dark"),
         "rustAppsAutoUpdate":settings["rustAppsAutoUpdate"] == true,
+        "updateModes":db.get("suiteUpdateModes")?,
         "canAutoUpdate":issue.is_none() && suite_batch::installed_library(),
         "locked":db.get("locked")?, "pilotAvailable":issue.is_none(), "installationIssue":issue
     }))

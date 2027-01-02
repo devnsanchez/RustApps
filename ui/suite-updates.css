@@ -67,12 +67,25 @@
   align-items: center;
   gap: 8px;
 }
-.suite-batch .sb-actions { flex-wrap: wrap }
+.suite-batch .sb-actions { flex-wrap: wrap; max-width: 24rem; justify-content: flex-end }
+.suite-batch .sb-transfer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.suite-batch .sb-transfer button { min-height: 30px }
+.suite-batch .sb-transfer [data-suite-op="cancel"] { color: var(--sub) }
+.sb-meter .sb-rate { grid-column: 1 / -1; color: var(--sub) }
+[data-state="paused"] .sb-meter progress::-webkit-progress-value { background: var(--warn) }
 .suite-batch button {
   border-radius: 8px;
   transition: background-color .18s, transform .18s, filter .18s;
 }
 .suite-batch button.secondary { border-color: var(--stroke) }
+.suite-batch .sb-pick[aria-checked=true] { border-color: currentColor; color: var(--accent); background: var(--accent-bg) }
+.suite-batch .sb-row:has(.sb-pick[aria-checked=true]) .sb-app strong { color: var(--accent) }
 .suite-batch button:active:not(:disabled) { transform: translateY(1px) }
 .suite-batch .sb-actions button { min-height: 38px }
 .suite-batch .sb-warning {
@@ -127,10 +140,13 @@
 .suite-batch .sb-state .i { width: 16px; height: 16px }
 .suite-batch :is([data-state="current"], [data-state="done"], [data-state="checking"],
   [data-state="installing"], [data-state="downloading"]) .sb-state { color: var(--accent) }
-.suite-batch [data-state="waiting"] :is(.sb-state, .sb-note) { color: var(--warn) }
+.suite-batch :is([data-state="waiting"],[data-state="reboot"],[data-state="unknown"]) :is(.sb-state, .sb-note) { color: var(--warn) }
 .suite-batch [data-state="error"] :is(.sb-state, .sb-note) { color: var(--bad) }
 .suite-batch .sb-meter { margin-top: 8px }
 @container (max-width: 610px) {
+  .suite-batch .sb-actions { max-width: none; justify-content: flex-start }
+  .suite-batch.sb-compact .sb-head { grid-template-columns: auto minmax(0, 1fr) }
+  .suite-batch.sb-compact .sb-actions { grid-column: 2 }
   .suite-batch:not(.sb-compact) .sb-head { grid-template-columns: auto minmax(0, 1fr) }
   .suite-batch:not(.sb-compact) .sb-actions { grid-column: 2 }
 }

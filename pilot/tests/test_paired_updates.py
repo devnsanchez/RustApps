@@ -1,6 +1,8 @@
 """Paquets simulés uniquement. Ne lance jamais WinGet."""
 import unittest
-from unittest.mock import patch, call
+from pathlib import Path
+import threading
+from unittest.mock import Mock, patch, call
 from contextlib import nullcontext
 from test_native_installers import u
 
@@ -32,3 +34,20 @@ class PairedTests(unittest.TestCase):
         for seq in ([True] * 5, [OSError()], [True, True, False]):
             self.cmd.side_effect = seq
             self.assertEqual(u.update_original("aurora")["state"], "error")
+
+    def test_native_client_never_runs_winget_or_waits_for_an_unrelated_application(self):
+        with patch.object(u, "check_offer_permission"), patch.object(u, "check_space"), \
+                patch.object(u, "download"), patch.object(u, "locked_installer"), \
+                patch.object(u, "validate_installer"), patch.object(u, "check_rustify_sums"), \
+                patch.object(u, "wait_for_exit", return_value=True), \
+                patch.object(u, "install_native", return_value=False), patch.object(u, "reopen") as reopen:
+            for key in u.ORIGINALS:
+                for batch in (False, True):
+                    with self.subTest(key=key, batch=batch):
+                        plan = dict(app=key, asset="fixture", sha256="1" * 64, running=True,
+                                    size=1, version="1.2.3", install=False)
+                        u.native_update(plan, Path("simulated"), Mock(), threading.Event(), batch)
+                        reopen.assert_called_with(plan)
+            self.assertEqual(reopen.call_count, 6)
+            self.cmd.assert_not_called()
+            self.busy.assert_not_called()

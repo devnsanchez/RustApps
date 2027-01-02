@@ -1,4 +1,5 @@
 use super::*;
+use std::io::Write;
 use std::os::windows::process::CommandExt;
 
 // A browser may request a preview. It cannot supply options, a path or a repository.
@@ -16,6 +17,54 @@ pub fn launch(app: &str, check: bool) -> Reply {
 
 pub fn install_closed(app: &str) -> Reply {
     run_worker(app, Mode::InstallClosed)
+}
+
+pub fn diagnose(app: &str, request: Value) -> Reply {
+    let fields = request.as_object().ok_or("Diagnostic incorrect.")?;
+    if request["app"] != app
+        || !(fields.len() == 1
+            || (fields.len() == 5
+                && ["job", "commit", "sha256", "version"].iter().all(|key| {
+                    request[key]
+                        .as_str()
+                        .is_some_and(|s| !s.is_empty() && s.len() <= 64)
+                })))
+    {
+        return Err("Diagnostic incorrect.".into());
+    }
+    run_worker(app, Mode::Pipe("--diagnose", request))
+}
+
+pub fn repair_plan(app: &str) -> Reply {
+    if !matches!(
+        app,
+        "luma" | "rustsynapse" | "aurora" | "rustrecord" | "rustify"
+    ) {
+        return Err("Réparation MSI indisponible pour ce produit.".into());
+    }
+    run_worker(app, Mode::Pipe("--repair-plan", json!({"app":app})))
+}
+
+pub fn control(app: &str, request: Value) -> Reply {
+    let fields = request.as_object().ok_or("Contrôle incorrect.")?;
+    let has_limit = fields.contains_key("limit_kib");
+    if request["app"] != app
+        || fields.len() != 5 + usize::from(has_limit)
+        || !["job", "commit", "sha256"].iter().all(|key| {
+            request[key]
+                .as_str()
+                .is_some_and(|s| !s.is_empty() && s.len() <= 64)
+        })
+        || !matches!(
+            request["action"].as_str(),
+            Some("pause" | "resume" | "cancel" | "limit")
+        )
+        || (request["action"] == "limit" && !has_limit)
+        || (has_limit && request["limit_kib"].as_u64().is_none_or(|v| v > 1_048_576))
+    {
+        return Err("Contrôle incorrect.".into());
+    }
+    run_worker(app, Mode::Pipe("--control", request))
 }
 
 pub fn original(app: &str) -> Reply {
@@ -59,6 +108,10 @@ fn development_command(script: &str, check: bool) -> Result<Command, String> {
 
 fn read_reply(cmd: &mut Command) -> Reply {
     let out = cmd.output().map_err(|e| e.to_string())?;
+    decode_reply(out)
+}
+
+fn decode_reply(out: std::process::Output) -> Reply {
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
     }
@@ -84,6 +137,7 @@ pub fn local_rustapps_msi(mode: &str, msi: &str, sha: &str, confirm: Option<&str
 enum Mode {
     Offer,
     Check,
+    Pipe(&'static str, Value),
     InstallClosed,
     Original,
     Stop(u32),
@@ -121,6 +175,27 @@ fn run_worker(app: &str, mode: Mode) -> Reply {
     cmd.arg(app).stdin(Stdio::null()).creation_flags(0x08000000);
     match mode {
         Mode::Offer => (),
+        Mode::Pipe(option, intent) => {
+            // Neither recovery nor transfer controls can inherit a batch
+            // installation intent from a parent process.
+            let mut child = cmd
+                .arg(option)
+                .env_remove("RUSTPILOT_BATCH_V1")
+                .env_remove("RUSTPILOT_UPDATE_STARTUP")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            let written = child
+                .stdin
+                .take()
+                .ok_or("Entrée de commande indisponible.")?
+                .write_all(intent.to_string().as_bytes());
+            let out = child.wait_with_output().map_err(|e| e.to_string())?;
+            written.map_err(|e| e.to_string())?;
+            return decode_reply(out);
+        }
         Mode::Original => return read_reply(cmd.arg("--original")),
         Mode::InstallClosed => return read_reply(cmd.arg("--install-closed")),
         Mode::Check => return read_reply(cmd.arg("--check")),
@@ -207,5 +282,54 @@ mod tests {
                 assert_eq!(cli(args), catalog("update"));
             }
         }
+    }
+
+    #[test]
+    fn repair_previews_exclude_the_library_and_exe_installers() {
+        for id in [
+            "rustapps",
+            "chroma",
+            "sillage",
+            "dorion",
+            "rustmeeter",
+            "../luma",
+        ] {
+            assert!(repair_plan(id).is_err());
+        }
+        assert!(protocol("rustpilot-update://luma/?repair").is_err());
+        assert!(
+            cli(&["update", "luma", "--repair-plan", "--install-closed"].map(String::from))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn transfer_controls_never_accept_an_install_action_or_an_unbounded_rate() {
+        let intent = json!({"app":"luma","job":"x","commit":"y","sha256":"z","action":"limit"});
+        assert!(control("luma", intent.clone()).is_err());
+        for (field, invalid) in [
+            ("app", json!("sillage")),
+            ("action", json!("install")),
+            ("limit_kib", json!(1_048_577)),
+            ("extra", json!(true)),
+        ] {
+            let mut request = intent.clone();
+            request["limit_kib"] = json!(0);
+            request[field] = invalid;
+            assert!(control("luma", request).is_err());
+        }
+    }
+
+    #[test]
+    fn diagnosis_never_accepts_an_install_action_or_another_products_receipt() {
+        for request in [
+            json!({"app": "luma", "operation":"install"}),
+            json!({"app": "luma", "job":"a", "sha256":"b", "version":"1.0", "close_pid":"1"}),
+            json!({"app": "sillage"}),
+            Value::Null,
+        ] {
+            assert!(diagnose("luma", request).is_err());
+        }
+        assert!(diagnose("../luma", json!({"app": "../luma"})).is_err());
     }
 }

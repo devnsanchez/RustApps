@@ -47,9 +47,6 @@ def offer(plan):
         return View("Application à jour", tone="success")
     first = plan.get("install") or plan.get("migration")
     notices = []
-    paired = {"dorion": "Discord", "aurora": "Steam", "rustify": "Spotify"}.get(plan["app"])
-    if paired and not plan.get("install"):
-        notices.append(f"{paired} sera aussi mis à jour si installé et fermé (WinGet).")
     if plan.get("migration"):
         notices.append("Vos profils seront conservés.")
     if plan["running"]:
@@ -57,7 +54,8 @@ def offer(plan):
             "dorion": "Quittez RustCord après votre appel.",
             "rustify": "Terminez votre écoute dans RustIfy.",
             "rustrecord": "Terminez vos enregistrements et vos exports, puis choisissez Quitter dans RustRecord.",
-            "rustmeeter": "Fermeture automatique après l’arrêt du mix.",
+            "rustmeeter": ("Fermeture automatique après l’arrêt du mix." if plan.get("close_pid")
+                           else "Terminez votre mix puis quittez RustMeeter."),
             "sillage": "Enregistrez votre travail puis quittez le navigateur.",
         }.get(plan["app"])
         if not notice:
@@ -70,6 +68,8 @@ def offer(plan):
 
 def step_view(step, message, done=False, downloaded=None, total=None):
     if done:
+        if "Redémarrez Windows" in message:
+            return View("Redémarrage requis", message, "wait")
         reopen = "Réouverture non confirmée." if "non confirmée" in message else ""
         note = message if " · " in message else reopen
         return View("Installation terminée", note, "wait" if reopen else "success")
@@ -78,7 +78,7 @@ def step_view(step, message, done=False, downloaded=None, total=None):
     if (step == "Téléchargement" and type(total) is int and type(downloaded) is int
             and 0 <= downloaded <= total and total > 0):
         return View(step, f"{size(downloaded)} sur {size(total)}", progress=100 * downloaded // total)
-    return View(step + "…", progress=-1, can_cancel=step not in ("Installation", "Réouverture"))
+    return View(step + "…", progress=-1, can_cancel=step not in ("Installation", "Réouverture", "Redémarrage requis"))
 
 
 def failure(error):

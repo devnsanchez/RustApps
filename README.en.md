@@ -28,6 +28,12 @@ Choose **Arrêter** on a running app and confirm after saving your work. RustPil
 
 Open **… → Raccourcis Windows** to create a desktop shortcut. For taskbar or Start pins, right-click the selected shortcut in File Explorer and choose the matching Windows command. The Start option also adds a shortcut to the list of programs. The same choices appear in the advanced details view for supported apps.
 
+## Choose when updates run
+
+In 1.2.41, open an app’s **…** menu. **Sur demande** keeps updates manual. Choose **À ma fermeture** to start a download yourself and install after you exit the client. **Automatique** also checks for eligible updates when RustApps starts and waits for you to quit the client. Discord, Steam and Spotify updates are separate actions.
+
+Use **Sélectionner** to combine new installs and updates. You can pause a transfer, limit its speed and retry network failures. For missing files, see the [repair and recovery guide in French](docs/MISES-A-JOUR.md).
+
 ## Read the update queue
 
 RustApps starts RustPilot in the background to check which apps are running. If a component is missing, you can still browse the library. RustApps checks again when you return to **Mes applications** and every 30 seconds while the page is visible.

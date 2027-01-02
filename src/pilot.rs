@@ -107,7 +107,11 @@ fn bounded_output(mut cli: Child, timeout: u32) -> Result<Output> {
     })
 }
 
-pub(crate) fn submit_update(id: &str, request: &Value) -> Result<Value> {
+pub(crate) fn submit_update(
+    id: &str,
+    request: &Value,
+    before_send: impl FnOnce() -> Result<()>,
+) -> Result<bool> {
     repository(id)?;
     ensure!(
         request["app"] == id,
@@ -117,7 +121,47 @@ pub(crate) fn submit_update(id: &str, request: &Value) -> Result<Value> {
         run(&["status", id], None)?;
         run(&["list", id, "state"], None)?;
     }
-    opened(run_with_job(&["update", id], None, Some(request), None)?)
+    let (path, _guards) = verified_pilot(true)?;
+    // Failures up to here are known to precede submission. After this
+    // boundary a lost response must not be interpreted as a failed install.
+    before_send()?;
+    Ok(
+        execute_pilot(&path, &["update", id], None, Some(request), None)
+            .and_then(opened)
+            .is_ok(),
+    )
+}
+
+pub(crate) fn diagnose_update(id: &str, intent: &Value) -> Result<Value> {
+    repository(id)?;
+    ensure!(intent["app"] == id, "Destination de diagnostic incorrecte.");
+    run_with_job(
+        &["update", id, "--diagnose", "-"],
+        Some(intent),
+        None,
+        Some(35_000),
+    )
+}
+
+pub(crate) fn repair_plan(id: &str) -> Result<Value> {
+    repository(id)?;
+    run_with_job(&["update", id, "--repair-plan"], None, None, Some(120_000))
+}
+
+pub(crate) fn control_transfer(id: &str, intent: &Value) -> Result<()> {
+    repository(id)?;
+    ensure!(intent["app"] == id, "Destination de commande incorrecte.");
+    let reply = run_with_job(
+        &["update", id, "--control", "-"],
+        Some(intent),
+        None,
+        Some(15_000),
+    )?;
+    ensure!(
+        reply == *intent,
+        "Commande de téléchargement non confirmée."
+    );
+    Ok(())
 }
 
 fn executable() -> Option<PathBuf> {

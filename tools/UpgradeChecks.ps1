@@ -68,10 +68,51 @@ function Get-RustAppsBaseline1239 {
     }
 }
 
+function Get-RustAppsBaseline1240 {
+    return @{
+        Revision = '87cbb5bc39df625fcf5f07f472d858b2e88d08e9'
+        Bytes = 19988480
+        Sha256 = '688a35ad7c7248c4f8b549497f81119e492e4ed326926e9894acb44d54ad72ea'
+        Files = @{
+            'RustApps.exe' = '0EE87891A54D513D50C2C063ABF7CCB8B88EF104ADC3D2C269E068E4B617C34B'
+            'rustapps-cli.exe' = 'C5B98CD33CF682D3E09E836DD765448020CC29A3C179A62CD96A9A7CBCF42C91'
+            'self-update.ps1' = 'C3AD165E3B2D47D3A23E68F545A2908C0F38D7EAAA5988AAB193FFFDDAD5259E'
+            'RustPilot\rustpilot.exe' = '1E9F42B01492C5E166AAB02F772E42367759686BDEC1A5A21731937BE897DFE5'
+            'RustPilot\RustApps-Update.exe' = 'F2A11CAB51FE6A98270786AEB58311EDE3C17B29EB1477613897C314EB99710F'
+            'RustPilot\Python-Tcl-Tk.txt' = '395C3A0314F33B28BA829883E983A7E93BC51B7DA5C5F54E1981C805F186943D'
+            'RustPilot\LICENSE.txt' = '3253A1DEA1519523C1FDABCD1D1DA5C9FD4527D9BA44FB9B7761BBCB4E52272D'
+        }
+    }
+}
+
 function Assert-RustAppsSelfCopyResult($ExitCode, [array]$Reply) {
     if ($ExitCode -isnot [int] -or $ExitCode -ne 0 -or $Reply.Count -ne 1 -or $Reply[0] -cne 'OK') {
         throw 'Copie temporaire de mise à jour non confirmée.'
     }
+}
+
+function Get-RustAppsClientIdentity([string]$Id, [hashtable]$Reference, $Offer) {
+    # Une version plus récente doit conserver la forme de l'installateur connu.
+    # La signature du catalogue reste obligatoire pour cette identité exacte.
+    $version = $Offer.version
+    $tagged = $Id -cin 'rustmeeter','rustify','rustrecord'
+    if ($Offer -isnot [pscustomobject] -or $Offer.app -cne $Id -or $Offer.repo -cne $Reference.repo -or
+        $version -isnot [string] -or $version -cnotmatch '\A(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}\z' -or
+        [version]$version -le [version]$Reference.version -or $Offer.commit -isnot [string] -or
+        ($tagged -and $Offer.commit -cne "v$version") -or
+        (!$tagged -and $Offer.commit -cnotmatch '\A[a-f0-9]{40}\z') -or
+        $Offer.size -isnot [long] -or $Offer.size -le 0 -or $Offer.size -gt 1GB -or
+        $Offer.sha256 -isnot [string] -or $Offer.sha256 -cnotmatch '\A[a-f0-9]{64}\z') {
+        throw "Identité de publication incorrecte pour $Id."
+    }
+    $tag = if ($tagged) { "v$version" } else { "windows-$($Offer.commit)" }
+    $asset = $Reference.asset.Replace($Reference.version, $version)
+    if ($asset -ceq $Reference.asset -or $Offer.asset -cne $asset -or
+        ($Offer.PSObject.Properties['tag'] -and $Offer.tag -cne $tag) -or
+        $Offer.url -cne "https://github.com/devnsanchez/$($Reference.repo)/releases/download/$tag/$asset") {
+        throw "Identité de publication incorrecte pour $Id."
+    }
+    return "$Id $($Reference.repo) $version $tag $asset $($Offer.size) $($Offer.sha256)"
 }
 
 function Assert-RustAppsUpgradeFiles([string]$Directory, [hashtable]$Hashes) {

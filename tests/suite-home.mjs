@@ -46,6 +46,61 @@ test("installation incomplète : pas de nouvelle soumission ni d’erreur privé
   assert.equal(ctx.installationWarning({pilotMissing:false}),"");
 });
 
+test("réparer demande un diagnostic, un plan et un accord à usage unique après fermeture", async () => {
+  const home = source("home.js");
+  const calls = [], dialogs = [];
+  const app = {id:"luma",name:"RustFlix",installed:true,live:{running:false}};
+  const ctx = {app,e:String,bytes:String,btn:(key,label)=>key + " " + label,
+    M:{open:true,close(){this.open=false;}},show:(title,body)=>dialogs.push([title,body]),
+    window:{addEventListener(){},suiteBatch:{repair(id,ticket){calls.push([id,ticket]);}}},
+    async call(action,{id}) {
+      calls.push(action);
+      if(action === "suite.diagnose") return {id, currentVersion:"1.2.3",registeredVersion:"1.2.3",
+        running:app.live.running,repairable:true,message:"Composant manquant"};
+      return {id,version:"1.2.3",state:"repair",size:4096,confirm:"ticket"};
+    }};
+  runInNewContext(home.slice(0,home.indexOf('by("modeAdvanced").insertAdjacentHTML')) + "\ncollection=[app];",ctx);
+  await ctx.homeAction("homeRepair","luma");
+  await ctx.homeAction("homeRepairPlan","luma");
+  assert.deepEqual(calls,[]);
+  app.live.running=true;
+  await ctx.homeAction("homeDiagnose","luma");
+  assert.doesNotMatch(dialogs.at(-1)[1],/Préparer la réparation/);
+  await ctx.homeAction("homeRepairPlan","luma");
+  app.live.running=false;
+  await ctx.homeAction("homeDiagnose","luma");
+  assert.match(dialogs.at(-1)[1],/Préparer la réparation/);
+  await ctx.homeAction("homeRepairPlan","luma");
+  assert.match(dialogs.at(-1)[1],/1.2.3.+4096/);
+  assert.deepEqual(calls,["suite.diagnose","suite.diagnose","suite.repairPlan"]);
+  await ctx.homeAction("homeRepair","luma");
+  ctx.M.open=true;
+  await ctx.homeAction("homeRepair","luma");
+  assert.deepEqual(calls.slice(3),[["luma","ticket"]]);
+});
+
+test("les choix des clients sont individuels et ne déclenchent ni transfert ni fermeture", async () => {
+  const home = source("home.js");
+  const calls = [];
+  const app = {id:"luma",name:"RustFlix",installed:true,canSetMode:true,updateMode:"manual"};
+  const other = {...app,id:"rustify",name:"RustIfy"};
+  const ctx = {app, other, e:String, window:{addEventListener(){}},
+    M:{open:true,close(){this.open=false;}},toast(){},
+    async call(action,args){calls.push([action,args.id,args.mode]);return args;}};
+  runInNewContext(home.slice(0,home.indexOf('by("modeAdvanced").insertAdjacentHTML')) +
+    "\ncollection=[app,other];",ctx);
+  assert.match(ctx.modeOptions(app), /À ma fermeture/);
+  await ctx.homeAction("homeMode","luma","defer");
+  assert.equal(app.updateMode,"defer");
+  assert.equal(other.updateMode,"manual");
+  ctx.M.open = true;
+  await ctx.homeAction("homeMode","luma","force");
+  app.locked = true;
+  await ctx.homeAction("homeMode","luma","auto");
+  assert.deepEqual(calls, [["suite.policy","luma","defer"]]);
+  assert.match(source("app.js"), /homeAction\(a, id, el\?\.dataset\?\.mode\)/);
+});
+
 test("seule la fiche de RustApps installé peut activer les mises à jour à la fermeture", async () => {
   const home = source("home.js");
   const saved = [];
@@ -261,7 +316,10 @@ test("l’application inclut le panneau avant l’accueil et réserve le lot à 
   assert.ok(html.indexOf("/*SUITE_JS*/") < html.indexOf("/*HOME_JS*/"));
   assert.match(source("app.js"),/mount\(by\("advancedBatch"\)\)/);
   assert.match(source("../src/main.rs"),/include_str!\("\.\.\/ui\/suite-updates.js"\)/);
-  assert.match(source("../src/lib.rs"),/"suite\.batch"\s*\|\s*"suite\.progress" if ui/);
+  const routes = source("../src/lib.rs").match(/"suite\.scan"[^=]*?if ui\s*=>\s*\{\s*suite_batch::dispatch/);
+  assert.ok(routes, "les opérations du lot sont réservées à la vue");
+  for (const op of ["batch","install","progress","control","retry"])
+    assert.ok(routes[0].includes('"suite.' + op + '"'), op);
 });
 
 test("arrêt explicite lié à la session, annulation et refus sans fermeture forcée", async () => {

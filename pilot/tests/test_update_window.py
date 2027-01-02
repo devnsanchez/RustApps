@@ -162,6 +162,11 @@ class UpdateWindowTests(unittest.TestCase):
         self.assertNotIn("relance", ui.offer(dict(self.plan, close_pid=0)).note)
 
     def test_only_real_transfers_have_a_percentage(self):
+        self.assertIn("quittez RustMeeter", ui.offer(dict(self.plan, app="rustmeeter", close_pid=0)).note)
+        for key in updater.ORIGINALS:
+            self.assertNotIn("WinGet", ui.offer(dict(self.plan, app=key)).note)
+        self.assertEqual(ui.step_view("Fin", "Redémarrez Windows", True).tone, "wait")
+        self.assertFalse(ui.step_view("Redémarrage requis", "").can_cancel)
         for n in (0, 3, 10):
             view = ui.step_view("Téléchargement", "", False, n, 10)
             self.assertEqual(view.progress, n * 10)

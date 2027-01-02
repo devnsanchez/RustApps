@@ -45,8 +45,43 @@ Assert-UpgradeRefusal { Assert-RustAppsSelfCopyResult 0 @() } 'Copie temporaire'
 Assert-UpgradeRefusal { Assert-RustAppsSelfCopyResult 0 @('OK','OK') } 'Copie temporaire'
 Assert-UpgradeRefusal { Assert-RustAppsSelfCopyResult 0 @('ok') } 'Copie temporaire'
 
-$reference = Get-RustAppsBaseline1239
-$baselines = @((Get-RustAppsBaseline1236), (Get-RustAppsBaseline1237), (Get-RustAppsBaseline1238), $reference)
+# Le plan du pilote porte le tag et le contrôle du fichier ne renvoie que le commit.
+foreach ($fixture in @(
+    @('rustmeeter','RustMeeter','1.2.1','1.2.2','RustMeeter-1.2.1-windows-x64-setup.exe','v1.2.2'),
+    @('dorion','RustCord','7.1.14','7.1.15','RustPilot-dorion-7.1.14-windows-x64-setup.exe',('a'*40))
+)) {
+    $id, $repo, $old, $next, $original, $commit = $fixture
+    $pinned = @{ repo=$repo; version=$old; asset=$original }
+    $asset = $original.Replace($old, $next)
+    $tag = if ($id -ceq 'rustmeeter') { "v$next" } else { "windows-$commit" }
+    $candidate = @{
+        app=$id; repo=$repo; asset=$asset; commit=$commit; version=$next; tag=$tag
+        url="https://github.com/devnsanchez/$repo/releases/download/$tag/$asset"
+        size=[long]42; sha256='b'*64
+    }
+    foreach ($withTag in $true, $false) {
+        if (!$withTag) { $candidate.Remove('tag') }
+        $identity = Get-RustAppsClientIdentity $id $pinned ([pscustomobject]$candidate)
+        if ($identity -cne "$id $repo $next $tag $asset 42 $('b'*64)") { throw 'Identité inattendue.' }
+    }
+    foreach ($key in 'app','repo','tag','url','commit','version','sha256','size','asset') {
+        $invalid = $candidate.Clone()
+        $invalid[$key] = 'incorrect'
+        Assert-UpgradeRefusal { Get-RustAppsClientIdentity $id $pinned ([pscustomobject]$invalid) } 'Identité de publication'
+    }
+    foreach ($value in [long]0, [long]-1, [long](1GB + 1)) {
+        $invalid = $candidate.Clone()
+        $invalid.size = $value
+        Assert-UpgradeRefusal { Get-RustAppsClientIdentity $id $pinned ([pscustomobject]$invalid) } 'Identité de publication'
+    }
+    $invalid = $candidate.Clone()
+    $invalid.asset += '.exe'
+    $invalid.url += '.exe'
+    Assert-UpgradeRefusal { Get-RustAppsClientIdentity $id $pinned ([pscustomobject]$invalid) } 'Identité de publication'
+}
+
+$reference = Get-RustAppsBaseline1240
+$baselines = @((Get-RustAppsBaseline1236), (Get-RustAppsBaseline1237), (Get-RustAppsBaseline1238), (Get-RustAppsBaseline1239), $reference)
 foreach ($baseline in $baselines) {
     if ($baseline.Files.Count -ne 7 -or $baseline.Revision -cnotmatch '\A[a-f0-9]{40}\z' -or
         $baseline.Sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or $baseline.Bytes -le 0) {

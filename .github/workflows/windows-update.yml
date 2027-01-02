@@ -50,12 +50,14 @@ jobs:
         run: |
           node --test tests/suite-updates.mjs tests/suite-home.mjs tests/suite-identity.mjs tests/desktop.mjs tests/package-plan.mjs
           if ($LASTEXITCODE) { throw 'Échec des tests de la bibliothèque' }
-          cargo test --release --locked --lib --target x86_64-pc-windows-msvc -- suite_identity::tests:: suite_batch::tests:: pilot::update_tests:: shelf::tests:: home::tests:: personal::tests:: launch::tests:: shortcuts::tests:: stop::tests:: inventory::tests:: inventory::suite::tests::
+          cargo test --release --locked --lib --target x86_64-pc-windows-msvc -- suite_identity::tests:: suite_batch::tests:: suite_history::tests:: suite_policy::tests:: pilot::update_tests:: shelf::tests:: home::tests:: personal::tests:: launch::tests:: shortcuts::tests:: stop::tests:: inventory::tests:: inventory::suite::tests::
           if ($LASTEXITCODE) { throw 'Échec des tests des mises à jour' }
           cargo test --release --locked --bin RustApps --target x86_64-pc-windows-msvc -- tests::webview_
           if ($LASTEXITCODE) { throw 'Échec de la vérification WebView2' }
       - name: Tester les refus de signature et la confiance Windows
         run: ./tools/Test-Signing.ps1
+      - name: Vérifier les autorisations signées et le registre MSI
+        run: ./tools/Test-Catalogue.ps1
       - name: Tester les contrôles de migration sans installation
         run: ./tools/Test-UpgradeChecks.ps1
       - name: Signaler une identité de signature absente

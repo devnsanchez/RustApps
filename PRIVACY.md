@@ -10,6 +10,8 @@ RustApps identifie les logiciels installés et leur état d’exécution. En mod
 
 Par défaut, `%LOCALAPPDATA%\RustApps` contient la base SQLite, les réglages, les versions, les chemins locaux, les dépôts associés, les notes de publication et les caches, dont celui de WebView2. Le journal conserve jusqu’à 500 actions avec date, résultat et détail. L’historique local des comparaisons peut contenir des chemins personnels. Les nouveaux exports de mesures ne recopient ni ces chemins, ni le nom des processus, ni les notes ou le scénario. Les anciens exports peuvent contenir ces informations. Régénérez-les et relisez-les avant tout partage.
 
+Depuis la 1.2.41, les préférences de mise à jour par application et l’historique des opérations sont enregistrés localement. Le pilote conserve les fichiers de suivi et les téléchargements de la sélection dans `%LOCALAPPDATA%\RustPilot\Updates\<application>`. Les fichiers `.part` peuvent contenir un installateur complet. Au prochain contrôle du cache du client, le pilote écarte les transferts de plus de 48 heures ou d’une autre empreinte. Les fichiers peuvent rester sur le disque jusque-là.
+
 ## Connexions et réglages
 
 Les services contactés peuvent voir votre adresse IP, l’agent HTTP et la ressource demandée, ce qui peut révéler le logiciel ou le dépôt suivi.

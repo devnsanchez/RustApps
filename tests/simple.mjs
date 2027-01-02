@@ -327,6 +327,15 @@ try {
       if(action==="home.check") return window.receive(n,null,{version:"2.0.0",comparison:"new",installable:args.id!=="dorion"&&args.id!=="sillage"});
       if(action==="suite.batch") Object.assign(result.find(a=>a.id==="luma"),
         {state:"downloading",total:4096,downloaded:1024,job:"123"});
+      if(action==="suite.progress") Object.assign(result.find(a=>a.id==="luma"),
+        {state:"done",currentVersion:"2.0.0",job:"123"});
+      if(action==="suite.prepare") {
+        for(const row of result) {
+          if(args.ids.includes(row.id)) Object.assign(row,{installReady:true,size:2048,currentVersion:null});
+          if(row.id==="luma") Object.assign(row,{state:"available",size:4096});
+        }
+        return window.receive(n,null,result);
+      }
       if(["suite.scan","suite.batch","suite.progress"].includes(action)) return window.receive(n,null,result);
       window.receive(n,"Action inattendue");
     }};
@@ -335,6 +344,20 @@ try {
   await batch.waitForFunction(()=>homeReady && !homeLoading);
   assert.equal(await batch.locator("#homeBatch [data-suite-op=all]").isVisible(),true);
   assert.equal(await batch.locator(".home-card").count(),ids.length);
+  assert.equal(await batch.locator("#homeChoose").isVisible(),true);
+  await batch.evaluate(async()=>{
+    await homeAction("homeChoose");
+    window.suiteBatch.pick("luma");
+    window.suiteBatch.pick("sillage");
+  });
+  assert.equal(await batch.locator('#homeBatch [aria-checked=true]').count(),2);
+  assert.equal(await batch.evaluate(()=>calls.includes("suite.batch")),false);
+  for (const width of [360,480,560,780,1160]) {
+    await batch.setViewportSize({width,height:640});
+    assert.deepEqual(await batch.evaluate(()=>[...document.querySelectorAll('#home,.home-checks,.sb-head,.sb-row,.sb-actions')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)),[],`Sélection à ${width}px`);
+  }
+  await batch.setViewportSize({width:560,height:420});
+  await batch.evaluate(()=>window.suiteBatch.refresh());
   await batch.evaluate(async () => {
     updateCards([{id:"luma",state:"error",message:"Connexion interrompue"}]);
     await homeAction("homeFilter","updates");
@@ -374,6 +397,7 @@ try {
   assert.equal(await batch.locator(control("luma","homeStart")).count(),0);
   assert.equal(await batch.evaluate(()=>by("home").scrollWidth<=by("home").clientWidth),true);
   await batch.waitForFunction(()=>window.calls.includes("suite.progress"));
+  await batch.waitForFunction(()=>window.suiteBatch.rows().some(r=>r.id==="luma" && r.state==="done" && r.job==="123"));
   assert.equal(await batch.locator("#homeBatch [data-suite-op=all]").isVisible(),false);
   await batch.evaluate(async()=>{window.noPilot=true;window.calls=[];await loadHome(true)});
   assert.equal(await batch.evaluate(()=>calls.filter(v=>v==="home.check").length),ids.length);

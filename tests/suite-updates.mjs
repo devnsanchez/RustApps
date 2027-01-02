@@ -83,6 +83,103 @@ function fixture(products = suite) {
   return { api: window.suiteBatch, host, calls, responses, scheduled, changes, D, tick, delay: () => delay, countIcons: () => icons };
 }
 
+test("un lot mixte est préparé sans installation et exige un choix par produit", async () => {
+  const { api, host, calls, responses } = fixture();
+  const panel = host();
+  const start = [{...available[0],size:123}, {id:"sillage",state:"missing"},
+    available[2], {id:"aurora",state:"missing",migration:true}];
+  const prepared = start.map(r => r.id === "sillage" ? {...r,commit:"b2",version:"2.0",size:456,installReady:true} : r);
+  responses.push(start, prepared, prepared);
+  await api.mount(panel, {compact:true});
+  await api.choose();
+  assert.deepEqual(calls.at(-1), ["suite.prepare",{ids:["sillage"]}]);
+  assert.match(panel.innerHTML,/Installer 2.0/);
+  api.pick("luma");
+  api.pick("sillage");
+  api.pick("aurora");
+  assert.match(panel.innerHTML,/2 applications/);
+  assert.match(panel.innerHTML,/579/);
+  await api.submitPicked();
+  await api.submitPicked();
+  assert.deepEqual(calls.slice(2), [["suite.batch",{items:[
+    {id:"luma",commit:"a1"},{id:"sillage",commit:"b2",install:true},
+  ]}]]);
+});
+
+test("un verrou apparu après le choix invalide la sélection entière", async () => {
+  const {api,host,calls,responses,D} = fixture();
+  responses.push(available);
+  const panel = host();
+  await api.mount(panel);
+  await api.choose();
+  api.pick("luma");
+  api.pick("rustapps");
+  D.locked.rustapps = true;
+  await api.submitPicked();
+  assert.equal(calls.length, 1);
+  assert.match(panel.innerHTML,/sélection a changé/);
+});
+
+test("débit mesuré et commandes limitées au transfert visible", async () => {
+  const { api, host, calls, responses } = fixture([suite[0]]);
+  const panel = host();
+  const job = { ...available[0], state: "downloading", job: "11", downloaded: 200, total: 500, speedBps: 10, etaSeconds: 30 };
+  const paused = { ...job, state: "paused" };
+  responses.push([available[0]], [job], [paused], [job], [{ ...job, limitKiB: 512 }], [{ ...job, state: "installing" }]);
+  await api.mount(panel, { compact: true });
+  api.control(null, "limit");
+  assert.match(panel.innerHTML, /512 Ko\/s/);
+  await api.updateAll();
+  assert.equal(calls.at(-1)[1].limitKiB, 512);
+  assert.match(panel.innerHTML, /10\/s · environ 30 s/);
+  await api.control("luma", "pause");
+  assert.match(panel.innerHTML, /Reprendre/);
+  assert.doesNotMatch(panel.innerHTML, /environ/);
+  await api.control("luma", "resume");
+  await api.control("luma", "limit");
+  await api.control("luma", "cancel");
+  await api.control("luma", "pause");
+  assert.deepEqual(calls.slice(2).map(([cmd, arg]) => [cmd, arg.job, arg.action]),
+    ["pause", "resume", "limit", "cancel"].map(action => ["suite.control", "11", action]));
+  assert.doesNotMatch(panel.innerHTML, /Annuler/);
+});
+
+test("réessayer uniquement les erreurs réseau confirmées", async () => {
+  const { api, host, calls, responses } = fixture();
+  const jobs = available.map((row, i) => ({...row, job: "11", state: ["error","done","unknown","error"][i], retryable: i !== 3 }));
+  responses.push(jobs, jobs);
+  await api.mount(host());
+  await api.retryNetwork();
+  assert.deepEqual(calls.at(-1), ["suite.retry", {items: [{id:"luma", commit:"a1", job:"11"}]}]);
+});
+
+test("redémarrage ou résultat incertain, un contrôle local ne rejoue jamais le MSI", async () => {
+  for (const state of ["reboot", "unknown"]) {
+    const { api, host, calls, responses } = fixture([suite[0]]);
+    const panel = host();
+    const job = { ...available[0], state, job: "11", activeVersion: "0.9" };
+    responses.push([job], [{ ...job, state: "done" }]);
+    await api.mount(panel, { compact: true });
+    assert.match(panel.innerHTML, /Actualiser le suivi/);
+    assert.match(panel.innerHTML, /Sur le disque 1.0 · En cours 0.9/);
+    await api.install("luma");
+    await api.updateAll();
+    await api.resume();
+    assert.deepEqual(calls, [["suite.scan", { refresh: false }], ["suite.progress", { refresh: true }]]);
+    assert.equal(api.rows()[0].state, "done");
+  }
+});
+
+test("un transfert parallèle ne force pas un diagnostic à chaque lecture", async () => {
+  const { api, host, calls, responses, tick } = fixture(suite.slice(0, 2));
+  const jobs = [{ id: "luma", state: "reboot", job: "11" }, { id: "sillage", state: "downloading", job: "22" }];
+  responses.push(jobs, jobs);
+  await api.mount(host());
+  await tick();
+  assert.deepEqual(calls.at(-1), ["suite.progress", {}]);
+  assert.equal(api.rows()[0].state, "reboot");
+});
+
 test("les trois dépôts renommés conservent leurs identifiants après actualisation", async () => {
   const products = [["luma", "RustFlix"], ["sillage", "RustChrome"], ["chroma", "RustCore Chroma"]];
   const { api, host, calls, responses } = fixture(products);

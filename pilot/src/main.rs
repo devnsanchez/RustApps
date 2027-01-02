@@ -374,6 +374,16 @@ fn cli(args: &[String]) -> Reply {
         [a, b] if a == "update" => updates::launch(b, false),
         [a, b, mode] if a == "update" && mode == "--original" => updates::original(b),
         [a, b, mode] if a == "update" && mode == "--check" => updates::launch(b, true),
+        [a, b, mode] if a == "update" && mode == "--diagnose" => {
+            updates::diagnose(b, json!({"app": b}))
+        }
+        [a, b, mode] if a == "update" && mode == "--repair-plan" => updates::repair_plan(b),
+        [a, b, mode, input] if a == "update" && mode == "--diagnose" && input == "-" => {
+            updates::diagnose(b, parse(&Value::Null, &args[3..])?)
+        }
+        [a, b, mode, input] if a == "update" && mode == "--control" && input == "-" => {
+            updates::control(b, parse(&Value::Null, &args[3..])?)
+        }
         [a, b, mode] if a == "update" && mode == "--install-closed" => updates::install_closed(b),
         #[cfg(not(feature = "embedded"))]
         [a, b, mode, msi, sha]

@@ -37,7 +37,9 @@ body.simple #rail, body.simple #workspace, body:not(.simple) #home { display:non
 #workspace #sync { white-space:nowrap; min-width:0; overflow:hidden; text-overflow:ellipsis }
 #workspace #query { min-width:0 }
 .collection { padding-top:clamp(24px,4vh,44px); padding-bottom:30px }
-.home-title { gap:10px; justify-content:space-between }
+.home-title { gap:10px; justify-content:space-between; flex-wrap:wrap }
+.home-checks { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+.home-checks #homeChoose { min-height:36px; border-color:var(--stroke) }
 .home-title h1 {
   margin:0;
   font:600 24px/30px "Segoe UI Variable Display","Segoe UI",sans-serif;
@@ -280,3 +282,16 @@ body.simple #rail, body.simple #workspace, body:not(.simple) #home { display:non
 @media (prefers-reduced-motion: reduce) {
   .home-card { transition:none }
 }
+.home-modes {
+  margin: 0;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: 10px;
+}
+.home-modes legend { padding-inline: 5px; font-weight: 600 }
+.home-versions { display:grid; grid-template-columns:auto 1fr; gap:8px 18px; margin-block:8px }
+.home-versions dt { color:var(--sub) }
+.home-versions dd { margin:0; font-variant-numeric:tabular-nums }
+.home-modes button { margin: 2px 0 6px }
+.home-modes button[aria-pressed="true"] { color: var(--accent); background: var(--accent-bg); border-color: currentColor }

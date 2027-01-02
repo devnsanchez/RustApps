@@ -160,10 +160,11 @@ class ChromaBundleTests(unittest.TestCase):
         plan = dict(self.plan, running=True, close_pid=42, before="a" * 64, disk_version="1.0.3")
         cancel = Mock()
         cancel.is_set.return_value = cancel.wait.return_value = False
-        self.run.side_effect = ["OK", IDENTITY, "OK", ""]
+        self.run.side_effect = ["f" * 64, "OK", IDENTITY, "OK", ""]
         folder = Path("simulated")
         states = [{"running": True, "pid": 42}, {"running": False}, {"running": False}]
         with patch.object(u, "download"), patch.object(u, "locked_installer") as locked, \
+             patch.object(u, "occupied", return_value=False), patch.object(u, "check_space"), \
              patch.object(u, "status", side_effect=states), patch.object(u, "request_exit") as close, \
              patch.object(u, "reopen") as reopen, patch.object(u, "registration", side_effect=["1.0.3", VERSION]), \
              patch.object(u, "disk_version", side_effect=["1.0.3", VERSION + ".0"]), patch.object(u, "plain"), \

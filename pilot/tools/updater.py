@@ -64,6 +64,8 @@ APPS = {
 }
 
 VERSION_TAGS = {"rustmeeter", "rustify", "rustrecord"}
+REPAIR_MSI = frozenset({"luma", "rustsynapse", "aurora", "rustrecord", "rustify"})
+MPV_HASH = "94fb87247732c59915cd59808bc582e843a71c22214b7b6c1e5563aa8149cef4"
 
 # Un dossier de compilation n’est jamais la destination de Windows Installer.
 MSI = {
@@ -143,7 +145,7 @@ def rustify_msi():
 RUSTIFY_UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\RustIfy"
 
 
-def rustify_registration(program):
+def rustify_registration(program, *, inspect_missing=False):
     import winreg
     app = APPS["rustify"]
     msi = rustify_msi().installed_version(MSI["rustify"])
@@ -161,8 +163,9 @@ def rustify_registration(program):
     if msi:
         marker = program.parent / "spotifast-installer.txt"
         plain(marker)
-        require(program.parent == app.target and program.is_file() and marker.is_file()
-                and marker.stat().st_size < 128 and marker.read_bytes().strip() == b"spotifast-installer-v1",
+        require(program.parent == app.target and (program.is_file() or inspect_missing) and
+                ((inspect_missing and not marker.exists()) or (marker.is_file() and
+                 marker.stat().st_size < 128 and marker.read_bytes().strip() == b"spotifast-installer-v1")),
                 "Emplacement du MSI RustIfy non confirmé.")
     else:
         require(not program.exists(), "Installation RustIfy non enregistrée.")
@@ -232,6 +235,10 @@ def obsolete_setup(key, name):
     return key == "sillage" and re.fullmatch(r"Sillage-Setup-\d+\.\d+\.\d+-x64\.exe", name)
 
 
+class InstallationUncertain(RuntimeError):
+    """L'installateur a démarré, mais son résultat n'est pas encore connu."""
+
+
 class InstallerError(RuntimeError):
     """Diagnostic partageable. La sortie de l'installateur reste privée."""
 
@@ -288,7 +295,7 @@ def run(*args, cwd=LOCAL if FROZEN else ROOT, timeout=90, env=None, installer=No
         raise
     except subprocess.TimeoutExpired:
         if installer:
-            raise RuntimeError("Délai d’installation dépassé. Vérifiez la version avant de réessayer.") from None
+            raise InstallationUncertain("Délai d’installation dépassé. Vérifiez la version avant de réessayer.") from None
         raise
     if proc.returncode:
         if installer:
@@ -392,12 +399,16 @@ def disk_version(key):
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\RustApps\Installer") as handle:
             local = winreg.QueryValueEx(handle, "Version")[0]
     else:
-        # Le chemin reste une donnée, même si le nom du dossier contient une apostrophe.
-        local = run(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe",
-                    "-NoProfile", "-NonInteractive", "-Command",
-                    "(Get-Item -LiteralPath $env:RUSTPILOT_UPDATE_FILE).VersionInfo.ProductVersion",
-                    env={"RUSTPILOT_UPDATE_FILE": str(program_path(key))})
+        local = product_version(program_path(key))
     return local or None
+
+
+def product_version(program):
+    # Le chemin reste une donnée, même si le nom du dossier contient une apostrophe.
+    return run(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe",
+               "-NoProfile", "-NonInteractive", "-Command",
+               "(Get-Item -LiteralPath $env:RUSTPILOT_UPDATE_FILE).VersionInfo.ProductVersion",
+               env={"RUSTPILOT_UPDATE_FILE": str(program)}) or None
 
 
 def rustify_version(program):
@@ -765,60 +776,163 @@ def transient_transfer(error):
     return isinstance(error, (TimeoutError, ConnectionError, socket.gaierror, http.client.IncompleteRead))
 
 
+class TransferInterrupted(RuntimeError):
+    """Seul un transfert interrompu est éligible à une reprise réseau."""
+
+
+TRANSFER_TTL = 48 * 3600
+
+
+def transfer_path(plan):
+    require(plan["app"] in APPS and re.fullmatch(r"[a-f0-9]{64}", plan["sha256"]),
+            "Référence de transfert invalide.")
+    return CACHE / plan["app"] / (plan["sha256"] + ".part")
+
+
+def cached_size(plan):
+    """Une seule entrée par produit. Appeler avec le verrou de mise à jour du produit."""
+    path = transfer_path(plan)
+    plain(path)
+    remaining = 0
+    for candidate in path.parent.glob("*.part"):
+        if not re.fullmatch(r"[a-f0-9]{64}\.part", candidate.name):
+            continue
+        plain(candidate)
+        info = candidate.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "Lien de cache refusé.")
+        if (candidate == path and 0 <= time.time() - info.st_mtime <= TRANSFER_TTL and
+                0 < info.st_size <= plan["size"] <= MAX_PACKAGE):
+            remaining = info.st_size
+        else:
+            candidate.unlink()
+    return remaining
+
+
+@contextlib.contextmanager
+def locked_transfer(path):
+    """Ouvrir sans suivre le dernier lien et sans aucun partage pendant l'écriture."""
+    import ctypes as c
+    import msvcrt
+    plain(path)
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = [c.c_wchar_p, c.c_uint32, c.c_uint32, c.c_void_p, c.c_uint32, c.c_uint32, c.c_void_p]
+    create.restype = c.c_void_p
+    # GENERIC_READ|WRITE, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT.
+    handle = create(str(path), 0xC0000000, 0, None, 4, 0x00200000, None)
+    if handle == c.c_void_p(-1).value:
+        raise c.WinError(c.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY)
+    except Exception:
+        kernel.CloseHandle(c.c_void_p(handle))
+        raise
+    with os.fdopen(fd, "r+b") as file:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and
+                not info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT, "Lien de cache refusé.")
+        plain(path)
+        yield file
+
+
 def download(plan, path, cancel, report):
-    """Reprendre uniquement le transfert du même paquet dans le fichier privé du lot."""
+    if not isinstance(cancel, BatchControl):
+        with path.open("xb") as file:
+            receive(plan, file, cancel, report)
+        return
+    cached = transfer_path(plan)
+    cancel.transfer_started = True
+    keep = False
+    try:
+        with locked_transfer(cached) as file:
+            cancel.transferring = True
+            receive(plan, file, cancel, report)
+            cancel.transferring = False
+            cancel.checkpoint(force=True)
+            # L'installateur conserve son nom canonique et ses contrôles sous verrou.
+            file.seek(0)
+            with path.open("xb") as target:
+                shutil.copyfileobj(file, target, 1024 * 1024)
+            keep = True
+    except TransferInterrupted:
+        keep = True
+        raise
+    finally:
+        cancel.transferring = False
+        if not keep:
+            with contextlib.suppress(OSError, RuntimeError):
+                plain(cached)
+                cached.unlink(missing_ok=True)
+
+
+def receive(plan, file, cancel, report):
     size = plan["size"]
     total, previous = 0, -1
     checksum = hashlib.sha256()
-    with path.open("xb") as file:
-        for attempt in range(3):
-            if cancel.is_set():
+    control = cancel if isinstance(cancel, BatchControl) else None
+    if control:
+        while chunk := file.read(1024 * 1024):
+            control.checkpoint()
+            total += len(chunk)
+            require(total <= size, "Taille du cache incorrecte.")
+            checksum.update(chunk)
+        if total:
+            plan["close_pid"] = 0  # Une reprise n’emporte aucune permission de fermeture.
+            report("Téléchargement", "Reprise du fichier local…", False, total, size)
+            if total == size:
+                require(checksum.hexdigest() == plan["sha256"], "Empreinte SHA-256 incorrecte. Cache écarté.")
                 return
-            try:
-                options = {"offset": total} if total else {}
-                with request(plan["url"], 45, **options) as response:
-                    status_code = getattr(response, "status", 200)
-                    if status_code == 206:
-                        require(total and response.headers.get_all("Content-Range") == [f"bytes {total}-{size-1}/{size}"],
-                                "Reprise du téléchargement incohérente. Installation annulée.")
-                    else:
-                        require(status_code == 200, "Réponse de téléchargement inattendue.")
-                        if total:
-                            # Le serveur peut ignorer Range et renvoyer le fichier entier.
-                            file.seek(0)
-                            file.truncate()
-                            total, previous = 0, -1
-                            checksum = hashlib.sha256()
-                    while not cancel.is_set():
-                        chunk = response.read(256 * 1024)
-                        if not chunk:
-                            break
-                        total += len(chunk)
-                        require(total <= size, "Taille du téléchargement dépassée.")
-                        checksum.update(chunk)
-                        file.write(chunk)
-                        percent = total * 100 // size
-                        if percent != previous:
-                            message = f"{percent} %  ·  {total / 1048576:.1f} sur {size / 1048576:.1f} Mo"
-                            if plan.get("native"):
-                                report("Téléchargement", message, False, total, size)
-                            else:
-                                report("Téléchargement", message)
-                            previous = percent
-                    if cancel.is_set():
-                        return
-                    if total == size:
-                        require(checksum.hexdigest() == plan["sha256"],
-                                "Empreinte SHA-256 incorrecte. Installation annulée.")
-                        return
-            except (OSError, http.client.IncompleteRead) as error:
-                if not transient_transfer(error) or total == size:
-                    raise
-            if attempt == 2:
-                raise RuntimeError("Téléchargement interrompu. Vérifiez la connexion puis réessayez.")
-            report("Téléchargement", f"Connexion interrompue. Nouvelle tentative {attempt + 2} sur 3…")
-            if cancel.wait(1 + 2 * attempt):
-                return
+        control.reset_meter()
+    for attempt in range(3):
+        if cancel.is_set():
+            return
+        try:
+            options = {"offset": total} if total else {}
+            with request(plan["url"], 45, **options) as response:
+                status_code = getattr(response, "status", 200)
+                if status_code == 206:
+                    require(total and response.headers.get_all("Content-Range") == [f"bytes {total}-{size-1}/{size}"],
+                            "Reprise du téléchargement incohérente. Installation annulée.")
+                else:
+                    require(status_code == 200, "Réponse de téléchargement inattendue.")
+                    if total:
+                        # Le serveur peut ignorer Range et renvoyer le fichier entier.
+                        file.seek(0)
+                        file.truncate()
+                        total, previous = 0, -1
+                        checksum = hashlib.sha256()
+                while not cancel.is_set():
+                    chunk = response.read(control.chunk_size() if control else 256 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    require(total <= size, "Taille du téléchargement dépassée.")
+                    checksum.update(chunk)
+                    file.write(chunk)
+                    if control:
+                        control.account(len(chunk), size - total)
+                    percent = total * 100 // size
+                    if percent != previous or control:
+                        message = f"{percent} %  ·  {total / 1048576:.1f} sur {size / 1048576:.1f} Mo"
+                        if plan.get("native"):
+                            report("Téléchargement", message, False, total, size)
+                        else:
+                            report("Téléchargement", message)
+                        previous = percent
+                if cancel.is_set():
+                    return
+                if total == size:
+                    require(checksum.hexdigest() == plan["sha256"],
+                            "Empreinte SHA-256 incorrecte. Installation annulée.")
+                    return
+        except (OSError, http.client.IncompleteRead) as error:
+            if not transient_transfer(error) or total == size:
+                raise
+        if attempt == 2:
+            raise TransferInterrupted("Téléchargement interrompu. Vérifiez la connexion puis réessayez.")
+        report("Téléchargement", f"Connexion interrompue. Nouvelle tentative {attempt + 2} sur 3…")
+        if cancel.wait(1 + 2 * attempt):
+            return
 
 
 def package_files(key, version):
@@ -990,6 +1104,11 @@ def remember(plan, *, expected=None):
             "Programme modifié après le contrôle. Réouverture annulée.")
     receipt = dict(commit=plan["commit"], version=plan["version"], sha256=sha,
                    published=plan["published"], asset_sha256=plan["sha256"], startup_hook=True)
+    if "job" in plan:
+        receipt["job"] = plan["job"]
+        program = program_path(key)
+        receipt["components"] = {name: digest(file) for name, file in
+                                 components(key, program, plan["version"]).items() if file != program}
     if plan.get("source") == "local-msi":
         receipt.update(source="local-msi", commit=None, published="")
     save(CACHE / key / "installed.json", receipt)
@@ -1260,9 +1379,16 @@ def batch_request(key, raw):
 
     require(len(raw) <= 1024, "Demande de mise à jour trop longue.")
     data = json.loads(raw, object_pairs_hook=fields)
-    require(isinstance(data, dict) and set(data) - {"close_pid"} == {
+    require(isinstance(data, dict) and set(data) - {"close_pid", "limit_kib", "repair", "repair_snapshot"} == {
         "app", "job", "before", "commit", "sha256", "setup_sha256"
     } and all(type(value) is str for value in data.values()), "Champs du lot invalides.")
+    if "repair" in data or "repair_snapshot" in data:
+        require(key in REPAIR_MSI and data.get("repair") == "1" and data.get("close_pid") == "0"
+                and re.fullmatch(r"[a-f0-9]{64}", data.get("repair_snapshot", "")),
+                "Confirmation de réparation incomplète.")
+    if "limit_kib" in data:
+        require(re.fullmatch(r"0|[1-9][0-9]{0,6}", data["limit_kib"]) and int(data["limit_kib"]) <= 1048576,
+                "Débit de téléchargement invalide.")
     if "close_pid" in data:
         require(re.fullmatch(r"0|[1-9][0-9]{0,9}", data["close_pid"])
                 and int(data["close_pid"]) <= 0xffffffff, "Identifiant de processus invalide.")
@@ -1283,7 +1409,14 @@ def batch_request(key, raw):
 def confirmed_batch(intent):
     # L'appelant détient les verrous d'installation. Le manifeste local et
     # la publication sont relus ici, aucun chemin ni URL ne vient du client.
-    plan = fetch(intent["app"], owns_install_lock=True)
+    if intent.get("repair") == "1":
+        plan = repair_plan(intent["app"], owns_install_lock=True)
+        require(plan["repair_snapshot"] == intent["repair_snapshot"] and intent.get("close_pid") == "0",
+                "L’installation a changé depuis le diagnostic. Refaites le contrôle.")
+        if plan["before"] == "0" * 64:
+            plan["before"] = None
+    else:
+        plan = fetch(intent["app"], owns_install_lock=True)
     require((plan["before"] or "0" * 64) == intent["before"], "L’installation a changé. Relancez la recherche.")
     if os.environ.get("RUSTPILOT_CLOSED_ONLY") == "1":
         require(not plan.get("running"), "Session ouverte. Installation non démarrée.")
@@ -1293,8 +1426,9 @@ def confirmed_batch(intent):
             "La publication a changé. Relancez la recherche.")
     # Une bibliothèque récente peut restreindre le PID vu pendant le contrôle.
     # Elle ne peut jamais substituer une autre cible à celle du pilote.
-    if "close_pid" in intent and plan.get("close_pid") != int(intent["close_pid"]):
+    if "close_pid" in intent and (intent["close_pid"] == "0" or plan.get("close_pid") != int(intent["close_pid"])):
         plan["close_pid"] = 0
+    plan["job"] = intent["job"]
     return plan
 
 
@@ -1437,7 +1571,7 @@ def waiting_note(key, info, eligible, requested, delayed=False):
     if key == "sillage":
         return "Enregistrez votre travail puis quittez le navigateur."
     if not eligible:
-        return "Quittez l’application pour poursuivre l’installation."
+        return "L’installation reprendra lorsque vous quitterez l’application."
     if delayed:
         return "Fermeture en attente. Enregistrez votre travail ou quittez l’application."
     if requested:
@@ -1490,6 +1624,8 @@ def wait_for_exit(plan, report, cancel, batch):
             note = waiting_note(key, info, eligible, requested and eligible,
                                 delayed=sent_at is not None and now - sent_at >= 30)
             if note != previous or (batch and now >= heartbeat):
+                if isinstance(cancel, BatchControl):
+                    cancel.natural_wait = not pid and not requested
                 report("Installation à la fermeture", note)
                 previous = note
                 heartbeat = now + 20
@@ -1680,7 +1816,8 @@ def verify_catalogue(plan, path, tools):
     require(result == "OK", "Autorisation de publication non confirmée.")
 
 
-def verify_official_installer(plan, path):
+def require_unsigned_offer(plan, path):
+    """Vérifiable avec les seules métadonnées. Le fichier sera contrôlé à nouveau sous verrou."""
     key = plan["app"]
     package = OFFICIAL_CHROMA_BUNDLE if chroma_bundle(key, path.name) else OFFICIAL_INSTALLERS.get(key)
     require(FROZEN and package, "Paquet non signé hors de la liste des publications officielles autorisées.")
@@ -1706,26 +1843,18 @@ def verify_official_installer(plan, path):
         except (AttributeError, OSError, RuntimeError, subprocess.SubprocessError):
             raise RuntimeError(message) from None
         package = OfficialInstaller(plan["repo"], plan["tag"], version, path.name, plan["size"], plan["sha256"])
+    return package
+
+
+def verify_official_installer(plan, path):
+    package = require_unsigned_offer(plan, path)
     # native_update conserve son verrou de la validation jusqu'à la fin de
     # l’installation. Revérifier les octets épinglés à chaque tentative MSI.
     with locked_installer(path, package.sha256):
         require(path.stat().st_size == package.size, "Taille de l’installateur officiel incorrecte.")
 
 
-def verify_suite_publisher(plan, path):
-    key = plan["app"]
-    if key == "rustapps":
-        return  # scan_rustapps contrôle sa propre chaîne et ses fichiers extraits.
-    version = plan["version"]
-    require(key in SUITE_SIGNED_FROM and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version),
-            "Produit ou version inconnus.")
-    check_installer_release(key, version, plan.get("sha256"))
-    bundle = chroma_bundle(key, path.name)
-    # Uniquement pour la maintenance des anciennes installations de développement.
-    if (not bundle and not FROZEN and tuple(map(int, version.split("."))) < SUITE_SIGNED_FROM[key]
-            and (key not in OFFICIAL_INSTALLERS or version != OFFICIAL_INSTALLERS[key].version)):
-        return
-    check = r"""
+PUBLISHER_CHECK = r"""
 $ErrorActionPreference = 'Stop'
 function Get-Publisher([string]$Path) {
     $s = Get-AuthenticodeSignature -LiteralPath $Path
@@ -1741,6 +1870,22 @@ function Get-Publisher([string]$Path) {
     finally { $h.Dispose() }
 }
 """
+
+
+def verify_suite_publisher(plan, path):
+    key = plan["app"]
+    if key == "rustapps":
+        return  # scan_rustapps contrôle sa propre chaîne et ses fichiers extraits.
+    version = plan["version"]
+    require(key in SUITE_SIGNED_FROM and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version),
+            "Produit ou version inconnus.")
+    check_installer_release(key, version, plan.get("sha256"))
+    bundle = chroma_bundle(key, path.name)
+    # Uniquement pour la maintenance des anciennes installations de développement.
+    if (not bundle and not FROZEN and tuple(map(int, version.split("."))) < SUITE_SIGNED_FROM[key]
+            and (key not in OFFICIAL_INSTALLERS or version != OFFICIAL_INSTALLERS[key].version)):
+        return
+    check = PUBLISHER_CHECK
     if FROZEN:
         check += "$pin = Get-Publisher $env:RP_WORKER\n"
         reference = {"RP_WORKER": sys.executable}
@@ -1766,6 +1911,81 @@ if ($pin -ceq 'NotSigned') { 'NotSigned' } else { 'OK' }
     require(result == "OK", "Installation suspendue. Signature Authenticode, horodatage "
             "ou éditeur différent de celui de RustApps.")
     return "Valid"
+
+
+def check_offer_permission(plan, path):
+    """Un refus préalable évite le transfert. Il ne remplace jamais le contrôle des octets."""
+    if not FROZEN:
+        return
+    key = plan["app"]
+    check_installer_release(key, plan["version"], plan["sha256"])
+    if key == "rustapps":
+        require(trusted_self_worker(), "Copie de l’assistant RustApps non reconnue.")
+    try:
+        channel = run(system_powershell(), "-NoProfile", "-NonInteractive", "-Command",
+                      PUBLISHER_CHECK + "Get-Publisher $env:RP_WORKER\n",
+                      env={"RP_WORKER": sys.executable}, timeout=35)
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        channel = ""
+    if re.fullmatch(r"[a-f0-9]{64}", channel):
+        return  # Authenticode : le même éditeur devra signer le fichier téléchargé.
+    require(channel == "NotSigned", "Signature Authenticode de l’assistant non confirmée.")
+    if key != "rustapps":
+        require_unsigned_offer(plan, path)
+        return
+    try:
+        verify_catalogue(plan, path, Path(sys._MEIPASS))
+        url = "https://raw.githubusercontent.com/devnsanchez/RustApps/main/docs/rustapps-msi-v1.txt"
+        with request(url, accept="text/plain") as response:
+            expected = " ".join(str(plan[k]) for k in ("version", "tag", "size", "sha256")).encode("ascii")
+            require(response.status == 200 and response.geturl() == url and
+                    response.read(257) in (expected, expected + b"\n", expected + b"\r\n"),
+                    "Référence du MSI absente.")
+    except (AttributeError, OSError, RuntimeError, http.client.HTTPException, subprocess.SubprocessError):
+        raise RuntimeError("RustApps est publié. Autorisation signée ou registre MSI indisponible. "
+                           "Vérifiez votre connexion puis réessayez plus tard.") from None
+
+
+def check_space(key, folder, size, remaining=None):
+    """Provision par volume : transfert restant, préparation et cible décompressée estimée."""
+    needs = {}
+    for location, count in ((folder, size if remaining is None else remaining),
+                            (Path(tempfile.gettempdir()), size), (APPS[key].target, 2 * size)):
+        base = next((p for p in (location, *location.parents) if p.is_dir()), None)
+        require(base is not None, "Impossible de déterminer l’espace disponible.")
+        volume = base.stat().st_dev
+        needs[volume] = (base, count + needs.get(volume, (None, 0))[1])
+    for base, needed in needs.values():
+        free = shutil.disk_usage(base).free
+        require(free >= needed, f"Espace insuffisant pour {APPS[key].title}. "
+                f"Prévoyez {(needed + 1048575) // 1048576} Mo sur ce disque, {free // 1048576} Mo libres.")
+
+
+def occupied(files):
+    """Sonde Restart Manager sans aucune demande de fermeture, de redémarrage ou de focus."""
+    import ctypes as c
+    from ctypes import wintypes as w
+    names = [str(file) for file in files if file.is_file()]
+    if not names:
+        return False
+    try:
+        rm = c.WinDLL("rstrtmgr.dll", winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+        handle, session = w.DWORD(), c.create_unicode_buffer(33)
+        if rm.RmStartSession(c.byref(handle), 0, session):
+            return None
+        try:
+            resources = (w.LPCWSTR * len(names))(*names)
+            if rm.RmRegisterResources(handle, len(names), resources, 0, None, 0, None):
+                return None
+            needed, count, reason = w.UINT(), w.UINT(), w.DWORD()
+            status_code = rm.RmGetList(handle, c.byref(needed), c.byref(count), None, c.byref(reason))
+            if status_code in (0, 234):  # ERROR_MORE_DATA indique des utilisateurs du fichier.
+                return needed.value > 0
+        finally:
+            rm.RmEndSession(handle)
+    except (AttributeError, OSError):
+        pass
+    return None
 
 
 def validate_installer(plan, path):
@@ -1878,6 +2098,186 @@ def update_local_rustify(plan, path, program):
             raise
 
 
+def components(key, program, version):
+    """Noms de composants fixés localement. Un reçu ne fournit jamais de chemin."""
+    root = program.parent
+    result = {"program": program}
+    if key == "rustapps":
+        for name in rustify_msi().rustapps_files(version).values():
+            if name != APPS[key].exe:
+                result[name] = rustapps_component(root, name)
+    if key == "aurora":
+        helper = ("ruststeam-html-helper.exe" if tuple(map(int, version.split("."))) >= (1, 0, 2)
+                  else "aurora-html-helper.exe")
+        result["helper"] = root / helper
+    required = {
+        "aurora": ("SDL3.dll", "steamclient.dll", "steamclient32.dll", "steamhost.exe"),
+        "luma": ("moteur/libmpv-2.dll",),
+        "rustrecord": ("Notices.txt", "README.md", "rustpilot.json"),
+        "rustify": ("projectM-4.dll", "spotifast-installer.txt") if root == APPS[key].target else ("projectM-4.dll",),
+        "sillage": ("extension/manifest.json", "engine/Chrome-bin/RustChrome.exe"),
+        "chroma": ("chroma-cli.exe",),
+        "dorion": ("Uninstall.exe",),
+    }
+    for name in required.get(key, ()):
+        result[name] = root / name
+    return result
+
+
+def local_health(key, program, before, registered, disk, installed):
+    valid = isinstance(registered, str) and re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", registered)
+    files = components(key, program, registered) if valid else {"program": program}
+    refs = {}
+    if valid and installed.get("version") == registered:
+        refs = {**installed.get("components", {}), "program": installed.get("sha256")}
+    if key == "luma":
+        refs["moteur/libmpv-2.dll"] = MPV_HASH
+    hashes = {"program": before}
+    missing, changed = [], []
+    for name, file in files.items():
+        if name != "program":
+            hashes[name] = digest(file)
+        if hashes[name] is None:
+            missing.append(name)
+        elif not file.stat().st_size or (refs.get(name) and hashes[name] != refs[name]):
+            changed.append(name)
+    if key == "sillage" and hashes.get("extension/manifest.json"):
+        manifest = files["extension/manifest.json"]
+        if manifest.stat().st_size > 1024 * 1024:
+            changed.append("manifest")
+        else:
+            try:
+                doc = json.loads(manifest.read_text("utf-8-sig"))
+                if not isinstance(doc, dict) or doc.get("name") != APPS[key].title or doc.get("version_name") != registered:
+                    changed.append("manifest")
+            except ValueError:
+                changed.append("manifest")
+    invalid_version = not valid or (before is not None and disk not in (registered, registered + ".0"))
+    snapshot = hashlib.sha256(json.dumps([key, registered, disk, hashes], sort_keys=True).encode()).hexdigest()
+    return dict(missing=missing, changed=changed, invalid_version=invalid_version, snapshot=snapshot,
+                files=list(files.values()), hashes=hashes, references=refs)
+
+
+def repair_registration(key, program):
+    if key == "rustify":
+        return rustify_registration(program, inspect_missing=True)
+    return registration(key)
+
+
+def repair_guard(key, msi=None):
+    """Suspendre toute réparation si la protection ou l'historique ne sont pas lisibles."""
+    script = r"""
+$ErrorActionPreference='Stop'
+$ns = 'root/Microsoft/Windows/Defender'
+$state = Get-CimInstance -Namespace $ns -ClassName MSFT_MpComputerStatus
+if (!$state.AMServiceEnabled -or !$state.AntivirusEnabled -or !$state.RealTimeProtectionEnabled -or
+    $state.AMRunningMode -ne 'Normal' -or $state.DefenderSignaturesOutOfDate -ne $false -or
+    !$state.AntivirusSignatureVersion -or !$state.AMEngineVersion) { throw 'Protection' }
+$prefs = Get-CimInstance -Namespace $ns -ClassName MSFT_MpPreference -Property ThreatIDDefaultAction_Actions
+if (!$prefs) { throw 'Protection' }
+foreach ($action in $prefs.ThreatIDDefaultAction_Actions) {
+    if ($null -ne $action -and $action -notin 1,2,3,10) { throw 'Protection' }
+}
+$detections = Get-CimInstance -Namespace $ns -ClassName MSFT_MpThreatDetection -Property Resources
+foreach ($d in $detections) {
+    foreach ($r in $d.Resources) {
+        foreach ($needle in @($env:RP_TARGET,$env:RP_CACHE,$env:RP_PACKAGE)) {
+            if ($r -and $needle -and $r.IndexOf($needle,[StringComparison]::OrdinalIgnoreCase) -ge 0) { throw 'Alerte' }
+        }
+    }
+}
+'OK'
+"""
+    try:
+        result = run(system_powershell(), "-NoProfile", "-NonInteractive", "-Command", script,
+                     env={"RP_TARGET": str(APPS[key].target) + "\\", "RP_CACHE": str(CACHE / key) + "\\",
+                          "RP_PACKAGE": msi.name if msi else ""}, timeout=35)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        result = None
+    require(result == "OK", "Réparation suspendue. Vérifiez la protection et l’historique de Microsoft Defender.")
+
+
+def repair_local(key):
+    require(FROZEN and key in REPAIR_MSI and Path(sys.executable) == installed_suite_worker(),
+            "Réparation indisponible pour cette installation.")
+    require(not pending_boot(read_receipt(key, "batch.json")), "Redémarrage de Windows requis avant la réparation.")
+    program = program_path(key)
+    require(program == APPS[key].target / APPS[key].exe, "Ancienne installation non prise en charge.")
+    require(not status(key)["running"], "Quittez l’application avant de la réparer.")
+    before = digest(program)
+    disk = disk_version(key) if before else None
+    version = repair_registration(key, program)
+    installed = read_receipt(key, "installed.json")
+    health = local_health(key, program, before, version, disk, installed)
+    require(not health["invalid_version"] and version == rustify_msi().installed_version(MSI[key]),
+            "Installation Windows non confirmée. Aucune réparation.")
+    require(health["missing"] and not health["changed"], "Aucun fichier manquant réparable en toute sécurité.")
+    require(occupied(health["files"]) is False, "Un fichier est occupé ou son état est inconnu.")
+    require(all(not f.exists() or f.stat().st_nlink == 1 for f in health["files"]), "Lien de fichier refusé.")
+    return dict(registered_version=version, before=before or "0" * 64, disk_version=disk,
+                repair_snapshot=health["snapshot"])
+
+
+def repair_plan(key, *, owns_install_lock=False):
+    require(key in REPAIR_MSI and (owns_install_lock or not worker_running(key)), "Réparation indisponible.")
+    state = repair_local(key)
+    offer = release(key, latest(key, record_limit=False))
+    require(offer and offer["native"] and offer["asset"].endswith(".msi")
+            and offer["version"] == state["registered_version"],
+            "Seul le MSI officiel de la version déjà enregistrée est admis pour la réparation.")
+    plan = dict(app=key, repo=APPS[key].repo, pending=False, running=False, close_pid=0, batch_protocol=1,
+                repair=True, install=False, migration=False, current=False, **state, **offer)
+    path = Path(offer["asset"])
+    check_offer_permission(plan, path)
+    repair_guard(key, path)
+    return plan
+
+
+def same_msi_product(key, path):
+    """Même version et même UpgradeCode ne suffisent pas à identifier le produit installé."""
+    script = r"""
+$ErrorActionPreference='Stop'
+$wi = New-Object -ComObject WindowsInstaller.Installer
+$db = $wi.OpenDatabase($env:RP_INSTALLER, 0)
+$q = $db.OpenView("SELECT Value FROM Property WHERE Property='ProductCode'")
+$q.Execute()
+$product = $q.Fetch().StringData(1)
+$q.Close()
+$package = $db.SummaryInformation(0).Property(9)
+$guid = '^\{[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}\}$'
+if ($product -notmatch $guid -or $package -notmatch $guid -or
+    $wi.ProductState($product) -ne 5 -or $wi.ProductInfo($product, 'PackageCode') -ne $package -or
+    $wi.ProductInfo($product, 'AssignmentType') -ne '0') { throw 'Produit' }
+'OK'
+"""
+    try:
+        result = run(system_powershell(), "-NoProfile", "-NonInteractive", "-Command", script,
+                     env={"RP_INSTALLER": str(path)}, timeout=30)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        result = None
+    require(key in REPAIR_MSI and result == "OK", "Le MSI ne correspond pas au produit Windows installé.")
+
+
+def launch_repair(plan, path, registered):
+    key = plan["app"]
+    require(key in REPAIR_MSI and plan.get("job") and not plan.get("close_pid") and not plan.get("running")
+            and registered == plan["registered_version"] == plan["version"] and path.suffix == ".msi",
+            "Réparation non autorisée.")
+    check_installer_release(key, plan["version"], plan["sha256"])
+    verify_native_identity(key, plan["version"], path)
+    same_msi_product(key, path)
+    repair_guard(key, path)
+    local = repair_local(key)
+    require(local["repair_snapshot"] == plan["repair_snapshot"] and local["registered_version"] == registered
+            and local["before"] == (plan["before"] or "0" * 64) and not status(key)["running"],
+            "Le diagnostic a changé. Réparation annulée.")
+    # /f ignorerait les propriétés de protection de la session. /i avec REINSTALL
+    # réutilise le MSI contrôlé (v) pour les seuls fichiers manquants (p).
+    run(system_powershell().parents[2] / "msiexec.exe", "/i", path, "/qn", "/norestart",
+        "REINSTALL=ALL", "REINSTALLMODE=vp", "REBOOT=ReallySuppress", "MSIRESTARTMANAGERCONTROL=Disable",
+        timeout=900, installer=key)
+
+
 def launch_installer(plan, path, registered, *, reviewed_msi=None):
     key = plan["app"]
     app = APPS[key]
@@ -1885,6 +2285,12 @@ def launch_installer(plan, path, registered, *, reviewed_msi=None):
     plain(program)
     require(not status(key)["running"], "L’application a été rouverte. Installation suspendue.")
     require(digest(program) == plan["before"], "L’installation a changé pendant le téléchargement.")
+    if FROZEN and plan["before"]:
+        require(occupied([program]) is not True,
+                "Un processus utilise encore le programme. Attendez sa fermeture puis réessayez.")
+    if plan.get("repair"):
+        launch_repair(plan, path, registered)
+        return program
     if "repair_version" in plan:
         # Revérifier sous verrou après le téléchargement, avant de confier le MSI à Windows.
         require(os.environ.get("RUSTPILOT_CLOSED_ONLY") == "1"
@@ -1937,12 +2343,20 @@ def installation_slot(cancel, report, *, timeout=1800, self_update=False):
         while True:
             require(not cancel.is_set(), "Mise à jour annulée.")
             now = time.monotonic()
+            if self_update and client_updates_pending():
+                # La fermeture manuelle d'un client ou une pause n'est pas un conflit MSI.
+                if isinstance(cancel, BatchControl):
+                    cancel.waiting_clients = True
+                if report and (heartbeat is None or now >= heartbeat):
+                    report(INSTALL_QUEUE, "RustApps attend les autres applications. Les pauses restent respectées.")
+                    heartbeat = now + 20
+                cancel.wait(0.5)
+                deadline += time.monotonic() - now
+                continue
+            if isinstance(cancel, BatchControl):
+                cancel.waiting_clients = False
             require(now < deadline, "Une autre installation prend trop de temps. Réessayez après sa fin.")
             try:
-                # Les autres assistants utilisent encore le dossier RustPilot.
-                # Ne pas occuper le créneau dont ils ont besoin pour terminer.
-                if self_update and client_updates_pending():
-                    raise Busy()
                 stack.enter_context(locked("suite", "install.lock"))
                 break
             except Busy:
@@ -1972,11 +2386,33 @@ def install_native(plan, path, *, cancel=None, report=None, proof=None):
         return _install_native(plan, path, cancel, report, proof)
 
 
+def previous_confirmed(plan, registered):
+    """Constat après échec MSI, sans tentative de réinstallation ou de rétrogradation."""
+    key = plan["app"]
+    if not FROZEN or key not in REPAIR_MSI or plan.get("repair") or not registered or not plan.get("before"):
+        return False
+    try:
+        program = program_path(key)
+        if not (registered == registration(key) == rustify_msi().installed_version(MSI[key])
+                and registered != plan["version"] and digest(program) == plan["before"]
+                and disk_version(key) == plan["disk_version"]):
+            return False
+        health = local_health(key, program, plan["before"], registered, plan["disk_version"],
+                              read_receipt(key, "installed.json"))
+        return not (health["missing"] or health["changed"] or health["invalid_version"])
+    except (RuntimeError, ValueError, OSError, TypeError, KeyError, subprocess.SubprocessError):
+        return False
+
+
 def _install_native(plan, path, cancel, report, proof):
     key = plan["app"]
     app = APPS[key]
     reboot = False
-    registered = registration(key) if key in MSI else None
+    def registered_now():
+        if plan.get("repair"):
+            return repair_registration(key, program_path(key))
+        return registration(key) if key in MSI else None
+    registered = registered_now()
     # Seul MSI 1618 garantit que la transaction n'a pas démarré. L'appelant
     # garde le verrou du paquet. Chaque tentative revérifie l'état local.
     for delay in (2, 5, 10, None):
@@ -1999,13 +2435,18 @@ def _install_native(plan, path, cancel, report, proof):
         except InstallerError as error:
             if (error.msi or error.bundle) and error.code == 3010:
                 reboot = True
+                if report:
+                    report("Redémarrage requis", "Windows demande un redémarrage. Vérification des fichiers…")
                 program = program_path(key)
                 break
             if not (error.msi and error.code == 1618 and delay):
+                if error.msi and error.code != 1618 and previous_confirmed(plan, registered):
+                    raise RuntimeError(f"MSI (code {error.code}). Échec de la mise à jour. "
+                                       f"La version précédente {registered} reste installée et contrôlée.") from None
                 raise
             time.sleep(delay)
             require(digest(path) == plan["sha256"], "Installateur modifié. Installation annulée.")
-            require(registration(key) == registered, "L’inscription Windows a changé. Relancez la recherche.")
+            require(registered_now() == registered, "L’inscription Windows a changé. Relancez la recherche.")
     if key in ("aurora", "luma", "dorion"):
         program = installer_target(key, plan["version"])
         plain(program)
@@ -2019,6 +2460,12 @@ def _install_native(plan, path, cancel, report, proof):
             "Windows ne confirme pas l’installation de la version demandée.")
     version = disk_version(key)
     require(version in (plan["version"], plan["version"] + ".0"), "Version installée incohérente.")
+    if plan.get("repair"):
+        repair_guard(key, path)
+        health = local_health(key, program, digest(program), registration(key), version, read_receipt(key, "installed.json"))
+        require(not health["missing"] and not health["changed"] and not health["invalid_version"]
+                and rustify_msi().installed_version(MSI[key]) == plan["version"],
+                "La réparation de cette installation n’a pas pu être confirmée.")
     if key == "rustrecord":
         check_record_registration(plan["version"], version)
         require(all(digest(program.parent / name) for name in ("Notices.txt", "README.md", "rustpilot.json")),
@@ -2029,8 +2476,7 @@ def _install_native(plan, path, cancel, report, proof):
         require(program == program_path(key) and digest(program.parent / "projectM-4.dll"),
                 "Installation RustIfy incomplète.")
     if key == "luma":
-        require(digest(program.parent / "moteur/libmpv-2.dll") ==
-                "94fb87247732c59915cd59808bc582e843a71c22214b7b6c1e5563aa8149cef4", "Moteur RustFlix incorrect.")
+        require(digest(program.parent / "moteur/libmpv-2.dll") == MPV_HASH, "Moteur RustFlix incorrect.")
     if key == "sillage":
         manifest = json.loads((program.parent / "extension/manifest.json").read_text("utf-8-sig"))
         require(manifest.get("name") == app.title and manifest["version_name"] == plan["version"] and
@@ -2124,7 +2570,15 @@ def update_original(key):
 def native_update(plan, folder, report, cancel, batch):
     key = plan["app"]
     path = folder / plan["asset"]
-    report("Téléchargement", "Connexion à GitHub…")
+    report("Vérification", "Contrôle de l’autorisation et de l’espace disponible…")
+    check_offer_permission(plan, path)
+    need = plan["size"]
+    if isinstance(cancel, BatchControl):
+        need += plan["size"] - cached_size(plan)
+    check_space(key, folder, plan["size"], need)
+    if cancel.is_set():
+        return
+    report("Téléchargement", "Préparation du transfert…")
     download(plan, path, cancel, report)
     if cancel.is_set():
         return
@@ -2143,17 +2597,24 @@ def native_update(plan, folder, report, cancel, batch):
                     pass
         if cancel.is_set():
             return
-        restart = wait_for_exit(plan, report, cancel, batch)
+        if isinstance(cancel, BatchControl):
+            cancel.checkpoint(force=True)
+        if plan.get("repair"):
+            require(not status(key)["running"], "Session ouverte depuis le diagnostic. Réparation annulée.")
+            restart = False
+        else:
+            restart = wait_for_exit(plan, report, cancel, batch)
         if cancel.is_set():
             return
         reboot = install_native(plan, path, cancel=cancel, report=report, proof=proof)
     result = f"{APPS[key].title} {plan['version']} est installé."
+    if plan.get("repair"):
+        result = f"Réparation de {APPS[key].title} {plan['version']} vérifiée."
     if reboot:
         report("Mise à jour installée", result + " · Redémarrez Windows pour terminer l’installation.", True)
         return True
-    if key in ORIGINALS and not plan.get("install") and not os.environ.get("RUSTPILOT_CLOSED_ONLY"):
-        report("Installation", "Vérification de " + ORIGINALS[key][0] + " via WinGet…")
-        result += " " + update_original(key)["message"]
+    # Les logiciels d'origine ont leur propre commande --original. L'installation
+    # d'un client Rust ne délègue jamais à WinGet une modification indépendante.
     if restart:
         report("Réouverture", "Vérification de la nouvelle session…")
         try:
@@ -2181,17 +2642,156 @@ def apply(plan, report, cancel, *, batch=False):
         require(digest(program_path(key)) == plan["before"],
                 "L’installation a changé. Relancez la recherche.")
         require(plan.get("native"), "Seuls les installateurs Windows sont pris en charge.")
-        return native_update(plan, Path(folder), report, cancel, batch)
+        try:
+            result = native_update(plan, Path(folder), report, cancel, batch)
+        except TransferInterrupted:
+            raise  # Reprise possible uniquement avec le même SHA-256 et une nouvelle offre contrôlée.
+        except Exception:
+            if isinstance(cancel, BatchControl) and cancel.transfer_started:
+                discard_transfer(plan)
+            raise
+        if isinstance(cancel, BatchControl):
+            discard_transfer(plan)
+        return result
+
+
+def discard_transfer(plan):
+    with contextlib.suppress(RuntimeError, OSError):
+        path = transfer_path(plan)
+        plain(path)
+        path.unlink(missing_ok=True)
+
+
+class Cancelled(RuntimeError):
+    pass
+
+
+JOB_KEYS = ("app", "job", "commit", "sha256")
+
+
+def matches_job(data, identity):
+    return all(data.get(field) == identity[field] for field in JOB_KEYS)
+
+
+def submit_control(key, raw):
+    """Seule l'identité du travail actif est acceptée. Aucun chemin ou argument d'exécution."""
+    def fields(pairs):
+        require(len(dict(pairs)) == len(pairs), "Champ de contrôle dupliqué.")
+        return dict(pairs)
+
+    require(key in APPS and len(raw) <= 1024, "Commande de transfert invalide.")
+    command = json.loads(raw, object_pairs_hook=fields)
+    invalid = "Commande de transfert invalide."
+    require(isinstance(command, dict) and set(command) - {"limit_kib"} == {*JOB_KEYS, "action"}
+            and all(type(command[k]) is str for k in JOB_KEYS)
+            and command["app"] == key and re.fullmatch(r"[a-f0-9]{32}", command["job"])
+            and re.fullmatch(r"[a-f0-9]{64}", command["sha256"])
+            and re.fullmatch(r"v\d{1,5}\.\d{1,5}\.\d{1,5}" if key in VERSION_TAGS else r"[a-f0-9]{40}",
+                             command["commit"]), invalid)
+    action = command["action"]
+    require(action in ("pause", "resume", "cancel", "limit"), invalid)
+    if "limit_kib" in command or action == "limit":
+        require(type(command.get("limit_kib")) is int and 0 <= command["limit_kib"] <= 1048576, invalid)
+    with locked(key, "control.lock", timeout=2):
+        receipt = read_receipt(key, "batch.json")
+        allowed = ("downloading", "paused")
+        if action == "cancel" and receipt.get("cancellable") is True:
+            allowed += ("waiting",)
+        require(matches_job(receipt, command) and receipt.get("state") in allowed and worker_running(key),
+                "Cette opération n’accepte plus de commande.")
+        current = read_receipt(key, "control.json")
+        if not matches_job(current, command):
+            current = {k: command[k] for k in JOB_KEYS}
+        require(current.get("action") != "cancel", "Annulation déjà demandée.")
+        if action != "limit":
+            current["action"] = action
+        if "limit_kib" in command:
+            current["limit_kib"] = command["limit_kib"]
+        save(CACHE / key / "control.json", current)
+    return command
+
+
+class BatchControl:
+    """Interruption coopérative avant l’installation, sans toucher à une transaction lancée."""
+    def __init__(self, intent, record):
+        self.identity = {k: intent[k] for k in JOB_KEYS}
+        self.record = record
+        self.transferring = self.committed = self.natural_wait = False
+        self.transfer_started = self.waiting_clients = False
+        self.limit = int(intent.get("limit_kib", 0))
+        self.next_check = 0
+        self.reset_meter()
+
+    def reset_meter(self):
+        self.started = self.deadline = time.monotonic()
+        self.received = 0
+        self.metrics = {}
+
+    def chunk_size(self):
+        return min(256 * 1024, self.limit * 256) if self.limit else 256 * 1024
+
+    def account(self, received, remaining):
+        if self.limit:
+            self.deadline += received / (self.limit * 1024)
+            self.wait(max(0, self.deadline - time.monotonic()))
+        self.received += received
+        elapsed = time.monotonic() - self.started
+        if elapsed >= 0.25:
+            speed = max(1, int(self.received / elapsed))
+            self.metrics = dict(speed_bps=speed, eta_seconds=(remaining + speed - 1) // speed)
+
+    def checkpoint(self, *, force=False):
+        if self.committed or (not force and time.monotonic() < self.next_check):
+            return
+        paused, heartbeat = False, 0
+        pause_deadline = time.monotonic() + TRANSFER_TTL
+        while True:
+            state = read_receipt(self.identity["app"], "control.json")
+            self.next_check = time.monotonic() + 0.25
+            if not matches_job(state, self.identity):
+                return
+            limit = state.get("limit_kib", self.limit)
+            if type(limit) is int and 0 <= limit <= 1048576 and limit != self.limit:
+                self.limit = limit
+                self.reset_meter()
+            if state.get("action") == "cancel":
+                raise Cancelled("Opération annulée avant l’installation.")
+            if not self.transferring or state.get("action") != "pause":
+                if paused:
+                    self.reset_meter()
+                    self.record("downloading", "Reprise du téléchargement…")
+                return
+            if time.monotonic() >= pause_deadline:
+                raise Cancelled("Pause expirée après 48 heures. Vérifiez la publication avant de reprendre.")
+            if time.monotonic() >= heartbeat:
+                self.record("paused", "Téléchargement en pause.")
+                heartbeat = time.monotonic() + 10
+            paused = True
+            time.sleep(0.25)
+
+    def is_set(self):
+        self.checkpoint()
+        return False
+
+    def wait(self, delay):
+        deadline = time.monotonic() + delay
+        while (remaining := deadline - time.monotonic()) > 0:
+            self.checkpoint()
+            time.sleep(min(0.25, remaining))
+        return False
 
 
 def batch_update(key, raw):
     intent = batch_request(key, raw)
     path = CACHE / key / "batch.json"
-    identity = {field: intent[field] for field in ("app", "job", "commit", "sha256")}
-    progress = {"next": 0.0, "bytes": {}, "result": ""}
+    identity = {field: intent[field] for field in JOB_KEYS}
+    progress = {"next": 0.0, "bytes": {}, "result": "", "reboot": False}
 
     def record(state, message, **extra):
-        save(path, dict(**identity, **progress["bytes"], **extra, state=state, message=message, updated=int(time.time())))
+        if state == "downloading":
+            extra.update(control.metrics)
+        save(path, dict(**identity, **progress["bytes"], **extra, state=state, message=message,
+                        limit_kib=control.limit, reboot_required=progress["reboot"], updated=int(time.time())))
 
     def report(step, message, done=False, downloaded=None, total=None):
         if downloaded is not None:
@@ -2203,10 +2803,19 @@ def batch_update(key, raw):
             progress["bytes"] = {}
             record("checking", message)
         elif step == "Installation à la fermeture":
-            record("waiting", message)
+            record("waiting", message, cancellable=control.natural_wait)
         elif step == INSTALL_QUEUE:
-            record("waiting", message, queued=True)
+            record("waiting", message, queued=True, cancellable=control.waiting_clients)
+        elif step == "Redémarrage requis":
+            progress["reboot"] = True
+            record("installing", message)
         elif step in ("Installation", "Réouverture"):
+            if not control.committed:
+                with locked(key, "control.lock", timeout=2):
+                    control.checkpoint(force=True)
+                    control.committed = True
+                    record("installing", message)
+                return
             record("installing", message)
         elif step != "Téléchargement" or downloaded == total or time.monotonic() >= progress["next"]:
             record("downloading", message)
@@ -2215,17 +2824,30 @@ def batch_update(key, raw):
     # Un autre lot actif reste propriétaire de son suivi, y compris pendant
     # la vérification initiale et la libération des verrous d'installation.
     with locked(key, "batch.lock"):
+        if intent.get("repair") == "1":
+            require(not pending_boot(read_receipt(key, "batch.json")), "Redémarrage de Windows requis avant la réparation.")
+        control = BatchControl(intent, record)
         record("checking", "Vérification de la publication et de l’installation…")
         try:
-            apply(intent, report, threading.Event(), batch=True)
+            reboot = apply(intent, report, control, batch=True)
+        except Cancelled as error:
+            record("cancelled", str(error))
+            return
         except Exception as error:
             # Ne jamais envoyer de chemin privé ni de sortie d'un installateur à la bibliothèque.
             message = str(error) if isinstance(error, RuntimeError) else ""
             if not message or len(message) > 240 or re.search(r"[/\\\r\n]|\.exe \(", message):
                 message = "Mise à jour interrompue. Vérifiez l’installation et relancez la recherche."
-            record("error", message)
+            if progress["reboot"]:
+                message = "Redémarrage requis. Installation non confirmée. " + message[:180]
+                record("reboot", message, verified=False)
+            elif isinstance(error, InstallationUncertain):
+                record("unknown", message)
+            else:
+                record("error", message, retryable=isinstance(error, TransferInterrupted) and not control.committed)
             return
-        record("done", progress["result"] or "Installation vérifiée.")
+        progress["reboot"] |= reboot is True
+        record("reboot" if progress["reboot"] else "done", progress["result"] or "Installation vérifiée.", verified=True)
 
 
 def recently_notified(path, version, now):
@@ -2316,7 +2938,165 @@ def verify_official_only(key):
                         verified=True, signed=status == "Valid", installed=False)
 
 
+def read_receipt(key, name):
+    path = CACHE / key / name
+    plain(path)
+    if not path.is_file():
+        return {}
+    with path.open("rb") as stream:
+        raw = stream.read(16385)
+    require(len(raw) <= 16384, "Reçu trop long.")
+    data = json.loads(raw)
+    require(isinstance(data, dict), "Reçu invalide.")
+    return data
+
+
+def worker_running(key):
+    # Vérifier le verrou existant, sans créer de fichier ni attendre le travailleur.
+    for name in ("batch.lock", "after-exit.lock"):
+        path = CACHE / key / name
+        plain(path)
+        try:
+            with path.open("rb", buffering=0) as stream:
+                # Une lecture en fin de fichier ne détecte pas un verrou sur un fichier vide.
+                import msvcrt
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBRLCK, 1)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+    return False
+
+
+def pending_boot(receipt):
+    import ctypes
+    ticks = ctypes.windll.kernel32.GetTickCount64
+    ticks.restype = ctypes.c_ulonglong
+    return bool(receipt.get("reboot_required") and time.time() - ticks() / 1000 <= receipt.get("updated", 0) + 2)
+
+
+def diagnose(key, raw):
+    """Relecture locale exclusivement. Un reçu perdu n'autorise jamais à rejouer le MSI."""
+    def fields(pairs):
+        require(len(dict(pairs)) == len(pairs), "Champ de diagnostic dupliqué.")
+        return dict(pairs)
+
+    require(len(raw) <= 1024 and key in APPS, "Diagnostic invalide.")
+    request_data = json.loads(raw, object_pairs_hook=fields)
+    require(isinstance(request_data, dict) and request_data.get("app") == key, "Produit différent.")
+    tracking = set(request_data) != {"app"}
+    if tracking:
+        require(set(request_data) == {"app", "version", "job", "commit", "sha256"} and
+                all(type(v) is str for v in request_data.values()) and
+                re.fullmatch(r"[a-f0-9]{32}", request_data["job"]) and
+                re.fullmatch(r"[a-f0-9]{64}", request_data["sha256"]) and
+                re.fullmatch(r"\d{1,5}\.\d{1,5}\.\d{1,5}", request_data["version"]) and
+                (request_data["commit"] == "v" + request_data["version"] if key in VERSION_TAGS else
+                 re.fullmatch(r"[a-f0-9]{40}", request_data["commit"])), "Identité de diagnostic invalide.")
+    reply = dict(request_data, state="unknown", verified=False, repairable=False,
+                 message="Installation non confirmée. Aucune opération n’a été relancée.")
+    try:
+        if tracking:
+            check_installer_release(key, request_data["version"], request_data["sha256"])
+            if worker_running(key):
+                return dict(reply, message="Une opération est encore en cours.")
+        receipt = read_receipt(key, "batch.json")
+        same_job = tracking and matches_job(receipt, request_data)
+        if (same_job or not tracking) and pending_boot(receipt):
+            return dict(reply, state="reboot", message="Redémarrez Windows pour terminer l’installation.")
+        program = program_path(key)
+        before = digest(program)
+        registered = repair_registration(key, program)
+        disk = (product_version(program) if key == "rustapps" else disk_version(key)) if before else None
+        info = status(key)
+        active = (info.get("instance") or {}).get("version")
+        for value in (disk, registered, active):
+            require(value is None or (type(value) is str and re.fullmatch(r"[0-9]{1,5}(?:\.[0-9]{1,5}){2,3}", value)),
+                    "Version locale invalide.")
+        reply.update(disk_version=disk, active_version=active, registered_version=registered, before=before or "0" * 64,
+                     running=info["running"])
+        installed = read_receipt(key, "installed.json")
+        health = local_health(key, program, before, registered, disk, installed)
+        blocked = occupied(health["files"])
+        if blocked is not None:
+            reply["blocked"] = blocked
+        if worker_running(key):
+            return dict(reply, message="Une opération est encore en cours.")
+        if (not tracking and key in REPAIR_MSI and FROZEN and health["missing"]
+                and not health["changed"] and not health["invalid_version"]
+                and program == APPS[key].target / APPS[key].exe and not info["running"] and blocked is False):
+            reply["repairable"] = registered == rustify_msi().installed_version(MSI[key])
+        reply["issues"] = ([f"missing:{name}" for name in health["missing"]] +
+                           [f"changed:{name}" for name in health["changed"]])
+        if health["invalid_version"]:
+            reply["issues"].append("version")
+        # Un état manuel signale une vérification à terminer. Il ne valide aucun paquet
+        # et ne permet jamais de reprendre automatiquement un MSI dont le reçu a disparu.
+        if tracking:
+            reply["state"] = "manual"
+            expected = request_data["version"]
+            if same_job and receipt.get("state") in ("checking", "waiting", "downloading", "paused", "error") and not (
+                    receipt.get("reboot_required") or worker_running(key)):
+                if receipt["state"] == "error" or (
+                        (not before and not registered) or
+                        (disk in (registered, f"{registered}.0") and registered and
+                         tuple(map(int, registered.split("."))) < tuple(map(int, expected.split("."))))):
+                    return dict(reply, state="error", retryable=receipt["state"] in ("paused", "downloading"),
+                                message="Installation interrompue. Vérifiez la publication avant de réessayer.")
+        else:
+            expected = registered
+        if health["changed"]:
+            return dict(reply, message="Un composant diffère du dernier contrôle. Vérifiez la protection de Windows.")
+        if health["missing"]:
+            note = f"{len(health['missing'])} fichier(s) manquant(s)."
+            if info["running"]:
+                note += " Quittez normalement cette application avant toute réparation."
+            elif reply["repairable"]:
+                note += " Vous pouvez vérifier la disponibilité du MSI de cette version."
+            return dict(reply, message=note)
+        if not (before and registered and registered == expected and disk in (expected, expected + ".0")):
+            return dict(reply, message="Programme absent ou version différente de celle enregistrée par Windows.")
+        if tracking and (not same_job or installed.get("job") != request_data["job"]
+                         or installed.get("commit") != request_data["commit"]
+                         or installed.get("asset_sha256") != request_data["sha256"]
+                         or installed.get("version") != expected or worker_running(key)):
+            return dict(reply, message="Version et fichiers présents, mais reçu incomplet. Vérifiez l’installation sans la relancer.")
+        if key in REPAIR_MSI and program == APPS[key].target / APPS[key].exe and \
+                rustify_msi().installed_version(MSI[key]) != registered:
+            return dict(reply, message="Produit MSI non confirmé par Windows.")
+        verified = installed.get("version") == expected and installed.get("sha256") == before
+        if tracking and not verified:
+            return reply
+        message = "Version installée confirmée."
+        if not verified:
+            message += " Fichiers essentiels présents. Aucune empreinte de référence pour le programme."
+        if active and active not in (expected, expected + ".0"):
+            message += " Une autre version reste ouverte."
+        elif info["running"] and not active:
+            message += " Version de la session ouverte inconnue."
+        return dict(reply, state="done", verified=verified, message=message)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+        return reply
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[2] == "--repair-plan":
+        require(BATCH_ENV not in os.environ and not os.environ.get("RUSTPILOT_UPDATE_STARTUP")
+                and json.loads(sys.stdin.buffer.read(1025)) == {"app": sys.argv[1]},
+                "Demande de diagnostic invalide.")
+        print(json.dumps(repair_plan(sys.argv[1])))
+        return
+    if len(sys.argv) == 3 and sys.argv[2] == "--control":
+        require(BATCH_ENV not in os.environ and not os.environ.get("RUSTPILOT_UPDATE_STARTUP"),
+                "Commande incompatible avec un lot.")
+        print(json.dumps(submit_control(sys.argv[1], sys.stdin.buffer.read(1025))))
+        return
+    if len(sys.argv) == 3 and sys.argv[2] == "--diagnose":
+        require(BATCH_ENV not in os.environ and not os.environ.get("RUSTPILOT_UPDATE_STARTUP"),
+                "Diagnostic incompatible avec un lot.")
+        print(json.dumps(diagnose(sys.argv[1], sys.stdin.buffer.read(1025))))
+        return
     if sys.argv[1:] == ["--verify-self-copy"]:
         require(trusted_self_worker(copy_only=True), "Copie de l’assistant non reconnue.")
         print("OK")

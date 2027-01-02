@@ -67,11 +67,32 @@ function repairGuide(a) {
     : a.failure || a.batch?.state === "error" ? "Le contrôle a échoué. Vérifiez la connexion et les alertes dans Sécurité Windows."
     : "Aucun blocage signalé dans la bibliothèque. Ce bilan ne vérifie pas les fichiers sur le disque.";
   return `<details><summary>Diagnostic et réparation</summary><p>${advice}</p>
+    ${!a.locked && !a.pilotMissing && !installing(a) && Object.hasOwn(descriptions, a.id) ? btn("homeDiagnose", "Vérifier les fichiers", "refresh-cw", "secondary", a.id) : ""}
     <p>En cas de quarantaine, ne restaurez pas le fichier. Conservez votre profil et vérifiez la signature de l’éditeur et l’empreinte de la version corrigée.</p>
     <p>Si la mise à jour est indisponible, ouvrez le projet ci-dessous. Utilisez uniquement un installateur Windows vérifié, plus récent, une fois vos sessions terminées.</p>
     <p>Relisez ce bilan avant de le partager. Il décrit la dernière vérification de cette fiche. Rien n’est envoyé automatiquement.</p>
     <label class="field">Bilan pour l’assistance<textarea rows="9" readonly spellcheck="false">${supportSummary(a)}</textarea></label>
     ${a.id && Object.hasOwn(descriptions, a.id) ? btn("homeRecheck", "Revérifier les installations et mises à jour", "refresh-cw", "secondary", a.id, !!installing(a) || homeLoading) : ""}</details>`;
+}
+let repairTicket = null;
+function diagnosticReport(a, data) {
+  const versions = [["Windows",data.registeredVersion],["Sur le disque",data.currentVersion],
+    ["En cours",data.activeVersion || (data.running === false ? "Application fermée" : data.running ? "Version inconnue" : "État inconnu")]];
+  const issues = (data.issues || []).map(code => {
+    if (code === "version") return "Version Windows incohérente";
+    const [kind, file] = code.split(":");
+    const label = kind === "missing" ? "Absent" : "Différent";
+    return label + " · " + (file === "program" ? a.name : file || "Composant");
+  });
+  const reason = data.blocked ? "Un programme utilise encore ces fichiers." :
+    data.verified ? "Les fichiers contrôlés correspondent aux références disponibles." :
+    "Certains fichiers ne disposent pas de référence vérifiée.";
+  return `<p>${e(data.message || "Vérification terminée.")}</p>
+    <dl class="home-versions">${versions.map(([label,value]) => `<dt>${label}</dt><dd>${e(value || "Inconnue")}</dd>`).join("")}</dl>
+    ${issues.length ? `<ul class="home-products">${issues.map(item => `<li>${e(item)}</li>`).join("")}</ul>` : ""}
+    <p>${e(reason)}</p><p>En cas de quarantaine, conservez les protections et attendez une version corrigée.</p>
+    <div class="buttons">${btn("close","Fermer")}${data.repairable === true && !data.running && !data.blocked && !unresolved(a)
+      ? btn("homeRepairPlan","Préparer la réparation","refresh-cw","primary",a.id) : ""}</div>`;
 }
 const launching = new Set();
 let pendingStop = null;
@@ -157,7 +178,7 @@ function recordLaunch(id, result) {
 const cancelButton = () => btn("close", "Annuler");
 const isNew = (a) => a === winRust ? !!a.available : a.installed && !a.locked && (a.batch ? a.batch.state === "available" :
   !a.remote?.offline && a.remote?.comparison === "new");
-const inBatch = (a) => ["checking","downloading","waiting","installing"].includes(a.batch?.state);
+const inBatch = (a) => ["checking","downloading","paused","waiting","installing"].includes(a.batch?.state);
 function updateCards(rows) {
   for (const a of collection) {
     if (a.pilotMissing) continue;
@@ -181,11 +202,12 @@ function updateCards(rows) {
   if (homeReady && !advanced) drawHome();
 }
 window.addEventListener("suite-batch-change", ev => updateCards(ev.detail));
-const needsReview = a => (a.id === "rustapps" && a.pilotMissing) || !!a.failure || ["manual","error"].includes(a.batch?.state) ||
+const unresolved = a => ["reboot","unknown"].includes(a.batch?.state);
+const needsReview = a => (a.id === "rustapps" && a.pilotMissing) || !!a.failure || unresolved(a) || ["manual","error"].includes(a.batch?.state) ||
   (a.installed && !a.locked && (a.remote?.offline || a.remote?.comparison === "unknown"));
 const filteredHome = (key) => homeList().filter(a =>
   key === "all" || (key === "stable" ? stableIds.has(a.id) : key === "attention" ? needsReview(a) : key === "running" ? isRunning(a) : key === "updates"
-    ? isNew(a) || (inBatch(a) && (a.batch.job || a.batch.message || a.batch.state !== "checking")) || (a.batch?.state === "error" && a.batch.job)
+    ? isNew(a) || unresolved(a) || (inBatch(a) && (a.batch.job || a.batch.message || a.batch.state !== "checking")) || (a.batch?.state === "error" && a.batch.job)
     : hostInstalled(a)));
 const homeItem = id => homeList().find(a => a.id === id);
 const canReview = a => a.installed && !a.locked && !inBatch(a) && a.alternatives?.remove?.length > 0;
@@ -197,7 +219,21 @@ function homeDescription(a) {
   return descriptions[a.id] + (local && local !== a.name ? " · " + local : "");
 }
 const canAutoUpdate = a => a.id === "rustapps" && a.installed && a.canAutoUpdate === true &&
-  !a.locked && !a.pilotMissing && !a.migration && !window.localDiagnostic && !installing(a);
+  !a.locked && !a.pilotMissing && !a.migration && !window.localDiagnostic && !installing(a) && !unresolved(a);
+const canSetMode = a => a.id !== "rustapps" && a.installed && a.canSetMode === true &&
+  !a.locked && !a.pilotMissing && !a.migration && !window.localDiagnostic && !installing(a) && !unresolved(a);
+const updateModes = [
+  ["manual", "Sur demande", "L’assistant peut demander une fermeture au repos après confirmation."],
+  ["defer", "À ma fermeture", "Après votre demande, le téléchargement commence. Vous quittez vous-même l’application."],
+  ["auto", "Automatique", "Au démarrage de RustApps, télécharger les nouvelles versions et les installer si l’application est fermée ou quand vous la quitterez."],
+];
+function modeOptions(a) {
+  if (!canSetMode(a)) return "";
+  const selected = updateModes.find(([mode]) => a.updateMode === mode) || updateModes[0];
+  return `<fieldset class="home-modes"><legend>Mises à jour de ${e(a.name)}</legend>
+    ${updateModes.map(([mode,label]) => `<button type="button" class="secondary small" data-act="homeMode" data-id="${e(a.id)}" data-mode="${mode}" aria-pressed="${selected[0] === mode}">${label}</button>`).join("")}
+    <p>${e(selected[2])}</p></fieldset>`;
+}
 const originals = new Map([["dorion","Discord"],["aurora","Steam"],["rustify","Spotify"]]);
 const shortcutActions = new Map([
   ["shortcutDesktop", ["desktop", "Créer un raccourci sur le Bureau", "monitor"]],
@@ -348,9 +384,9 @@ function homeManage(a) {
   return `<div class="home-confirm">${mark(id)}<div><b>${e(homeDescription(a))}</b>
     <p>${installed ? "Version installée" + " · " + e(a.version || "inconnue") : "Non installée"}</p></div></div>
     ${guidance ? `<p>${e(guidance)}</p>` : ""}${note ? `<p class="break">${e(note)}</p>` : ""}
-    ${installed && !locked && !a.pilotMissing ? btn("homeManualUpdate", "Mettre à jour", "refresh-cw", "primary", id, !!operation || !!installing(a)) : ""}
+    ${installed && !locked && !a.pilotMissing && !unresolved(a) ? btn("homeManualUpdate", "Mettre à jour", "refresh-cw", "primary", id, !!operation || !!installing(a)) : ""}
     ${installed && originals.has(id) && !locked && !a.pilotMissing ? btn("homeOriginal", "Mettre à jour " + originals.get(id), "download", "secondary", id, !!operation || !!installing(a)) : ""}
-    ${automatic}
+    ${automatic}${modeOptions(a)}
     ${homeShortcut(a) ? shortcutOptions(id) : ""}
     <p><b>${channel(id)}</b> · ${e(caution[id] || "")}</p>
     ${repairGuide(a)}
@@ -383,9 +419,12 @@ function homeCard(a) {
     state = ({
       available: same ? "Révision " + b.commit?.replace(/^windows-/, "").slice(0,8) + " disponible" : "Version " + b.version + " disponible",
       checking:"Vérification…", downloading:"Téléchargement…", installing:"Installation…",
+      paused:"Téléchargement en pause", cancelled:"Téléchargement annulé",
       waiting:"Installation en attente", done:"Mise à jour installée", current:"À jour",
+      reboot:"Redémarrage de Windows requis", unknown:"Résultat à confirmer",
       manual:"Vérification manuelle", locked:"Gestion verrouillée", error:"À vérifier",
     })[b.state] || state;
+    if (b.repair && b.state === "done") state = "Réparation vérifiée";
     tone = b.state === "waiting" ? "waiting" : inBatch(a) ? "pending" : newer ? "new" : ["done","current"].includes(b.state) ? "current" : "";
   }
   if (locked) state = "Gestion verrouillée";
@@ -410,7 +449,7 @@ function homeCard(a) {
     state = "Hors ligne · non vérifiée";
   const error = a.batch?.state === "error" || a.failure;
   if (!own && !locked && needsReview(a)) tone = "waiting";
-  const detail = error || newer ? note : installing(a) || a.batch?.state === "done"
+  const detail = error || newer ? note : installing(a) || unresolved(a) || a.batch?.state === "done"
     ? window.suiteBatch?.note(a.batch) : "";
   const starting = launching.has(id);
   const active = isRunning(a);
@@ -444,6 +483,13 @@ function homeCard(a) {
 function drawHome() {
   const refresh = by("homeRefresh");
   const disabled = homeLoading || !!operation;
+  const choose = by("homeChoose");
+  if (choose) {
+    const hide = !window.suiteBatch?.choose || by("homeBatch")?.hidden || !window.suiteBatch.rows().some(r =>
+      r.state === "available" || r.state === "missing" && !r.migration && r.id !== "rustapps");
+    if (choose.hidden !== hide) choose.hidden = hide;
+    if (choose.disabled !== disabled) choose.disabled = disabled;
+  }
   if (refresh.disabled !== disabled) refresh.disabled = disabled;
   if (refresh.dataset.loading !== String(homeLoading)) {
     refresh.dataset.loading = String(homeLoading);
@@ -533,6 +579,9 @@ async function loadHome(refresh = false, { checkWinRust = false, local } = {}) {
       if (id === "rustapps") {
         item.canAutoUpdate = data.canAutoUpdate === true;
         item.autoUpdate = data.rustAppsAutoUpdate === true;
+      } else {
+        item.canSetMode = data.canAutoUpdate === true;
+        item.updateMode = data.updateModes?.[id] || "manual";
       }
       // On a first offline start the installed product may already have its new name.
       const localName = item.installedName && !suiteIdentities.has(id) ? suiteLabel(id, item.installedName) : name;
@@ -630,16 +679,20 @@ function followInstall(id, stamp) {
   }
   setTimeout(poll, 3000);
 }
-async function homeAction(key, id) {
+async function homeAction(key, id, mode) {
   if (key === "homeFilter") {
     if (homeLabels.some(([k]) => k === id)) homeFilter = id;
     return drawHome();
   }
   if (operation) return;
   if (key === "homeRefresh") return loadHome(true, { checkWinRust: true });
+  if (key === "homeChoose") return window.suiteBatch?.choose();
   const a = homeItem(id);
   if (!a) return;
-  if (key === "homeManage") return show(a.name, homeManage(a), "home-dialog");
+  if (key === "homeManage") {
+    repairTicket = null;
+    return show(a.name, homeManage(a), "home-dialog");
+  }
   if (a === winRust) {
     if (key === "homeRepo" && M.open) return call("winrust.github");
     if (key !== "homeWinRustSettings" || !a.settings || launching.has(id)) return;
@@ -661,6 +714,30 @@ async function homeAction(key, id) {
     return loadHome(true);
   }
   if (a.locked || launching.has(id) || (a.pilotMissing && key === "homeChange")) return;
+  if (["homeDiagnose","homeRepairPlan","homeRepair"].includes(key)) {
+    if (!M.open || a.pilotMissing || installing(a) || !Object.hasOwn(descriptions,id)) return;
+    const ticket = repairTicket;
+    repairTicket = null;
+    if (key === "homeRepair") {
+      if (ticket?.id !== id || !ticket.confirm || unresolved(a) || isRunning(a)) return;
+      M.close();
+      return window.suiteBatch.repair(id, ticket.confirm);
+    }
+    const checking = key === "homeDiagnose";
+    if (!checking && (ticket?.id !== id || !ticket.allowed || unresolved(a) || isRunning(a))) return;
+    const initial = M.firstElementChild;
+    const result = await call(checking ? "suite.diagnose" : "suite.repairPlan", {id});
+    if (!M.open || M.firstElementChild !== initial || result?.id !== id) return;
+    if (checking) {
+      repairTicket = {id, allowed: result.repairable === true && !result.running && !result.blocked};
+      return show("Diagnostic de " + a.name, diagnosticReport(a, result), "home-dialog");
+    }
+    if (!result.confirm || result.state !== "repair") throw Error("Réparation non confirmée.");
+    repairTicket = {id, confirm: result.confirm};
+    return show("Réparer " + a.name + " ?", `<p>Réinstaller les fichiers de la version ${e(result.version)} depuis le MSI officiel vérifié (${e(bytes(result.size))}).</p>
+      <p>L’application doit rester fermée. Cette opération ne demande pas de supprimer les données du profil.</p>
+      <div class="buttons">${btn("close","Annuler")}${btn("homeRepair","Réparer","refresh-cw","primary",id)}</div>`, "home-dialog");
+  }
   if (key === "homeOriginal") {
     if (!M.open || !a.installed || !originals.has(id) || a.pilotMissing || installing(a)) return;
     M.close();
@@ -672,6 +749,21 @@ async function homeAction(key, id) {
     } finally {
       operation = null;
       drawHome();
+    }
+    return;
+  }
+  if (key === "homeMode") {
+    if (!M.open || savingAutoUpdate || !canSetMode(a) || !updateModes.some(([key]) => key === mode) || a.updateMode === mode) return;
+    savingAutoUpdate = true;
+    try {
+      const saved = await call("suite.policy", {id, mode});
+      if (saved?.id !== id || saved.mode !== mode) throw Error("Choix de mise à jour non confirmé.");
+      a.updateMode = mode;
+      if (M.open) M.close();
+      toast(a.name + " · " + updateModes.find(([key]) => key === mode)[1]);
+      window.suiteBatch?.repaint();
+    } finally {
+      savingAutoUpdate = false;
     }
     return;
   }
@@ -702,7 +794,7 @@ async function homeAction(key, id) {
     }
     return;
   }
-  if (inBatch(a)) return;
+  if (inBatch(a) || unresolved(a)) return;
   if (key === "homeManualUpdate" && M.open && a.installed && !a.locked && !a.pilotMissing && !installing(a)) {
     M.close();
     key = "homeChange";
@@ -711,6 +803,9 @@ async function homeAction(key, id) {
     return window.suiteBatch.install(id);
   }
   if (key === "homeChange" && a.batch?.state === "available") return window.suiteBatch.update(id);
+  if (key === "homeChange" && a.installed && ["defer","auto"].includes(a.updateMode)) {
+    return window.suiteBatch.refresh();
+  }
   if (key === "homeReview" && canReview(a)) {
     const list = a.alternatives.remove.map(name => `<li>${e(name)}</li>`).join("");
     return show("Remplacer par " + a.name + " ?",
