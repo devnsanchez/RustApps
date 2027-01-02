@@ -2,7 +2,7 @@
 
 RustApps 1.2.39 reconnaît un nouveau MSI ou EXE de la suite à partir d’une autorisation signée par produit. Une mise à jour ordinaire de RustFlix, par exemple, ne nécessite plus de recompiler RustApps. Un changement du format d’installation, du moteur multimédia contrôlé, de la clé ou du protocole peut encore nécessiter une nouvelle version de l’assistant.
 
-**Depuis RustApps 1.2.39 ou une version antérieure**, utilisez le [MSI officiel de la 1.2.40](https://github.com/devnsanchez/RustApps/releases/tag/windows-87cbb5bc39df625fcf5f07f472d858b2e88d08e9) après résolution de toute alerte, en suivant les [instructions d’installation](../INSTALLATION.md#rustapps-1240-pour-windows-x64). La 1.2.39 peut refuser sa propre copie temporaire lors de la mise à niveau.
+**Depuis RustApps 1.2.39 ou une version antérieure**, utilisez le [MSI officiel de la 1.2.41](https://github.com/devnsanchez/RustApps/releases/tag/windows-c858f382c0c3d77ec6f25da62cf227fe5162445f) après résolution de toute alerte, en suivant les [instructions d’installation](../INSTALLATION.md#rustapps-1241-pour-windows-x64). La 1.2.39 peut refuser sa propre copie temporaire lors de la mise à niveau.
 
 ## Règles de vérification
 

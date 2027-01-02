@@ -14,9 +14,9 @@ RustApps brings ten Windows apps into one library. See which ones are installed,
 
 ## Install RustApps
 
-If you use 1.2.39 or earlier, run the [official 1.2.40 MSI](https://github.com/devnsanchez/RustApps/releases/tag/windows-87cbb5bc39df625fcf5f07f472d858b2e88d08e9) once. The previous updater can reject its own temporary copy. Your profile is preserved.
+If you use 1.2.39 or earlier, run the [official 1.2.41 MSI](https://github.com/devnsanchez/RustApps/releases/tag/windows-c858f382c0c3d77ec6f25da62cf227fe5162445f) once. The previous updater can reject its own temporary copy. Your profile is preserved.
 
-With 1.2.40, interrupted downloads can resume. Windows installers run one at a time. If progress reporting stops, select **Actualiser le suivi** to check it again without restarting the installation.
+Starting with 1.2.40, interrupted downloads can resume. Windows installers run one at a time. If progress reporting stops, select **Actualiser le suivi** to check it again without restarting the installation.
 
 1. On the [official release page](https://github.com/devnsanchez/RustApps/releases/latest), find the Windows x64 MSI under **Assets**. Check the release notes for upgrade instructions.
 2. Before opening the installer, run `Get-FileHash -Algorithm SHA256 -LiteralPath 'path-to-your-downloaded-msi'` in PowerShell, replacing the example path with the file you saved. Compare all 64 characters with the published SHA-256 digest. Stop if the digest is missing, differs or Windows raises an alert. If the updater reports an earlier detection in the installation folder, check Windows Security’s protection history before proceeding.
