@@ -19,6 +19,7 @@ import rustify_msi as reader
 class DefenderTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(u, "CACHE", self.root / "cache"))
         self.cancel = threading.Event()
         self.plan = dict(app="rustapps", asset="RustApps-1.2.10-x64.msi", version="1.2.10",
                          running=True, size=3, sha256=hashlib.sha256(b"abc").hexdigest(),
@@ -628,6 +629,39 @@ Write-Output 'verified'
                 self.assertFalse(u.approved_unsigned_update(plan, path, proof, None))
         with patch.object(u, "FROZEN", False):
             self.assertFalse(u.approved_unsigned_update(plan, path, proof, None))
+
+    def test_relocated_self_update_requires_the_installed_bytes_and_exact_layout(self):
+        worker = "RustApps-Update.exe"
+        origin = self.root / "installed" / worker
+        copy = self.root / "RustApps-Update-42-1800000000000000000" / worker
+        for path in (origin, copy):
+            path.parent.mkdir()
+            path.write_bytes(b"worker")
+        with patch.object(u, "FROZEN", True), patch.object(u, "installed_suite_worker", return_value=origin), \
+                patch.object(tempfile, "gettempdir", return_value=str(self.root)), \
+                patch.object(sys, "executable", str(copy)), patch.object(sys, "argv", [worker, "--verify-self-copy"]), \
+                patch.object(sys, "stdout", io.StringIO()) as out:
+            u.main()
+            self.assertEqual(out.getvalue(), "OK\n")
+            self.assertTrue(u.trusted_self_worker())
+            with patch.object(sys, "executable", str(origin)):
+                self.assertFalse(u.trusted_self_worker(copy_only=True))
+            for path in (self.root / worker, copy.with_name("other.exe"),
+                         self.root / "outside" / copy.parent.name / worker):
+                path.parent.mkdir(exist_ok=True, parents=True)
+                path.write_bytes(b"worker")
+                with patch.object(sys, "executable", str(path)):
+                    self.assertFalse(u.trusted_self_worker())
+            copy.write_bytes(b"bad")
+            with self.assertRaises(RuntimeError):
+                u.main()
+            copy.write_bytes(b"worker")
+            origin.write_bytes(b"changed")
+            self.assertFalse(u.trusted_self_worker())
+            origin.unlink()
+            self.assertFalse(u.trusted_self_worker())
+        self.install.assert_not_called()
+        self.wait.assert_not_called()
 
     def test_diagnostics_do_not_expose_native_output(self):
         msi = self.mock_extraction()

@@ -49,17 +49,26 @@ fn cache(id: &str, name: &str) -> Option<Value> {
 }
 
 fn merge_progress(row: &mut Value, receipt: &Value, time: u64) {
-    if !active(row) {
+    if !active(row) && row["interrupted"] != true {
         return;
     }
     let same = receipt["app"] == row["id"]
         && receipt["job"] == row["job"]
         && receipt["commit"] == row["commit"]
         && receipt["sha256"] == row["sha256"];
-    if same && (active(receipt) || matches!(receipt["state"].as_str(), Some("error" | "done"))) {
+    if same
+        && receipt["updated"].as_u64().is_some_and(|stamp| {
+            stamp >= row["updated"].as_u64().unwrap_or_default()
+                || matches!(receipt["state"].as_str(), Some("error" | "done"))
+        })
+        && (active(receipt) || matches!(receipt["state"].as_str(), Some("error" | "done")))
+    {
         row["state"] = receipt["state"].clone();
         row["message"] = receipt["message"].clone();
-        if row["automatic"] == true && row["state"] == "waiting" {
+        row["queued"] = json!(row["state"] == "waiting" && receipt["queued"] == true);
+        row["interrupted"] = json!(false);
+        row["delayed"] = json!(false);
+        if row["automatic"] == true && row["state"] == "waiting" && row["queued"] != true {
             row["message"] = json!("La mise à jour sera installée quand vous quitterez RustApps.");
         }
         row["updated"] = receipt["updated"].clone();
@@ -84,15 +93,22 @@ fn merge_progress(row: &mut Value, receipt: &Value, time: u64) {
             row["currentVersion"] = row["version"].clone();
         }
     }
-    let grace = match row["state"].as_str() {
-        Some("waiting") => 120,
-        Some("installing") => 900,
-        Some("downloading") => 300,
-        _ => 90,
+    // A check may include extraction and a 180 s Defender scan. A Windows
+    // transaction alone may take 900 s, followed by another scan. A missed
+    // receipt is not evidence that the worker failed.
+    let (notice, timeout) = match row["state"].as_str() {
+        Some("waiting") => (120, 300),
+        Some("installing") => (900, 1800),
+        Some("downloading") => (90, 300),
+        Some("checking") => (90, 600),
+        _ => return,
     };
-    if active(row) && time.saturating_sub(row["updated"].as_u64().unwrap_or_default()) > grace {
+    let age = time.saturating_sub(row["updated"].as_u64().unwrap_or_default());
+    row["delayed"] = json!(age > notice && age <= timeout);
+    if age > timeout {
+        row["interrupted"] = json!(true);
         row["state"] = json!("error");
-        row["message"] = json!("Suivi interrompu. Relancez la vérification.");
+        row["message"] = json!("Suivi interrompu. Vérifiez la version avant de réessayer.");
     }
 }
 
@@ -105,7 +121,7 @@ fn snapshot(db: &Db) -> Result<Value> {
         {
             set[id] = Value::Null;
         }
-        if active(&set[id]) {
+        if active(&set[id]) || set[id]["interrupted"] == true {
             merge_progress(
                 &mut set[id],
                 &cache(id, "batch.json").unwrap_or_default(),
@@ -135,6 +151,9 @@ fn display(set: &Value) -> Value {
                     "downloaded",
                     "total",
                     "job",
+                    "delayed",
+                    "queued",
+                    "interrupted",
                     "managed",
                     "migration",
                 ] {
@@ -1206,8 +1225,18 @@ mod tests {
         assert_eq!(row["state"], "checking");
         let mut interrupted = row.clone();
         merge_progress(&mut interrupted, &receipt, 301);
+        assert_eq!(interrupted["state"], "checking");
+        assert_eq!(interrupted["delayed"], true);
+        merge_progress(&mut interrupted, &receipt, 701);
         assert_eq!(interrupted["state"], "error");
+        assert_eq!(interrupted["interrupted"], true);
         receipt["job"] = json!("new");
+        receipt["updated"] = json!(702);
+        merge_progress(&mut interrupted, &receipt, 703);
+        assert_eq!(interrupted["state"], "done");
+        assert_eq!(interrupted["interrupted"], false);
+        assert_eq!(interrupted["currentVersion"], interrupted["version"]);
+        receipt["updated"] = json!(110);
         receipt["state"] = json!("downloading");
         receipt["total"] = json!(4096);
         receipt["downloaded"] = json!(8192);
@@ -1226,6 +1255,37 @@ mod tests {
         merge_progress(&mut row, &receipt, 114);
         assert_eq!(row["state"], "done");
         assert_eq!(row["currentVersion"], row["version"]);
+        Ok(())
+    }
+
+    #[test]
+    fn queued_installer_and_late_receipts_keep_their_own_status() -> Result<()> {
+        let mut row = native("rustapps", &plan("rustapps"))?;
+        row["job"] = json!("job");
+        row["automatic"] = json!(true);
+        row["state"] = json!("checking");
+        let mut receipt = json!({"app":"rustapps","job":"job","sha256":row["sha256"],
+            "commit":row["commit"],"state":"waiting","queued":true,"updated":50,"message":"File Windows"});
+        merge_progress(&mut row, &receipt, 60);
+        assert_eq!(row["message"], "File Windows");
+        assert_eq!(display(&json!({"rustapps":row}))[0]["queued"], true);
+        receipt["state"] = json!("installing");
+        receipt["updated"] = json!(70);
+        merge_progress(&mut row, &receipt, 1000);
+        assert_eq!(row["state"], "installing");
+        assert_eq!(row["queued"], false);
+        assert_eq!(row["delayed"], true);
+        receipt["updated"] = json!(50);
+        receipt["state"] = json!("waiting");
+        merge_progress(&mut row, &receipt, 1001);
+        assert_eq!(row["state"], "installing");
+        receipt["state"] = json!("error");
+        receipt["updated"] = json!(1002);
+        merge_progress(&mut row, &receipt, 1003);
+        receipt["state"] = json!("done");
+        merge_progress(&mut row, &receipt, 1004);
+        assert_eq!(row["state"], "error");
+        assert_eq!(row["delayed"], false);
         Ok(())
     }
 

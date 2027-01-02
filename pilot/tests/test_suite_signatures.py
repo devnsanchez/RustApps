@@ -48,6 +48,7 @@ class SignatureSuite(unittest.TestCase):
                 self.assertEqual(run.call_args.kwargs["env"]["RP_EXPECTED"], "d" * 64)
 
     def test_refus_juste_avant_installation(self):
+        self.enterContext(patch.object(u, "CACHE", Path(self.enterContext(tempfile.TemporaryDirectory()))))
         plan = dict(app="sillage", version="0.4.11")
         with patch.object(u, "FROZEN", True), patch.object(u, "run", return_value=""), \
              patch.object(u, "launch_installer") as launch:
@@ -59,6 +60,7 @@ class SignatureSuite(unittest.TestCase):
 class OfficialSuite(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(u, "CACHE", self.root / "cache"))
         self.worker = self.root / "RustApps-Update.exe"
         self.worker.write_bytes(b"fixture")
         self.enterContext(patch.object(u, "FROZEN", True))

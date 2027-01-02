@@ -661,7 +661,7 @@ class NativeInstallerTests(unittest.TestCase):
                      patch.object(u, "status", side_effect=[info, {"running": False}]), \
                      patch.object(u, "validate_installer", side_effect=lambda *a: events.append("verified")), \
                      patch.object(u, "request_exit", side_effect=request_exit) as close, \
-                     patch.object(u, "install_native", side_effect=lambda *a: events.append("installed")), \
+                     patch.object(u, "install_native", side_effect=lambda *a, **kw: events.append("installed")), \
                      patch.object(u, "reopen", side_effect=lambda *a: events.append("open")), \
                      patch.object(cancel, "wait", return_value=False):
                     u.native_update(plan, Path(d), report, cancel, False)

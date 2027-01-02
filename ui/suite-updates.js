@@ -17,8 +17,13 @@ window.suiteBatch = (() => {
     current: ["À jour", "check"],
   };
   const active = (r) => ["checking", "downloading", "waiting", "installing"].includes(r.state);
+  const delayed = (r) => active(r) && r.delayed === true;
+  const interrupted = (r) => r.state === "error" && r.interrupted === true && !!r.job;
+  const queued = (r) => r.state === "waiting" && r.queued === true;
+  const label = (r) => interrupted(r) ? "Suivi interrompu" : statuses[r.state][0];
   const ready = (r) => r.state === "available" && !!r.commit;
   const name = (id) => suite.find(([key]) => key === id)?.[1];
+  const maxMisses = 8;
   let snapshot = [],
     started = false,
     busy = false,
@@ -27,6 +32,8 @@ window.suiteBatch = (() => {
     generation = 0,
     waitingDelay = 1400,
     missedPolls = 0,
+    lateReads = 0,
+    reading = false,
     lastChange = "";
 
   function rows() {
@@ -57,6 +64,28 @@ window.suiteBatch = (() => {
       }
       return { ...r };
     });
+  }
+
+  // A local receipt can resolve a lost acknowledgement. Never submit the
+  // request again or let a missing job hide the other transfers in the batch.
+  function progressRows(data, previous) {
+    let received = false;
+    const result = normalize(data).map((row) => {
+      const last = previous.find((item) => item.id === row.id);
+      if (!last || (!active(last) && !interrupted(last))) return row;
+      const tracked = active(row) || row.state === "done" || row.state === "error";
+      if (last.confirmationError) {
+        if (!data.some((r) => r?.id === row.id && Object.hasOwn(statuses, r.state))) return last;
+        received = true;
+        if (tracked && row.job && (!last.commit || row.commit === last.commit)) return row;
+        return { id: row.id, state: "error", message: last.confirmationError };
+      }
+      if (!tracked || (last.job && row.job !== last.job)) return { ...last, delayed: true };
+      received = true;
+      return row;
+    });
+    if (!received) throw Error("Suivi incomplet.");
+    return result;
   }
 
   function versions(r) {
@@ -120,7 +149,9 @@ window.suiteBatch = (() => {
 
   function note(r) {
     if (ready(r)) return [r.message, restartNotice([r])].filter(Boolean).join(" ");
+    if (queued(r)) return r.message || "Une autre installation est en cours. Reprise automatique.";
     if (r.state === "waiting") return r.message || "L’installation reprendra à la fermeture.";
+    if (r.state === "checking" || r.state === "installing") return r.message || "";
     if (r.state === "manual") return r.message || "Version à confirmer.";
     if (r.state === "error") return r.message || "Vérifiez la connexion puis réessayez.";
     if (r.state === "done" && r.message?.includes(" · ")) return r.message;
@@ -137,12 +168,12 @@ window.suiteBatch = (() => {
   }
 
   function line(r, onlyOffer) {
-    const [label, glyph] = statuses[r.state];
+    const glyph = interrupted(r) ? "clock" : statuses[r.state][1];
     const meta = [versions(r), ready(r) && downloadSize([r])].filter(Boolean).join(" · ");
     const message = note(r);
     const control = ready(r) || r.state === "manual"
       ? actionButton(r, ready(r) && onlyOffer)
-      : `<span class="sb-state">${I(glyph, glyph === "loader-circle" ? "spin" : "")}${e(label)}</span>`;
+      : `<span class="sb-state">${I(glyph, glyph === "loader-circle" ? "spin" : "")}${e(label(r))}</span>`;
     return `<li class="sb-row" data-state="${r.state}">
       ${appIcon(r)}
       <div class="sb-app"><strong>${e(name(r.id))}</strong>
@@ -159,7 +190,8 @@ window.suiteBatch = (() => {
     const working = list.filter(active);
     const manual = list.filter((r) => r.state === "manual").length;
     const locked = list.filter((r) => r.state === "locked").length;
-    const failed = list.filter((r) => r.state === "error").length;
+    const failed = list.filter((r) => r.state === "error" && !interrupted(r)).length;
+    const paused = list.filter(interrupted).length;
     const done = list.filter((r) => r.state === "done").length;
     let heading = "Aucune mise à jour disponible";
     let glyph = "circle-check";
@@ -176,11 +208,15 @@ window.suiteBatch = (() => {
       else if (working.every((r) => r.state === "waiting")) {
         glyph = "clock";
         heading = "Installation en attente";
+        if (compact && working.every(queued)) notes.push("Une autre installation est en cours. Reprise automatique.");
       } else
         heading = working.length === 1 ? "1 mise à jour en cours" : working.length + " mises à jour en cours";
     } else if (failed || warning) {
       heading = "Vérification incomplète";
       glyph = "circle-x";
+    } else if (paused) {
+      heading = "Suivi interrompu";
+      glyph = "clock";
     } else if (manual) {
       heading = "Vérification manuelle";
       glyph = "info";
@@ -192,6 +228,7 @@ window.suiteBatch = (() => {
     else if (list.length && list.every((r) => r.state === "current"))
       heading = "Toutes les applications sont à jour";
     if (failed) notes.push(failed + (failed === 1 ? " échec" : " échecs"));
+    if (paused) notes.push(paused + (paused === 1 ? " résultat à confirmer" : " résultats à confirmer"));
     if (manual && (count || working.length || failed || warning)) notes.push(manual + " à vérifier");
     if (locked) notes.push(locked + (locked === 1 ? " application verrouillée" : " applications verrouillées"));
     const changed = compact ? available.filter(r => r.message).map(r => name(r.id)) : [];
@@ -207,7 +244,7 @@ window.suiteBatch = (() => {
   function singleSummary(r) {
     const description = ready(r)
       ? [versions(r), downloadSize([r])].filter(Boolean).join(" · ")
-      : statuses[r.state][0];
+      : label(r);
     const message = note(r);
     return `${appIcon(r)}
       <div class="sb-summary" data-state="${r.state}">
@@ -235,7 +272,10 @@ window.suiteBatch = (() => {
     const available = visible.filter(ready);
     const single = compact && visible.length === 1 ? visible[0] : null;
     const actions = [];
-    if (!compact || warning || visible.some((r) => r.state === "error"))
+    const retry = (missedPolls >= 3 && visible.some(active)) || visible.some(delayed);
+    if (retry || visible.some(interrupted))
+      actions.push(`<button type="button" class="secondary" data-suite-op="resume" ${busy ? "disabled" : ""}>${I("refresh-cw")}Actualiser le suivi</button>`);
+    if (!retry && (!compact || warning || visible.some((r) => r.state === "error")))
       actions.push(`<button type="button" class="secondary" data-suite-op="refresh" ${busy ? "disabled" : ""}>${I("refresh-cw")}Vérifier</button>`);
     if (single?.state === "manual") actions.push(actionButton(single, false));
     if (available.length > 1 || (compact && available.length))
@@ -248,6 +288,9 @@ window.suiteBatch = (() => {
         ${actions.length ? `<div class="sb-actions">${actions.join("")}</div>` : ""}
       </div>
       ${warning ? `<p class="sb-warning" role="alert">${e(warning)}</p>` : ""}
+      ${retry ? `<p class="sb-warning" role="status">${missedPolls >= maxMisses
+        ? "Suivi suspendu. Actualisez le suivi pour connaître le résultat."
+        : "Suivi retardé. RustApps réessaie automatiquement sans relancer l’installation."}</p>` : ""}
       ${compact && content ? `<details><summary>${I("chevron-down")}Détails par application</summary>${content}</details>` : content}
     </section>`;
     if (panel.html === html && element.firstElementChild === panel.section) return;
@@ -273,7 +316,7 @@ window.suiteBatch = (() => {
     const fingerprint = JSON.stringify(list);
     // Repeated snapshots are normal during a long transfer. Names can change
     // independently when the catalogue refreshes. Do not lose an open list.
-    const view = JSON.stringify([busy, warning, suite.map(([, title]) => title)]);
+    const view = JSON.stringify([busy, warning, missedPolls >= 3, missedPolls >= maxMisses, suite.map(([, title]) => title)]);
     for (const [element, panel] of panels) {
       if (panel.rows === fingerprint && panel.view === view && panel.mode === panel.compact &&
           element.firstElementChild === panel.section && panel.section) continue;
@@ -288,14 +331,16 @@ window.suiteBatch = (() => {
   }
 
   async function request(action, args = {}) {
-    if (busy) return;
     const poll = action === "suite.progress";
+    if (busy || (poll && reading)) return;
+    reading = poll;
     const manual = action === "suite.update";
     const previous = snapshot;
     const token = ++generation;
     clearTimeout(timer);
     if (!poll) {
       missedPolls = 0;
+      lateReads = 0;
       waitingDelay = 1400;
       busy = true;
       warning = "";
@@ -319,44 +364,61 @@ window.suiteBatch = (() => {
       const data = await call(action, args);
       // A late local progress response must never undo a newer selection.
       if (token !== generation) return;
+      if (args.items && Array.isArray(data) && args.items.some(({id}) =>
+        !data.some((r) => r?.id === id && Object.hasOwn(statuses, r.state)))) {
+        throw Error("Confirmation incomplète. Relancez la vérification.");
+      }
       if (manual) {
         if (data?.opened !== true) throw Error("L’assistant RustPilot est indisponible.");
         snapshot = snapshot.map((r) =>
           r.id === args.id ? { ...r, message: "Assistant RustPilot ouvert." } : r,
         );
-      } else snapshot = normalize(data);
+      } else snapshot = poll ? progressRows(data, previous) : normalize(data);
       if (poll) {
         missedPolls = 0;
-        const onlyWaiting = snapshot.every(r => !active(r) || r.state === "waiting");
+        const onlyWaiting = snapshot.every(r => !active(r) || r.state === "waiting" || delayed(r));
         waitingDelay = onlyWaiting && JSON.stringify(snapshot) === JSON.stringify(previous)
           ? Math.min(8000, waitingDelay * 2) : 1400;
       }
     } catch (error) {
       if (token !== generation) return;
       // Retry the local receipt only. Never replay a submission, install or scan.
-      if (poll && ++missedPolls <= 2) return;
+      if (poll) {
+        missedPolls++;
+        return;
+      }
+      if (args.items) {
+        snapshot = snapshot.map((r) => args.items.some((i) => i.id === r.id)
+          ? { ...r, message: "Confirmation en attente…", confirmationError: error?.message || "Demande non confirmée. Relancez la vérification." }
+          : r);
+        return;
+      }
       warning = error?.message || "Impossible de vérifier les mises à jour.";
       if (action === "suite.scan") {
         snapshot = suite.map(
           ([id]) => previous.find((r) => r.id === id && active(r)) || { id, state: "manual" },
         );
-      } else if (!manual) {
-        snapshot = snapshot.map((r) =>
-          (poll ? active(r) : args.items.some((i) => i.id === r.id))
-            ? { ...r, state: "error", message: "Relancez la vérification pour connaître l’état." }
-            : r,
-        );
       }
     } finally {
       if (token === generation) {
+        reading = false;
         busy = false;
-        if (snapshot.some(active)) {
-          const interval = missedPolls ? 1400 : snapshot.some((r) => r.state === "downloading") ? 650 : waitingDelay;
-          timer = setTimeout(() => request("suite.progress"), interval);
+        if (missedPolls < maxMisses && snapshot.some(active)) {
+          const interval = missedPolls ? Math.min(30000, 1400 * 2 ** (missedPolls - 1))
+            : snapshot.some((r) => r.state === "downloading" && !delayed(r)) ? 650 : waitingDelay;
+          timer = setTimeout(resume, interval);
+          lateReads = 0;
+        } else if (snapshot.some(interrupted) && lateReads < 2 && missedPolls < maxMisses) {
+          // Two final reads after the worker's grace period, then manual only.
+          timer = setTimeout(resume, 15000 * ++lateReads);
         }
         render();
       }
     }
+  }
+
+  function resume() {
+    if (snapshot.some((r) => active(r) || interrupted(r))) return request("suite.progress");
   }
 
   function refresh() {
@@ -373,6 +435,7 @@ window.suiteBatch = (() => {
 
   function install(id) {
     const row = rows().find(item => item.id === id);
+    if (row && (active(row) || row.state === "locked" || row.state === "error")) return;
     if (!row || row.state !== "missing") return request("suite.update", { id });
     return request("suite.install", { id, items: [{ id }] });
   }
@@ -388,6 +451,7 @@ window.suiteBatch = (() => {
     if (!button || button.disabled) return;
     if (button.dataset.suiteOp === "all") updateAll();
     if (button.dataset.suiteOp === "one") update(button.dataset.id);
+    if (button.dataset.suiteOp === "resume") return resume();
     if (button.dataset.suiteOp === "refresh") {
       syncSuiteIdentity(true);
       refresh();
@@ -410,5 +474,5 @@ window.suiteBatch = (() => {
     draw(element, panels.get(element), rows());
   }
 
-  return { mount, refresh, rows, install, update, updateAll, progress, restartNotice, note, repaint: render };
+  return { mount, refresh, resume, rows, install, update, updateAll, progress, restartNotice, note, repaint: render };
 })();

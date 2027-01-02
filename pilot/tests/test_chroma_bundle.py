@@ -29,6 +29,7 @@ def publication(*names):
 
 class ChromaBundleTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(u, "CACHE", Path(self.enterContext(tempfile.TemporaryDirectory()))))
         self.enterContext(patch.object(u, "FROZEN", True))
         self.enterContext(patch.object(u, "system_powershell", return_value=Path("powershell.exe")))
         self.enterContext(patch.object(u.subprocess, "run", side_effect=AssertionError("Processus imprévu")))

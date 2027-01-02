@@ -211,6 +211,7 @@ test("pilotage ancien, actualisation explicite et refus des réponses ambiguës"
 
 test("un retour de progression tardif ne remplace pas la dernière sélection", async () => {
   const { api, host, responses, calls, tick, scheduled } = fixture();
+  const panel = host();
   let release;
   const waiting = available.map((r) => (r.id === "luma" ? { ...r, state: "waiting" } : r));
   responses.push(
@@ -223,7 +224,7 @@ test("un retour de progression tardif ne remplace pas la dernière sélection", 
     new Error("Accès temporairement indisponible"),
     new Error("Arrêt"),
   );
-  await api.mount(host());
+  await api.mount(panel);
   const old = tick();
   await api.update("rustapps");
   assert.deepEqual(calls[2], [
@@ -233,13 +234,132 @@ test("un retour de progression tardif ne remplace pas la dernière sélection", 
   release(available);
   await old;
   assert.equal(api.rows()[0].state, "waiting");
-  assert.equal(api.rows()[2].state, "error");
+  assert.equal(api.rows()[2].state, "checking");
   await tick();
   await tick();
   assert.equal(api.rows()[0].state, "waiting");
+  assert.doesNotMatch(panel.innerHTML, /Suivi retardé/);
   await tick();
-  assert.equal(api.rows()[0].state, "error");
+  assert.equal(api.rows()[0].state, "waiting");
+  assert.match(panel.innerHTML, /Suivi retardé/);
+  assert.match(panel.innerHTML, /data-suite-op="resume"/);
+  assert.doesNotMatch(panel.innerHTML, /data-suite-op="refresh"|Échec/);
+  responses.push(available.map(r => r.id === "luma" ? { ...r, state:"done" } : r));
+  await Promise.all([api.resume(), api.resume()]);
+  assert.equal(api.rows()[0].state, "done");
+  assert.equal(api.rows()[2].state, "error");
+  assert.match(panel.innerHTML, /Hors ligne/);
+  assert.doesNotMatch(panel.innerHTML, /Suivi retardé|data-suite-op="resume"/);
+  assert.deepEqual(calls.slice(3).map(([cmd]) => cmd), Array(4).fill("suite.progress"));
   assert.equal(scheduled.size, 0);
+});
+
+test("une perte prolongée du suivi conserve les octets et relit seulement les reçus", async () => {
+  const { api, host, responses, calls, tick, delay, scheduled } = fixture([suite[0]]);
+  const panel = host();
+  const downloading = { ...available[0], state:"downloading", job:"job1", downloaded:3, total:8 };
+  responses.push([available[0]], [downloading]);
+  await api.mount(panel, {compact:true});
+  await api.updateAll();
+  for (const ms of [1400, 2800, 5600, 11200, 22400, 30000, 30000]) {
+    responses.push(Error("Lecture impossible"));
+    await tick();
+    assert.equal(delay(), ms);
+    assert.match(panel.innerHTML, /3 \/ 8.+37 %/);
+    assert.doesNotMatch(panel.innerHTML, /Échec|Mettre à jour/);
+  }
+  responses.push([{ ...downloading, downloaded:6 }], [{ ...downloading, state:"done" }]);
+  await tick();
+  assert.equal(delay(), 650);
+  assert.match(panel.innerHTML, /6 \/ 8.+75 %/);
+  assert.doesNotMatch(panel.innerHTML, /Suivi retardé/);
+  await tick();
+  assert.equal(api.rows()[0].state, "done");
+  assert.equal(scheduled.size, 0);
+  assert.deepEqual(calls.map(([cmd]) => cmd).filter(c => c !== "suite.progress"), ["suite.scan","suite.batch"]);
+});
+
+test("la première installation sans réponse reprend le bon suivi sans rouvrir l’assistant", async () => {
+  const { api, host, responses, calls, tick, scheduled } = fixture([suite[0]]);
+  const panel = host();
+  const job = {id:"luma", state:"checking", job:"new", message:"Analyse <MSI>…"};
+  responses.push([{id:"luma",state:"missing"}], Error("Réponse perdue"), [job],
+    [{...job,state:"installing",message:"Installation Windows…"}], [{...job,state:"done"}]);
+  await api.mount(panel, {compact:true});
+  await api.install("luma");
+  await api.install("luma");
+  assert.match(panel.innerHTML, /Confirmation en attente/);
+  await tick();
+  assert.match(panel.innerHTML, /Analyse &lt;MSI>/);
+  await tick();
+  assert.match(panel.innerHTML, /Installation Windows/);
+  await tick();
+  assert.equal(api.rows()[0].state, "done");
+  assert.equal(scheduled.size, 0);
+  assert.deepEqual(calls.map(([cmd]) => cmd), ["suite.scan","suite.install","suite.progress","suite.progress","suite.progress"]);
+});
+
+test("un suivi retardé ou incomplet reste lié au bon travail sans bloquer les autres", async () => {
+  const { api, host, responses, tick, scheduled } = fixture(suite.slice(0,2));
+  const panel = host();
+  const one = {id:"luma", state:"installing", job:"new"};
+  const two = {id:"sillage", state:"waiting", job:"other", queued:true};
+  responses.push([{...one, delayed:true},two], [{...two,state:"done"}],
+    [{...one,job:"old",state:"done"},{...two,state:"done"}],
+    [{...one,state:"done"},{...two,state:"done"}]);
+  await api.mount(panel, {compact:true});
+  assert.match(panel.innerHTML, /Suivi retardé/);
+  assert.match(panel.innerHTML, /autre installation/);
+  assert.doesNotMatch(panel.innerHTML, /fermeture/);
+  for (let i=0; i<2; i++) {
+    await tick();
+    assert.equal(api.rows()[0].state, "installing");
+    assert.equal(api.rows()[0].job, "new");
+    assert.equal(api.rows()[1].state, "done");
+  }
+  await tick();
+  assert.equal(api.rows()[0].state, "done");
+  assert.doesNotMatch(panel.innerHTML, /Suivi retardé/);
+  assert.equal(scheduled.size, 0);
+});
+
+test("les nouvelles lectures s’arrêtent en cas de panne persistante et restent accessibles", async () => {
+  const { api, host, responses, tick, scheduled, calls } = fixture([suite[0]]);
+  const panel = host();
+  const job = {id:"luma", state:"installing", job:"1"};
+  responses.push([job], ...Array(5).fill(Error("Indisponible")), [], [{...job,job:"old"}], [], [{...job, state:"done"}]);
+  await api.mount(panel);
+  for (let i=0; i<8; i++) await tick();
+  assert.equal(scheduled.size, 0);
+  assert.match(panel.innerHTML, /Suivi suspendu/);
+  assert.doesNotMatch(panel.innerHTML, /Échec|automatiquement/);
+  assert.match(panel.innerHTML, /data-suite-op="resume"/);
+  await api.resume();
+  assert.equal(api.rows()[0].state, "done");
+  assert.equal(scheduled.size, 0);
+  assert.doesNotMatch(panel.innerHTML, /Suivi suspendu/);
+  assert.ok(calls.slice(1).every(([cmd]) => cmd === "suite.progress"));
+});
+
+test("une fois le délai dépassé, deux dernières lectures puis une reprise manuelle sans réinstallation", async () => {
+  const { api, host, responses, tick, scheduled, delay, calls } = fixture([suite[0]]);
+  const panel = host();
+  const job = {id:"luma", state:"error", interrupted:true, job:"1", message:"Vérifiez la version."};
+  responses.push([job], [job], [{...job, job:"old", state:"done"}], [{...job, state:"done"}]);
+  await api.mount(panel);
+  for (const ms of [15000, 30000]) {
+    assert.equal(delay(), ms);
+    await tick();
+  }
+  assert.equal(scheduled.size, 0);
+  assert.match(panel.innerHTML, /Suivi interrompu/);
+  assert.match(panel.innerHTML, /data-suite-op="resume"/);
+  assert.doesNotMatch(panel.innerHTML, /[Éé]chec|installée/);
+  await api.resume();
+  await api.resume();
+  assert.equal(api.rows()[0].state, "done");
+  assert.equal(scheduled.size, 0);
+  assert.deepEqual(calls.map(([cmd]) => cmd), ["suite.scan","suite.progress","suite.progress","suite.progress"]);
 });
 
 test("attente stable espacée, reprise du suivi sans deuxième installation", async () => {

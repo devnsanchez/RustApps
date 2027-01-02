@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Banc manuel pour le seul brouillon non signé de RustApps 1.2.39.
+# Banc manuel pour le seul brouillon non signé de RustApps 1.2.40.
 # Aucun réglage de sécurité, aucune publication et aucun poste local.
 [CmdletBinding()]
 param()
@@ -22,7 +22,7 @@ $registry = 'HKCU:\Software\RustApps\Installer'
 if ((Test-Path -LiteralPath $installDir) -or (Test-Path -LiteralPath $profileDir) -or
     (Test-Path -LiteralPath $registry)) { throw 'Poste déjà utilisé.' }
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-if ($version -cne '1.2.39' -or $env:EXPECTED -in @(
+if ($version -cne '1.2.40' -or $env:EXPECTED -in @(
         '86fb4c7eb535f5ffc558ae0b270a9afa8a6c5716d292fd8c5f827b9c28f44b9e',
         'a2397a69b8f57fbc6f1217020e2c15b8783b8ad629e454cc8a820fd4b538e6c7',
         'f227605f6d92ebee38c9b6a57cfd20ef6ae1e359d40da20785dab3f04b3d1b50',
@@ -31,7 +31,7 @@ if ($version -cne '1.2.39' -or $env:EXPECTED -in @(
         '7160fc0c6c90cec55a354a5408f9d27ef5bc45cc77b9f1f15f21a958f8c6d3c8'
     )) { throw 'Version ou empreinte non admissible.' }
 . (Join-Path $PSScriptRoot 'UpgradeChecks.ps1')
-$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.39-x64.msi'
+$msi = Join-Path $env:RUNNER_TEMP 'RustApps-1.2.40-x64.msi'
 $baseline = Join-Path $env:RUNNER_TEMP 'baseline.msi'
 $fresh = $env:BASELINE -ceq 'fresh'
 switch -CaseSensitive -Exact ($env:BASELINE) {
@@ -120,6 +120,11 @@ switch -CaseSensitive -Exact ($env:BASELINE) {
     }
     '1.2.38' {
         $reference = Get-RustAppsBaseline1238
+        $baselineHash = $reference.Sha256
+        $baselineRevision = $reference.Revision
+    }
+    '1.2.39' {
+        $reference = Get-RustAppsBaseline1239
         $baselineHash = $reference.Sha256
         $baselineRevision = $reference.Revision
     }
@@ -284,7 +289,7 @@ function Install-TestPackage([string]$Path, [string]$Digest, [string]$ExpectedVe
         if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne $Digest) { throw 'Empreinte MSI incohérente.' }
         $content = Get-PackageContent $Path $ExpectedVersion $files
         $hashes = $content.Hashes
-        if ($ExpectedVersion -cin '1.2.36','1.2.37','1.2.38') {
+        if ($ExpectedVersion -cin '1.2.36','1.2.37','1.2.38','1.2.39') {
             if ($stream.Length -ne $reference.Bytes) { throw "Taille du MSI $ExpectedVersion incorrecte." }
             foreach ($id in $files.Keys) {
                 if ($hashes[$id] -cne $reference.Files[$files[$id]]) { throw "Contenu $ExpectedVersion incorrect pour $id." }
@@ -436,11 +441,35 @@ try {
     if ((Get-FileHash -InputStream $lock -Algorithm SHA256).Hash -cne $candidateHashes['RustPilot\RustApps-Update.exe']) {
         throw 'Le worker installé a changé.'
     }
+    if ($env:BASELINE -ceq '1.2.39') {
+        # L'auto-mise à jour s'exécute hors du dossier que Windows Installer remplace.
+        # Reproduire le chemin créé par RustPilot, sans lancer de mise à jour.
+        $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() * 1000000L
+        $name = "RustApps-Update-$PID-$stamp"
+        if ($name -cnotmatch '\ARustApps-Update-[1-9][0-9]*-[1-9][0-9]{18}\z') {
+            throw 'Nom de dossier temporaire incorrect.'
+        }
+        $folder = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) $name)
+        if ($folder.Name -cne $name -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Dossier de copie incorrect.'
+        }
+        $copy = Join-Path $folder.FullName 'RustApps-Update.exe'
+        [IO.File]::Copy($worker, $copy, $false)
+        $guard = [IO.File]::Open($copy, 'Open', 'Read', 'Read')
+        try {
+            if ((Get-FileHash -InputStream $guard -Algorithm SHA256).Hash -cne $candidateHashes['RustPilot\RustApps-Update.exe']) {
+                throw 'Copie temporaire différente du worker installé.'
+            }
+            $reply = @(& $copy --verify-self-copy)
+            Assert-RustAppsSelfCopyResult $LASTEXITCODE $reply
+            Write-Output 'Copie temporaire de mise à jour vérifiée'
+        } finally { $guard.Dispose() }
+    }
     $verified = @{}
     $updated = 'rustify','rustmeeter','luma','chroma'
     foreach ($id in $packages.Keys) {
-        # La migration depuis la dernière version publique doit valider les neuf clients.
-        $verify = $env:BASELINE -ceq '1.2.38' -or $packages[$id].baseline -ceq $env:BASELINE
+        # Contrôler les neuf clients depuis les versions précédant et introduisant le catalogue signé.
+        $verify = $env:BASELINE -cin '1.2.38','1.2.39' -or $packages[$id].baseline -ceq $env:BASELINE
         if ($env:BASELINE -ceq '1.2.36' -and $id -cin $updated) { $verify = $true }
         if ($id -ceq 'luma' -and $env:BASELINE -cin '1.2.35','1.2.37') { $verify = $true }
         if ($env:BASELINE -ceq '1.2.35' -and $id -in 'rustsynapse','sillage','rustrecord') { $verify = $true }
@@ -489,8 +518,8 @@ try {
         Write-Output "$($result.url) $($result.size) octets SHA-256 $($result.sha256) vérifié sans installation"
     }
     if (!$verified.Count) { throw 'Aucun paquet officiel testé sur ce poste.' }
-    if ($env:BASELINE -ceq '1.2.38' -and $verified.Count -ne 9) {
-        throw 'Les neuf clients doivent être vérifiés après migration depuis la 1.2.38.'
+    if ($env:BASELINE -cin '1.2.38','1.2.39' -and $verified.Count -ne 9) {
+        throw "Les neuf clients doivent être vérifiés après migration depuis la $env:BASELINE."
     }
     if ($env:BASELINE -ceq '1.2.37' -and !$verified['luma']) {
         throw 'Contrôle de RustFlix absent après migration depuis la 1.2.37.'

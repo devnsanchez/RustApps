@@ -4,12 +4,14 @@ import argparse
 import contextlib
 from dataclasses import dataclass
 import hashlib
+import http.client
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -428,9 +430,11 @@ class GithubDownloads(urllib.request.HTTPRedirectHandler):
         return redirected
 
 
-def request(url, timeout=15, *, accept="application/vnd.github+json", method="GET"):
+def request(url, timeout=15, *, accept="application/vnd.github+json", method="GET", offset=0):
     opener = urllib.request.build_opener(GithubDownloads())
     headers = {"User-Agent": USER_AGENT, "Accept": accept}
+    if offset:
+        headers["Range"] = f"bytes={offset}-"
     return opener.open(urllib.request.Request(url, headers=headers, method=method), timeout=timeout)
 
 
@@ -752,31 +756,69 @@ def fetch(key, *, owns_install_lock=False):
                 **(remote or {"version": None, "commit": None}))
 
 
+def transient_transfer(error):
+    if isinstance(error, urllib.error.HTTPError):
+        error.close()
+        return error.code in (408, 500, 502, 503, 504) and not (error.headers or {}).get("Retry-After")
+    if isinstance(error, urllib.error.URLError):
+        error = error.reason
+    return isinstance(error, (TimeoutError, ConnectionError, socket.gaierror, http.client.IncompleteRead))
+
+
 def download(plan, path, cancel, report):
-    with request(plan["url"], 45) as response, path.open("xb") as file:
-        total = 0
-        previous = -1
-        checksum = hashlib.sha256()
-        while not cancel.is_set():
-            chunk = response.read(256 * 1024)
-            if not chunk:
-                break
-            total += len(chunk)
-            require(total <= plan["size"], "Taille du téléchargement dépassée.")
-            checksum.update(chunk)
-            file.write(chunk)
-            percent = total * 100 // plan["size"]
-            if percent != previous:
-                message = f"{percent} %  ·  {total / 1048576:.1f} sur {plan['size'] / 1048576:.1f} Mo"
-                if plan.get("native"):
-                    report("Téléchargement", message, False, total, plan["size"])
-                else:
-                    report("Téléchargement", message)
-                previous = percent
-        if cancel.is_set():
-            return
-        require(total == plan["size"] and checksum.hexdigest() == plan["sha256"],
-                "Paquet incomplet ou empreinte SHA-256 incorrecte. Installation annulée.")
+    """Reprendre uniquement le transfert du même paquet dans le fichier privé du lot."""
+    size = plan["size"]
+    total, previous = 0, -1
+    checksum = hashlib.sha256()
+    with path.open("xb") as file:
+        for attempt in range(3):
+            if cancel.is_set():
+                return
+            try:
+                options = {"offset": total} if total else {}
+                with request(plan["url"], 45, **options) as response:
+                    status_code = getattr(response, "status", 200)
+                    if status_code == 206:
+                        require(total and response.headers.get_all("Content-Range") == [f"bytes {total}-{size-1}/{size}"],
+                                "Reprise du téléchargement incohérente. Installation annulée.")
+                    else:
+                        require(status_code == 200, "Réponse de téléchargement inattendue.")
+                        if total:
+                            # Le serveur peut ignorer Range et renvoyer le fichier entier.
+                            file.seek(0)
+                            file.truncate()
+                            total, previous = 0, -1
+                            checksum = hashlib.sha256()
+                    while not cancel.is_set():
+                        chunk = response.read(256 * 1024)
+                        if not chunk:
+                            break
+                        total += len(chunk)
+                        require(total <= size, "Taille du téléchargement dépassée.")
+                        checksum.update(chunk)
+                        file.write(chunk)
+                        percent = total * 100 // size
+                        if percent != previous:
+                            message = f"{percent} %  ·  {total / 1048576:.1f} sur {size / 1048576:.1f} Mo"
+                            if plan.get("native"):
+                                report("Téléchargement", message, False, total, size)
+                            else:
+                                report("Téléchargement", message)
+                            previous = percent
+                    if cancel.is_set():
+                        return
+                    if total == size:
+                        require(checksum.hexdigest() == plan["sha256"],
+                                "Empreinte SHA-256 incorrecte. Installation annulée.")
+                        return
+            except (OSError, http.client.IncompleteRead) as error:
+                if not transient_transfer(error) or total == size:
+                    raise
+            if attempt == 2:
+                raise RuntimeError("Téléchargement interrompu. Vérifiez la connexion puis réessayez.")
+            report("Téléchargement", f"Connexion interrompue. Nouvelle tentative {attempt + 2} sur 3…")
+            if cancel.wait(1 + 2 * attempt):
+                return
 
 
 def package_files(key, version):
@@ -962,7 +1004,7 @@ def approved_unsigned_update(plan, path, proof, previous):
     catalogue = (proof.get("SignedCatalogue") == "v1" and FROZEN
                  and re.fullmatch(r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}", version)
                  and tuple(map(int, version.split("."))) > (1, 2, 39)
-                 and Path(sys.executable) == installed_suite_worker()
+                 and trusted_self_worker()
                  and (previous is None or previous.get("SignedCatalogue") == "v1"))
     return ((catalogue or ("SignedCatalogue" not in proof
                            and re.fullmatch(r"1\.2\.(?:1[5-9]|2[0-9]|3[0-8])", version)))
@@ -1577,6 +1619,38 @@ def installed_suite_worker():
     return Path(directory.value) / "Programs/RustApps/RustPilot/RustApps-Update.exe"
 
 
+def self_copy_matches(installed, worker):
+    # RustPilot lance cette copie pour que Windows Installer puisse remplacer
+    # le programme d'origine. Ne jamais admettre un autre emplacement ou
+    # conserver les verrous des exécutables pendant la transaction MSI.
+    if (worker.name != "RustApps-Update.exe" or not worker.is_absolute()
+            or not re.fullmatch(r"RustApps-Update-[1-9][0-9]{0,9}-[1-9][0-9]{18}", worker.parent.name)):
+        return False
+    plain(worker)
+    plain(installed)
+    if not worker.parent.parent.samefile(Path(tempfile.gettempdir())) or worker.samefile(installed):
+        return False
+    expected = digest(installed)
+    if not expected or not installed.stat().st_size:
+        return False
+    with locked_installer(installed, expected), locked_installer(worker, expected):
+        return True
+
+
+def trusted_self_worker(*, copy_only=False):
+    if not FROZEN:
+        return False
+    try:
+        worker = Path(sys.executable)
+        installed = installed_suite_worker()
+        if worker == installed:
+            plain(worker)
+            return not copy_only and worker.is_file()
+        return self_copy_matches(installed, worker)
+    except (OSError, RuntimeError):
+        return False
+
+
 def catalogue_identity(plan, path):
     """Reconstituer la ligne attendue depuis l'offre, jamais depuis le catalogue."""
     key = plan["app"]
@@ -1851,7 +1925,54 @@ def launch_installer(plan, path, registered, *, reviewed_msi=None):
     return program
 
 
+INSTALL_QUEUE = "En attente de l’autre installation"
+
+
+@contextlib.contextmanager
+def installation_slot(cancel, report, *, timeout=1800, self_update=False):
+    """Un seul installateur de la suite par compte Windows, même entre assistants."""
+    deadline = time.monotonic() + timeout
+    heartbeat = None
+    with contextlib.ExitStack() as stack:
+        while True:
+            require(not cancel.is_set(), "Mise à jour annulée.")
+            now = time.monotonic()
+            require(now < deadline, "Une autre installation prend trop de temps. Réessayez après sa fin.")
+            try:
+                # Les autres assistants utilisent encore le dossier RustPilot.
+                # Ne pas occuper le créneau dont ils ont besoin pour terminer.
+                if self_update and client_updates_pending():
+                    raise Busy()
+                stack.enter_context(locked("suite", "install.lock"))
+                break
+            except Busy:
+                if report and (heartbeat is None or now >= heartbeat):
+                    report(INSTALL_QUEUE, "Une autre installation est en cours. Reprise automatique dès sa fin.")
+                    heartbeat = now + 20
+                cancel.wait(min(0.5, deadline - now))
+        require(not cancel.is_set(), "Mise à jour annulée.")
+        yield
+
+
+def client_updates_pending():
+    return any(key != "rustapps" and (CACHE / key / "after-exit.lock").is_file() and waiting(key)
+               for key in APPS)
+
+
 def install_native(plan, path, *, cancel=None, report=None, proof=None):
+    # Le téléchargement et l’attente de fermeture ne réservent jamais le créneau.
+    # Refaire les contrôles sous verrou, y compris après une longue attente.
+    if cancel is None:
+        cancel = threading.Event()
+    with installation_slot(cancel, report, self_update=plan["app"] == "rustapps"):
+        if report:
+            note = ("Dernier contrôle Microsoft Defender avant installation…" if plan["app"] == "rustapps"
+                    else "Dernier contrôle du paquet avant installation…")
+            report("Vérification", note)
+        return _install_native(plan, path, cancel, report, proof)
+
+
+def _install_native(plan, path, cancel, report, proof):
     key = plan["app"]
     app = APPS[key]
     reboot = False
@@ -1864,13 +1985,12 @@ def install_native(plan, path, *, cancel=None, report=None, proof=None):
                 # L'attente de fermeture peut durer plusieurs heures. Refaire le contrôle
                 # sous verrou et à chaque reprise MSI, même pour une réparation locale.
                 proof = scan_rustapps(plan, path, proof)
-                require(not (cancel and cancel.is_set()), "Mise à jour annulée.")
-                if report:
-                    report("Installation", "Installation Windows et contrôle de la version…")
             else:
                 if verify_suite_publisher(plan, path) == "NotSigned":
                     verify_native_identity(key, plan["version"], path)
-                require(not (cancel and cancel.is_set()), "Mise à jour annulée.")
+            if report:
+                report("Installation", "Installation Windows et contrôle de la version…")
+            require(not cancel.is_set(), "Mise à jour annulée.")
             if key == "rustapps" and proof and proof.get("Authenticode") == "NotSigned":
                 program = launch_installer(plan, path, registered, reviewed_msi=proof)
             else:
@@ -2017,17 +2137,16 @@ def native_update(plan, folder, report, cancel, batch):
         if key == "rustapps" and plan["running"]:
             report("Vérification", "Microsoft Defender analyse le MSI et les sept fichiers de RustApps…")
             proof = scan_rustapps(plan, path)
+            # Laisser le suivi du lot accessible tant qu'un client se met à jour.
+            if client_updates_pending() and not cancel.is_set():
+                with installation_slot(cancel, report, self_update=True):
+                    pass
         if cancel.is_set():
             return
         restart = wait_for_exit(plan, report, cancel, batch)
         if cancel.is_set():
             return
-        if key == "rustapps":
-            report("Vérification", "Dernier contrôle Microsoft Defender avant installation…")
-            reboot = install_native(plan, path, cancel=cancel, report=report, proof=proof)
-        else:
-            report("Installation", "Installation Windows et contrôle de la version…")
-            reboot = install_native(plan, path)
+        reboot = install_native(plan, path, cancel=cancel, report=report, proof=proof)
     result = f"{APPS[key].title} {plan['version']} est installé."
     if reboot:
         report("Mise à jour installée", result + " · Redémarrez Windows pour terminer l’installation.", True)
@@ -2071,8 +2190,8 @@ def batch_update(key, raw):
     identity = {field: intent[field] for field in ("app", "job", "commit", "sha256")}
     progress = {"next": 0.0, "bytes": {}, "result": ""}
 
-    def record(state, message):
-        save(path, dict(**identity, **progress["bytes"], state=state, message=message, updated=int(time.time())))
+    def record(state, message, **extra):
+        save(path, dict(**identity, **progress["bytes"], **extra, state=state, message=message, updated=int(time.time())))
 
     def report(step, message, done=False, downloaded=None, total=None):
         if downloaded is not None:
@@ -2085,6 +2204,8 @@ def batch_update(key, raw):
             record("checking", message)
         elif step == "Installation à la fermeture":
             record("waiting", message)
+        elif step == INSTALL_QUEUE:
+            record("waiting", message, queued=True)
         elif step in ("Installation", "Réouverture"):
             record("installing", message)
         elif step != "Téléchargement" or downloaded == total or time.monotonic() >= progress["next"]:
@@ -2196,6 +2317,10 @@ def verify_official_only(key):
 
 
 def main():
+    if sys.argv[1:] == ["--verify-self-copy"]:
+        require(trusted_self_worker(copy_only=True), "Copie de l’assistant non reconnue.")
+        print("OK")
+        return
     if len(sys.argv) == 4 and sys.argv[2] == "--stop-confirmed":
         require(re.fullmatch(r"[1-9][0-9]{0,9}", sys.argv[3]), "Session de fermeture invalide.")
         print(json.dumps(stop_session(sys.argv[1], int(sys.argv[3]))))

@@ -160,6 +160,12 @@ test("la bibliothèque et le panneau partagent une seule recherche pour les dix 
   assert.match(ctx.card("rustapps"),/reprendra à la fermeture/);
   assert.match(ctx.card("luma"),/Mise à jour installée/);
   assert.deepEqual([...ctx.updates()], ["rustapps"]); // The pending update must stay visible.
+  assert.match(ctx.card("rustapps"),/requestStop/);
+  ctx.updateCards([{id:"rustapps",state:"waiting",queued:true,job:"job",message:"Une autre installation est en cours."}]);
+  assert.match(ctx.card("rustapps"),/autre installation/);
+  assert.doesNotMatch(ctx.card("rustapps"),/requestStop|fermeture/);
+  ctx.updateCards([{id:"rustapps",state:"checking",job:"job",message:"Analyse du MSI en cours…"}]);
+  assert.match(ctx.card("rustapps"),/Analyse du MSI/);
   ctx.updateCards([{id:"luma",state:"available",version:"2.2.0",commit:"d".repeat(40),
     message:"La version a changé. <Vérifiez>"}]);
   assert.match(ctx.card("luma"),/La version a changé\. &lt;Vérifiez/);

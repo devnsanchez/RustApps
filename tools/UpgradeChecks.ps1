@@ -51,6 +51,29 @@ function Get-RustAppsBaseline1238 {
     }
 }
 
+function Get-RustAppsBaseline1239 {
+    return @{
+        Revision = 'dde27fae954e15e4876a6b36ff8ded13ff9adb1f'
+        Bytes = 19980288
+        Sha256 = '46ed4110514b08281964c7e4fa4a9ba85197a0788200130802b5258d8b2aca95'
+        Files = @{
+            'RustApps.exe' = 'E229057303EF3DA7410951B79F211491C9DE68BA0CFA27AD49CB3E336532950A'
+            'rustapps-cli.exe' = 'B77DB3E81969D56BB685D8966AE26551BC392CFD263CDF8C6317C8E981604417'
+            'self-update.ps1' = 'C3AD165E3B2D47D3A23E68F545A2908C0F38D7EAAA5988AAB193FFFDDAD5259E'
+            'RustPilot\rustpilot.exe' = 'BCC5AD532E8A2E58107BEF1FA8FBD2ABB5A69202BF6E0412DD99BA93E0608669'
+            'RustPilot\RustApps-Update.exe' = '6D3A4C3D21AE568183E6072ED3D77680926DD82E1C2C4AE0C3BC5DC4DB0413C7'
+            'RustPilot\Python-Tcl-Tk.txt' = '395C3A0314F33B28BA829883E983A7E93BC51B7DA5C5F54E1981C805F186943D'
+            'RustPilot\LICENSE.txt' = '3253A1DEA1519523C1FDABCD1D1DA5C9FD4527D9BA44FB9B7761BBCB4E52272D'
+        }
+    }
+}
+
+function Assert-RustAppsSelfCopyResult($ExitCode, [array]$Reply) {
+    if ($ExitCode -isnot [int] -or $ExitCode -ne 0 -or $Reply.Count -ne 1 -or $Reply[0] -cne 'OK') {
+        throw 'Copie temporaire de mise à jour non confirmée.'
+    }
+}
+
 function Assert-RustAppsUpgradeFiles([string]$Directory, [hashtable]$Hashes) {
     $files = (Get-RustAppsBaseline1236).Files.Keys
     foreach ($folder in $Directory, (Join-Path $Directory 'RustPilot')) {

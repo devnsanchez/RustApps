@@ -173,7 +173,7 @@ function updateCards(rows) {
     if (a.migration) continue;
     if (checked.state === "available" || checked.state === "current" || checked.state === "done")
       a.installed = true;
-    if (a.installed || checked.job) {
+    if (a.installed || checked.job || installing({batch:checked}) || (checked.state === "error" && installing(a))) {
       a.batch = checked;
       if (checked.currentVersion && a.id !== "rustapps") a.version = checked.currentVersion;
     }
@@ -242,11 +242,11 @@ function stopAllowed(id) {
   if (advanced) {
     const row = window.suiteBatch?.rows?.().find(r => r.id === id);
     return !D.locked?.[id] && pilots.some(p => p.app === id && p.running) &&
-      (!installing({batch:row}) || (id === "rustapps" && row.state === "waiting"));
+      (!installing({batch:row}) || (id === "rustapps" && row.state === "waiting" && !row.queued));
   }
   const a = homeItem(id);
   return a && a !== winRust && !a.locked && a.installed && isRunning(a) &&
-    (id === "rustapps" || !a.pilotMissing) && (!installing(a) || (id === "rustapps" && a.batch.state === "waiting"));
+    (id === "rustapps" || !a.pilotMissing) && (!installing(a) || (id === "rustapps" && a.batch.state === "waiting" && !a.batch.queued));
 }
 async function requestStop(id) {
   pendingStop = null;
@@ -410,8 +410,8 @@ function homeCard(a) {
     state = "Hors ligne · non vérifiée";
   const error = a.batch?.state === "error" || a.failure;
   if (!own && !locked && needsReview(a)) tone = "waiting";
-  const detail = error || newer ? note : ["waiting","done"].includes(a.batch?.state)
-    ? window.suiteBatch.note(a.batch) : "";
+  const detail = error || newer ? note : installing(a) || a.batch?.state === "done"
+    ? window.suiteBatch?.note(a.batch) : "";
   const starting = launching.has(id);
   const active = isRunning(a);
   const stop = active && stopAllowed(id);

@@ -38,8 +38,15 @@ foreach ($change in @(
     Assert-UpgradeRefusal { Assert-RustAppsUpgradeDiagnostic 0 $invalid } 'Diagnostic'
 }
 
-$reference = Get-RustAppsBaseline1238
-$baselines = @((Get-RustAppsBaseline1236), (Get-RustAppsBaseline1237), $reference)
+Assert-RustAppsSelfCopyResult 0 @('OK')
+Assert-UpgradeRefusal { Assert-RustAppsSelfCopyResult 1 @('OK') } 'Copie temporaire'
+Assert-UpgradeRefusal { Assert-RustAppsSelfCopyResult $null @('OK') } 'Copie temporaire'
+Assert-UpgradeRefusal { Assert-RustAppsSelfCopyResult 0 @() } 'Copie temporaire'
+Assert-UpgradeRefusal { Assert-RustAppsSelfCopyResult 0 @('OK','OK') } 'Copie temporaire'
+Assert-UpgradeRefusal { Assert-RustAppsSelfCopyResult 0 @('ok') } 'Copie temporaire'
+
+$reference = Get-RustAppsBaseline1239
+$baselines = @((Get-RustAppsBaseline1236), (Get-RustAppsBaseline1237), (Get-RustAppsBaseline1238), $reference)
 foreach ($baseline in $baselines) {
     if ($baseline.Files.Count -ne 7 -or $baseline.Revision -cnotmatch '\A[a-f0-9]{40}\z' -or
         $baseline.Sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or $baseline.Bytes -le 0) {
