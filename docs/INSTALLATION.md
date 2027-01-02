@@ -51,6 +51,8 @@ Pour regrouper plusieurs installations ou attendre la fermeture d’un client, c
 
 ### Paquets admis temporairement
 
+Le MSI de **RustSteam 1.0.12** est reconnu à partir de RustApps 1.2.39 grâce au [catalogue signé](approvals-v1/aurora.txt). Cette version met à jour la bibliothèque de lecture des archives ZIP. Terminez les parties et les transferts avant la mise à jour.
+
 L’EXE de **RustMeeter 1.2.2** est reconnu via le [catalogue signé](approvals-v1/rustmeeter.txt) depuis RustApps 1.2.39. Terminez votre mix avant de quitter RustMeeter depuis la zone de notification. La mise à jour conserve la session et les affectations MIDI.
 
 L’EXE de **RustCore Chroma 1.1.4** est reconnu à partir de RustApps 1.2.39 grâce au [catalogue signé](approvals-v1/chroma.txt). Cette version réserve les commandes à la page intégrée et limite les scripts autorisés. Après la mise à jour, activez votre profil dans Chroma. Sur la B550-F AR42 en mode Gen1, le maintien de la couleur du ruban continue dans la zone de notification et s’arrête quand vous quittez Chroma.
